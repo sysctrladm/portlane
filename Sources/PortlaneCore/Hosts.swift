@@ -1,0 +1,145 @@
+import Foundation
+
+public struct Host: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var name: String
+    public var address: String
+    public var port: Int
+    public var username: String
+    public var folder: String
+    public var identityFile: String
+    public var jumpHost: String
+    public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22, username: String = "", folder: String = "", identityFile: String = "", jumpHost: String = "") {
+        self.id = id; self.name = name; self.address = address; self.port = port; self.username = username; self.folder = folder; self.identityFile = identityFile; self.jumpHost = jumpHost
+    }
+    public var fingerprint: String { "\(username)@\(address.lowercased()):\(port)" }
+    public func validate() throws {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !name.hasControls, !folder.hasControls, folder.isEmpty || folder.split(separator: "/").joined(separator: "/") == folder else { throw HostError.invalid("Enter a valid display name and folder.") }
+        guard address.range(of: "^[A-Za-z0-9_:%.][A-Za-z0-9_.:%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid hostname or IP address: \(address)") }
+        guard (1...65535).contains(port) else { throw HostError.invalid("Port must be 1–65535.") }
+        guard username.isEmpty || username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid SSH username.") }
+        guard !identityFile.hasControls, !identityFile.contains("%") else { throw HostError.invalid("Invalid identity file path.") }
+        guard jumpHost.isEmpty || jumpHost.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@:\\[\\]%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid jump host. Use user@host:port or an SSH alias.") }
+    }
+    public func arguments(sftp: Bool = false) throws -> [String] {
+        try validate()
+        // Arguments go directly to OpenSSH, never through a shell. Keep host-key checks enabled.
+        var result = ["-o", "StrictHostKeyChecking=ask", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15", sftp ? "-P" : "-p", String(port)]
+        if !identityFile.isEmpty { result += ["-i", (identityFile as NSString).expandingTildeInPath] }
+        if !jumpHost.isEmpty { result += ["-J", jumpHost] }
+        if !sftp { result += ["-tt"] }
+        if !username.isEmpty { result += ["-o", "User=\(username)"] }
+        result += ["--", sftp && address.contains(":") ? "[\(address)]" : address]
+        return result
+    }
+}
+private extension String { var hasControls: Bool { unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } } }
+public enum HostError: LocalizedError { case invalid(String); public var errorDescription: String? { if case let .invalid(s) = self { return s }; return nil } }
+public struct Workspace: Codable, Equatable {
+    public var version: Int = 1
+    public var hosts: [Host] = []
+    public var folders: [String] = []
+    public init(hosts: [Host] = [], folders: [String] = []) { self.hosts = hosts; self.folders = folders }
+    public func validated() throws -> Workspace {
+        guard version == 1 else { throw HostError.invalid("Unsupported workspace format version.") }
+        guard Set(hosts.map(\.id)).count == hosts.count else { throw HostError.invalid("Duplicate host identifiers.") }
+        guard folders.allSatisfy({ !$0.hasControls && !$0.isEmpty && $0.split(separator: "/").joined(separator: "/") == $0 }) else { throw HostError.invalid("Invalid folder name.") }
+        for host in hosts { try host.validate() }
+        return self
+    }
+}
+public enum HostFormat: String, CaseIterable, Identifiable { case json = "Portlane JSON", csv = "CSV", ssh = "OpenSSH config"; public var id: String { rawValue }; public var ext: String { self == .json ? "json" : self == .csv ? "csv" : "config" } }
+public enum Transfer {
+    public static func decode(_ data: Data, format: HostFormat) throws -> Workspace {
+        if format == .json { return try JSONDecoder().decode(Workspace.self, from: data).validated() }
+        guard var text = String(data: data, encoding: .utf8) else { throw HostError.invalid("Expected UTF-8 text.") }
+        if text.first == "\u{FEFF}" { text.removeFirst() }
+        return try (format == .csv ? csvDecode(text) : sshDecode(text)).validated()
+    }
+    public static func encode(_ workspace: Workspace, format: HostFormat) throws -> Data {
+        _ = try workspace.validated()
+        if format == .json { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; return try e.encode(workspace) }
+        if format == .csv {
+            let headers = ["name","address","port","username","folder","identityFile","jumpHost"]
+            let lines = workspace.hosts.map { h in [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",") }
+            return Data(([headers.joined(separator: ",")] + lines).joined(separator: "\r\n").utf8)
+        }
+        var used = Set<String>()
+        let blocks = workspace.hosts.map { h -> String in
+            var alias = h.name.lowercased().replacingOccurrences(of: "[^a-z0-9_-]", with: "-", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            if alias.isEmpty { alias = "host" }
+            let base = alias; var i = 2
+            while !used.insert(alias).inserted { alias = "\(base)-\(i)"; i += 1 }
+            var lines = ["Host \(alias)", "    HostName \(h.address)", "    Port \(h.port)"]
+            if !h.username.isEmpty { lines.append("    User \(h.username)") }
+            if !h.identityFile.isEmpty { lines.append("    IdentityFile \"\(h.identityFile.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"") }
+            if !h.jumpHost.isEmpty { lines.append("    ProxyJump \(h.jumpHost)") }
+            return lines.joined(separator: "\n")
+        }
+        return Data((blocks.joined(separator: "\n\n") + "\n").utf8)
+    }
+    // RFC 4180-style quoted fields, including escaped quotes and embedded line breaks.
+    static func csvRows(_ text: String) throws -> [[String]] {
+        let chars = Array(text.unicodeScalars); var rows: [[String]] = []; var row: [String] = []; var field = ""; var quoted = false; var closed = false; var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if quoted {
+                if c == "\"" { if i+1 < chars.count && chars[i+1] == "\"" { field += "\""; i += 1 } else { quoted = false; closed = true } }
+                else { field.unicodeScalars.append(c) }
+            } else if c == "," { row.append(field); field = ""; closed = false }
+            else if c == "\n" || c == "\r" { row.append(field); rows.append(row); row = []; field = ""; closed = false; if c == "\r" && i+1 < chars.count && chars[i+1] == "\n" { i += 1 } }
+            else if c == "\"" && field.isEmpty && !closed { quoted = true }
+            else { guard !closed && c != "\"" else { throw HostError.invalid("Invalid CSV quoting.") }; field.unicodeScalars.append(c) }
+            i += 1
+        }
+        guard !quoted else { throw HostError.invalid("Unclosed CSV quote.") }
+        if !field.isEmpty || !row.isEmpty || closed { row.append(field); rows.append(row) }
+        return rows.filter { !$0.allSatisfy(\.isEmpty) }
+    }
+    static func csvDecode(_ text: String) throws -> Workspace {
+        let rows = try csvRows(text); guard let header = rows.first else { throw HostError.invalid("Empty CSV.") }
+        let keys = header.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard keys.contains("name"), keys.contains("address"), Set(keys).count == keys.count else { throw HostError.invalid("CSV requires unique name and address columns.") }
+        let hosts = try rows.dropFirst().enumerated().map { index, row -> Host in
+            guard row.count == keys.count else { throw HostError.invalid("Wrong number of columns on CSV row \(index+2).") }
+            let d = Dictionary(uniqueKeysWithValues: zip(keys,row)); let p = d["port"] ?? ""
+            guard p.isEmpty || Int(p) != nil else { throw HostError.invalid("Invalid CSV port on row \(index+2).") }
+            return Host(name:d["name"] ?? "",address:d["address"] ?? "",port:Int(p) ?? 22,username:d["username"] ?? "",folder:d["folder"] ?? "",identityFile:d["identityfile"] ?? "",jumpHost:d["jumphost"] ?? "")
+        }
+        return Workspace(hosts: hosts, folders: Array(Set(hosts.map(\.folder).filter { !$0.isEmpty })).sorted())
+    }
+    // Deliberately import literal Host blocks only. Never evaluate Match, Include or commands.
+    static func sshDecode(_ text: String) throws -> Workspace {
+        var hosts: [Host] = []; var aliases: [String] = []; var values: [String:String] = [:]
+        func flush() throws {
+            for alias in aliases {
+                let p = values["port"] ?? "22"; guard let port = Int(p) else { throw HostError.invalid("Invalid port for \(alias).") }
+                let identity = values["identityfile"] ?? ""
+                let jump = values["proxyjump"] ?? ""
+                hosts.append(Host(name:alias,address:values["hostname"] ?? alias,port:port,username:values["user"] ?? "",identityFile:identity.lowercased() == "none" ? "" : identity,jumpHost:jump.lowercased() == "none" ? "" : jump))
+            }
+        }
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in:.whitespaces); if line.isEmpty || line.hasPrefix("#") { continue }
+            guard let cut = line.firstIndex(where: { $0.isWhitespace || $0 == "=" }) else { continue }
+            let key = line[..<cut].lowercased(); let rest = String(line[cut...]).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn:"=")))
+            if key == "host" || key == "match" {
+                try flush(); values = [:]; aliases = []
+                if key == "host" { aliases = rest.split(separator:"#",maxSplits:1).first?.split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.contains("*") && !$0.contains("?") && !$0.hasPrefix("!") } ?? [] }
+            } else if !aliases.isEmpty && ["hostname","port","user","identityfile","proxyjump"].contains(key) && values[key] == nil {
+                let value = rest.hasPrefix("\"") && rest.hasSuffix("\"") ? String(rest.dropFirst().dropLast()) : String(rest.split(separator:"#",maxSplits:1).first ?? "").trimmingCharacters(in:.whitespaces)
+                values[key] = value
+            }
+        }
+        try flush(); guard !hosts.isEmpty else { throw HostError.invalid("No literal Host entries found.") }; return Workspace(hosts:hosts)
+    }
+    public static func merge(_ existing: Workspace, incoming: Workspace, replace: Bool) -> Workspace {
+        var result = existing
+        for var host in incoming.hosts {
+            if let i = result.hosts.firstIndex(where: { $0.fingerprint == host.fingerprint }) { if replace { host.id = result.hosts[i].id; result.hosts[i] = host }; continue }
+            host.id = UUID(); result.hosts.append(host)
+        }
+        result.folders = Array(Set(result.folders + incoming.folders + incoming.hosts.map(\.folder).filter { !$0.isEmpty })).sorted()
+        return result
+    }
+}

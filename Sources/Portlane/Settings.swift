@@ -1,0 +1,66 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import PortlaneCore
+
+struct HostEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var host:Host
+    let folders:[String]
+    let save:(Host)->Void
+    @State private var message:String?
+    var body:some View {
+        VStack(alignment:.leading,spacing:16){Text(host.name.isEmpty ? "New SSH Host":"Edit SSH Host").font(.title2.weight(.semibold));Form{
+            TextField("Display name",text:$host.name)
+            TextField("Hostname / IP",text:$host.address)
+            TextField("Port",value:$host.port,format:.number.grouping(.never))
+            TextField("Username",text:$host.username)
+            HStack{TextField("Folder",text:$host.folder);Menu{Button("Root"){host.folder=""};ForEach(folders.sorted(),id:\.self){f in Button(f){host.folder=f}}}label:{Image(systemName:"folder")}.frame(width:40)}
+            Section("Authentication and routing") { HStack{TextField("Identity file",text:$host.identityFile);Button("Choose…"){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let u=p.url{host.identityFile=u.path}}};TextField("Jump host (optional)",text:$host.jumpHost);Text("OpenSSH prompts for passwords or passphrases in the terminal. Existing SSH agent and system configuration are supported.").font(.caption).foregroundStyle(.secondary) }
+        }.formStyle(.grouped).scrollContentBackground(.hidden)
+        if let message{Text(message).font(.caption).foregroundStyle(.red)}
+        HStack{Spacer();Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction);Button("Save Host"){do{host.name=host.name.trimmingCharacters(in:.whitespacesAndNewlines);host.address=host.address.trimmingCharacters(in:.whitespacesAndNewlines);host.username=host.username.trimmingCharacters(in:.whitespacesAndNewlines);host.folder=host.folder.split(separator:"/").map{ $0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.joined(separator:"/");try host.validate();save(host);dismiss()}catch{message=error.localizedDescription}}.keyboardShortcut(.defaultAction)}
+        }.padding(22).frame(width:520,height:470)
+    }
+}
+struct SettingsView: View {
+    @ObservedObject var state:AppState
+    @AppStorage("lightTheme") private var light = false
+    @AppStorage("fontSize") private var fontSize = 14.0
+    @AppStorage("sidebarVisible") private var sidebar = true
+    @AppStorage("sidebarWidth") private var width = 230.0
+    @State private var section = "General"
+    @State private var format = HostFormat.json
+    @State private var incoming:Workspace?
+    @State private var preview = false
+    @State private var replace = false
+    @State private var notice:String?
+    @State private var selectedFolder = "All hosts"
+    private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","powerplug"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("About","info.circle")]
+    var body:some View {
+        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){Image(systemName:item.1).frame(width:18);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:185).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:710,height:460).preferredColorScheme(light ? .light:.dark)
+        .alert("Portlane",isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){Button("OK"){notice=nil}} message:{Text(notice ?? "")}
+        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace);Text("Duplicates match username, address and port. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);HStack{Spacer();Button("Cancel"){preview=false};Button("Import"){state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:520,height:420)}}
+    }
+    @ViewBuilder var settingsContent:some View {
+        switch section {
+        case "General":
+            Toggle("Show sidebar",isOn:$sidebar);HStack{Text("Sidebar width");Slider(value:$width,in:175...420);Text("\(Int(width)) pt").monospacedDigit()};Divider();Text("Local workspace").font(.headline);Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary);Button("Open Data Folder"){NSWorkspace.shared.open(FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane"))}
+        case "Appearance":
+            Picker("Interface theme",selection:$light){Text("Dark").tag(false);Text("Light").tag(true)}.pickerStyle(.segmented);Text("Compact neutral surfaces, subtle dividers and native macOS symbols.").font(.callout).foregroundStyle(.secondary)
+        case "Terminal":
+            HStack{Text("Font size");Slider(value:$fontSize,in:10...24,step:1);Text("\(Int(fontSize)) pt").monospacedDigit()};Text("Menlo · VT100 / xterm terminal").font(.system(size:fontSize,design:.monospaced)).padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.primary.opacity(0.06));Button("Reset Font Size"){fontSize=14}
+        case "Connections":
+            Text("System OpenSSH").font(.headline);Text("Portlane uses /usr/bin/ssh and /usr/bin/sftp. Host keys must be verified at first connection. Passwords and passphrases are entered directly into the terminal; Portlane does not store them.").foregroundStyle(.secondary);Divider();Text("SSH configuration").font(.headline);Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Advanced options, including port forwarding, can be configured there. Only trust configurations you control.").foregroundStyle(.secondary)
+        case "Import & Export":
+            Text("Transfer or back up your saved connections.").foregroundStyle(.secondary);Picker("Format",selection:$format){ForEach(HostFormat.allCases){f in Text(f.rawValue).tag(f)}};Divider();Text("Import hosts").font(.headline);HStack{VStack(alignment:.leading,spacing:4){Text("Import from a file");Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary)};Spacer();Button("Choose File…",action:importHosts)};if format == .ssh{Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary)};Divider();Text("Export hosts").font(.headline);Picker("Scope",selection:$selectedFolder){Text("All hosts").tag("All hosts");ForEach(Array(Set(state.workspace.folders+state.workspace.hosts.map(\.folder).filter{!$0.isEmpty})).sorted(),id:\.self){f in Text(f).tag(f)}};HStack{Text("\(exportWorkspace.hosts.count) hosts").foregroundStyle(.secondary);Spacer();Button("Export…",action:exportHosts)};Text(format == .json ? "JSON preserves folders and connection metadata. Passwords and private key contents are excluded." : "CSV and OpenSSH are interchange formats. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
+        case "Keyboard Shortcuts":
+            ForEach([("Show / hide sidebar","⌘ B"),("New local terminal","⌘ T"),("Close terminal tab","⌘ W"),("Split left / right","⌘ D"),("Split top / bottom","⌘ ⇧ D"),("Settings","⌘ ,")],id:\.0){item in HStack{Text(item.0);Spacer();Text(item.1).font(.system(.body,design:.monospaced)).foregroundStyle(.secondary)};Divider()}
+        default:
+            HStack(spacing:14){Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:64,height:64);VStack(alignment:.leading){Text("Portlane").font(.title);Text("Version 0.1.0 · Development preview").foregroundStyle(.secondary)}};Text("Your servers. One workspace.");Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary);Link("SwiftTerm project and license",destination:URL(string:"https://github.com/migueldeicaza/SwiftTerm")!)
+        }
+    }
+    var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }
+    func importHosts(){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let url=p.url{do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<10_000_000 else{throw HostError.invalid("Import file exceeds 10 MB.")};incoming=try Transfer.decode(Data(contentsOf:url),format:format);replace=false;preview=true}catch{notice=error.localizedDescription}}}
+    func exportHosts(){let p=NSSavePanel();p.nameFieldStringValue="portlane-hosts.\(format.ext)";if let type=UTType(filenameExtension:format.ext){p.allowedContentTypes=[type]};if p.runModal() == .OK,let url=p.url{do{try Transfer.encode(exportWorkspace,format:format).write(to:url,options:.atomic)}catch{notice=error.localizedDescription}}}
+}
