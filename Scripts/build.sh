@@ -14,7 +14,7 @@ app=dist/Portlane.app
 rm -rf "$app" dist/AppIcon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist/AppIcon.iconset
 lipo -create dist/Portlane-arm64.bin dist/Portlane-x86_64.bin -output "$app/Contents/MacOS/Portlane"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Portlane"
+lipo "$app/Contents/MacOS/Portlane" -verify_arch arm64 x86_64
 cp Resources/Info.plist "$app/Contents/Info.plist"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" Resources/AppIcon.png --out "dist/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
