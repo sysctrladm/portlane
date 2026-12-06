@@ -5,9 +5,9 @@ import PortlaneCore
 
 struct HostEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State var host:Host
+    @State var host:PortlaneCore.Host
     let folders:[String]
-    let save:(Host)->Void
+    let save:(PortlaneCore.Host)->Void
     @State private var message:String?
     var body:some View {
         VStack(alignment:.leading,spacing:16){Text(host.name.isEmpty ? "New SSH Host":"Edit SSH Host").font(.title2.weight(.semibold));Form{

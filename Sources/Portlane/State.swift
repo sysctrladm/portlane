@@ -5,14 +5,14 @@ import PortlaneCore
 
 final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let id = UUID()
-    let host: Host?
+    let host: PortlaneCore.Host?
     let isSFTP: Bool
     let terminal: LocalProcessTerminalView
     @Published var ended = false
     @Published var exitCode: Int32?
     private var started = false
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") }
-    init(host: Host? = nil, sftp: Bool = false) {
+    init(host: PortlaneCore.Host? = nil, sftp: Bool = false) {
         self.host = host; self.isSFTP = sftp
         terminal = LocalProcessTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
         super.init()
@@ -61,7 +61,7 @@ final class AppState: ObservableObject {
     @Published var vertical = false
     @Published var error: String?
     @Published var search = ""
-    @Published var editing: Host?
+    @Published var editing: PortlaneCore.Host?
     @Published var newFolder = false
     @Published var newSnippet = false
     @Published var composer = ""
@@ -81,17 +81,17 @@ final class AppState: ObservableObject {
         guard !loadFailed else { error = "Host storage is unavailable. Back up and repair hosts.json before saving."; return }
         do { let url = directory.appendingPathComponent("hosts.json"); try Transfer.encode(new,format:.json).write(to:url,options:.atomic); try? FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path); workspace = new } catch { self.error = error.localizedDescription }
     }
-    func save(_ host: Host) {
+    func save(_ host: PortlaneCore.Host) {
         var w = workspace
         if let i = w.hosts.firstIndex(where:{$0.id == host.id}) { w.hosts[i] = host } else { w.hosts.append(host) }
         if !host.folder.isEmpty && !w.folders.contains(host.folder) { w.folders.append(host.folder) }; persist(w)
     }
-    func delete(_ host: Host) { var w = workspace; w.hosts.removeAll{$0.id == host.id}; persist(w) }
+    func delete(_ host: PortlaneCore.Host) { var w = workspace; w.hosts.removeAll{$0.id == host.id}; persist(w) }
     func addFolder(_ name:String) { var w = workspace; if !w.folders.contains(name) { w.folders.append(name) }; persist(w) }
     func deleteFolder(_ path:String) { var w = workspace; w.folders.removeAll{$0 == path || $0.hasPrefix(path+"/")}; for i in w.hosts.indices where w.hosts[i].folder == path || w.hosts[i].folder.hasPrefix(path+"/") { w.hosts[i].folder = "" }; persist(w) }
     func saveSnippets(_ list:[Snippet]) { do { try JSONEncoder().encode(list).write(to:directory.appendingPathComponent("snippets.json"),options:.atomic); snippets = list } catch { self.error = error.localizedDescription } }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
-    func open(_ host: Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
+    func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
         let i = panes.firstIndex{$0.id == (paneID ?? activePane)} ?? 0
         let session = Session(host:host,sftp:sftp); panes[i].sessions.append(session); panes[i].selected = session.id; activePane = panes[i].id
