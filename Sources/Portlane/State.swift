@@ -7,13 +7,19 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     let id = UUID()
     let host: PortlaneCore.Host?
     let isSFTP: Bool
+    let isTest: Bool
+    private var suppliedPassword: String?
+    private let allowSavedPassword: Bool
+    private var broker: PasswordBroker?
+    @Published var startupError: String?
     let terminal: LocalProcessTerminalView
     @Published var ended = false
     @Published var exitCode: Int32?
-    private var started = false
-    var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") }
-    init(host: PortlaneCore.Host? = nil, sftp: Bool = false) {
-        self.host = host; self.isSFTP = sftp
+    @Published private(set) var started = false
+    var title: String { (isTest ? "Test — " : isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") }
+    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, test: Bool = false, password: String? = nil, allowSavedPassword: Bool = true) {
+        self.allowSavedPassword = allowSavedPassword
+        self.host = host; self.isSFTP = sftp; self.isTest = test; self.suppliedPassword = password
         terminal = LocalProcessTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
         super.init()
         terminal.processDelegate = self
@@ -35,21 +41,35 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
         env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
-        let environment = env.map { "\($0.key)=\($0.value)" }
+        // Never inherit a stale helper session into another terminal.
+        for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") { env.removeValue(forKey:key) }
         if let host {
-            do { terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:try host.arguments(sftp:isSFTP),environment:environment,currentDirectory:NSHomeDirectory()) }
-            catch { ended = true }
+            do {
+                env.removeValue(forKey:"SSH_ASKPASS"); env["SSH_ASKPASS_REQUIRE"] = "never"
+                if let expected = host.passwordPrompt, let helper = Bundle.main.executableURL?.path {
+                    if let password = try suppliedPassword ?? (allowSavedPassword ? Credentials.password(for:host) : nil), !password.isEmpty {
+                        let newBroker = try PasswordBroker(password:password,expected:expected)
+                        newBroker.environment(&env,helper:helper); broker = newBroker
+                    }
+                }
+                suppliedPassword = nil
+                let args = try host.arguments(sftp:isSFTP,savedPassword:broker != nil,test:isTest)
+                terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:args,environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+            } catch {
+                suppliedPassword = nil; broker?.stop(); broker = nil
+                startupError = error.localizedDescription; ended = true
+            }
         } else {
             let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-            terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:environment,currentDirectory:NSHomeDirectory())
+            terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
         }
     }
-    func stop() { if started && !ended { terminal.terminate() }; ended = true }
+    func stop() { broker?.stop(); broker = nil; suppliedPassword = nil; if started && !ended { terminal.terminate() }; ended = true }
     func stage(_ text: String) { guard !ended, started else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) {}
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
-    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.exitCode = exitCode; self?.ended = true } }
+    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.broker?.stop(); self?.broker = nil; self?.exitCode = exitCode; self?.ended = true } }
 }
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }
 struct Snippet: Codable, Identifiable, Equatable { var id = UUID(); var name: String; var text: String }
@@ -77,24 +97,41 @@ final class AppState: ObservableObject {
         } catch { loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
         do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { self.error = error.localizedDescription }
     }
-    func persist(_ new: Workspace) {
-        guard !loadFailed else { error = "Host storage is unavailable. Back up and repair hosts.json before saving."; return }
-        do { let url = directory.appendingPathComponent("hosts.json"); try Transfer.encode(new,format:.json).write(to:url,options:.atomic); try? FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path); workspace = new } catch { self.error = error.localizedDescription }
+    func persistChecked(_ new: Workspace) throws {
+        guard !loadFailed else { throw HostError.invalid("Host storage is unavailable. Back up and repair hosts.json before saving.") }
+        let url = directory.appendingPathComponent("hosts.json")
+        try Transfer.encode(new,format:.json).write(to:url,options:.atomic)
+        try? FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+        workspace = new
     }
-    func save(_ host: PortlaneCore.Host) {
+    func persist(_ new: Workspace) { do { try persistChecked(new) } catch { self.error = error.localizedDescription } }
+    func save(_ host: PortlaneCore.Host) throws {
         var w = workspace
         if let i = w.hosts.firstIndex(where:{$0.id == host.id}) { w.hosts[i] = host } else { w.hosts.append(host) }
-        if !host.folder.isEmpty && !w.folders.contains(host.folder) { w.folders.append(host.folder) }; persist(w)
+        if !host.folder.isEmpty && !w.folders.contains(host.folder) { w.folders.append(host.folder) }
+        try persistChecked(w)
     }
-    func delete(_ host: PortlaneCore.Host) { var w = workspace; w.hosts.removeAll{$0.id == host.id}; persist(w) }
+    func delete(_ host: PortlaneCore.Host) {
+        do { var w = workspace; w.hosts.removeAll{$0.id == host.id}; try persistChecked(w); try Credentials.remove(host) }
+        catch { self.error = error.localizedDescription }
+    }
     func addFolder(_ name:String) { var w = workspace; if !w.folders.contains(name) { w.folders.append(name) }; persist(w) }
     func deleteFolder(_ path:String) { var w = workspace; w.folders.removeAll{$0 == path || $0.hasPrefix(path+"/")}; for i in w.hosts.indices where w.hosts[i].folder == path || w.hosts[i].folder.hasPrefix(path+"/") { w.hosts[i].folder = "" }; persist(w) }
     func saveSnippets(_ list:[Snippet]) { do { try JSONEncoder().encode(list).write(to:directory.appendingPathComponent("snippets.json"),options:.atomic); snippets = list } catch { self.error = error.localizedDescription } }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
-    func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
+    func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil, test: Bool = false, password: String? = nil) {
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
         let i = panes.firstIndex{$0.id == (paneID ?? activePane)} ?? 0
-        let session = Session(host:host,sftp:sftp); panes[i].sessions.append(session); panes[i].selected = session.id; activePane = panes[i].id
+        let session = Session(host:host,sftp:sftp,test:test,password:password)
+        var updated = panes
+        updated[i].sessions.append(session); updated[i].selected = session.id
+        panes = updated; activePane = updated[i].id
+    }
+    func reconnect(_ session:Session,in pane:UUID, allowSavedPassword: Bool = true) {
+        guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else { return }
+        let replacement = Session(host:session.host,sftp:session.isSFTP,test:session.isTest,allowSavedPassword:allowSavedPassword)
+        var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
+        session.stop(); panes = updated; activePane = pane
     }
     func select(_ session:Session,in pane:UUID) { guard let i = panes.firstIndex(where:{$0.id == pane}) else {return}; panes[i].selected = session.id; activePane = pane; DispatchQueue.main.async { session.terminal.window?.makeFirstResponder(session.terminal) } }
     func close(_ session:Session,in pane:UUID) {
@@ -113,16 +150,59 @@ final class AppState: ObservableObject {
     func stopAll() { panes.flatMap(\.sessions).forEach{$0.stop()} }
 }
 
-// Session objects own the terminal view, so tab switches and sidebar toggles don't kill the PTY.
+// Start only after AppKit has installed the container and provided a nonzero viewport.
+// Constrain drawing to the viewport so a terminal cannot cover the tab bar or sidebar.
+final class TerminalContainer: NSView {
+    weak var session: Session?
+    private var pendingStart = false
+    override var intrinsicContentSize: NSSize { NSSize(width:NSView.noIntrinsicMetric,height:NSView.noIntrinsicMetric) }
+    override init(frame: NSRect) {
+        super.init(frame:frame); wantsLayer = true; layer?.masksToBounds = true; clipsToBounds = true
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    func attach(_ session: Session) {
+        self.session = session
+        let term = session.terminal
+        if term.superview !== self {
+            subviews.forEach { $0.removeFromSuperview() }
+            term.removeFromSuperview(); term.isHidden = true
+            term.autoresizingMask = []
+            addSubview(term)
+            if session.started { DispatchQueue.main.async { [weak self,weak session] in
+                guard let self,let session,session.terminal.superview === self else { return }; self.window?.makeFirstResponder(session.terminal)
+            } }
+        }
+        needsLayout = true; synchronize()
+    }
+    override func layout() { super.layout(); synchronize() }
+    override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); synchronize() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); synchronize() }
+    private func synchronize() {
+        guard let session, session.terminal.superview === self, window != nil,
+              bounds.width >= 40, bounds.height >= 40 else { return }
+        if session.terminal.frame != bounds { session.terminal.frame = bounds }
+        session.terminal.isHidden = false
+        guard !session.started, !pendingStart else { return }
+        pendingStart = true
+        DispatchQueue.main.async { [weak self, weak session] in
+            guard let self else { return }; self.pendingStart = false
+            guard let session, self.session === session, session.terminal.superview === self,
+                  self.window != nil, self.bounds.width >= 40, self.bounds.height >= 40 else { return }
+            session.terminal.frame = self.bounds
+            session.start(); self.window?.makeFirstResponder(session.terminal)
+        }
+    }
+}
 struct TerminalSurface: NSViewRepresentable {
     let session: Session
-    func makeNSView(context: Context) -> NSView { let host = NSView(); attach(to:host); return host }
-    func updateNSView(_ view:NSView,context:Context) { attach(to:view) }
-    func attach(to container:NSView) {
-        let term = session.terminal
-        if term.superview !== container {
-            container.subviews.forEach{$0.removeFromSuperview()}; term.removeFromSuperview(); if container.bounds.width > 20 && container.bounds.height > 20 { term.frame = container.bounds }; term.autoresizingMask = [.width,.height]; container.addSubview(term)
-            DispatchQueue.main.async { [weak container,weak session] in guard let session,let container,session.terminal.superview === container else{return}; session.start(); container.window?.makeFirstResponder(session.terminal) }
-        }
+    func makeNSView(context: Context) -> TerminalContainer { let view = TerminalContainer(frame:.zero); view.attach(session); return view }
+    func updateNSView(_ view:TerminalContainer,context:Context) { view.attach(session) }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TerminalContainer, context: Context) -> CGSize? {
+        let width = proposal.width ?? 480; let height = proposal.height ?? 300
+        return CGSize(width:width.isFinite ? max(0,width) : 480,height:height.isFinite ? max(0,height) : 300)
+    }
+    static func dismantleNSView(_ nsView:TerminalContainer,coordinator:()) {
+        if let term = nsView.session?.terminal, term.superview === nsView { term.removeFromSuperview() }
+        nsView.session = nil
     }
 }

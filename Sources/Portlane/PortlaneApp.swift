@@ -7,7 +7,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { true }
     func applicationWillTerminate(_ notification:Notification){state?.stopAll()}
 }
-@main struct PortlaneApp:App {
+struct PortlaneApp:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state=AppState()
     @AppStorage("sidebarVisible") private var sidebar=true

@@ -21,6 +21,11 @@ jobs:
           sw_vers
       - name: Test host model and interchange formats
         run: swift test
+      - name: Test native password helper
+        timeout-minutes: 3
+        run: |
+          swift build --product Portlane
+          "$(swift build --show-bin-path)/Portlane" --portlane-self-test
       - name: Build and sign universal application
         run: bash Scripts/build.sh
       - name: Create ZIP and DMG

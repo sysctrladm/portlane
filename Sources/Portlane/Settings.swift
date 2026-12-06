@@ -5,22 +5,90 @@ import PortlaneCore
 
 struct HostEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State var host:PortlaneCore.Host
-    let folders:[String]
-    let save:(PortlaneCore.Host)->Void
-    @State private var message:String?
-    var body:some View {
-        VStack(alignment:.leading,spacing:16){Text(host.name.isEmpty ? "New SSH Host":"Edit SSH Host").font(.title2.weight(.semibold));Form{
-            TextField("Display name",text:$host.name)
-            TextField("Hostname / IP",text:$host.address)
-            TextField("Port",value:$host.port,format:.number.grouping(.never))
-            TextField("Username",text:$host.username)
-            HStack{TextField("Folder",text:$host.folder);Menu{Button("Root"){host.folder=""};ForEach(folders.sorted(),id:\.self){f in Button(f){host.folder=f}}}label:{Image(systemName:"folder")}.frame(width:40)}
-            Section("Authentication and routing") { HStack{TextField("Identity file",text:$host.identityFile);Button("Choose…"){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let u=p.url{host.identityFile=u.path}}};TextField("Jump host (optional)",text:$host.jumpHost);Text("OpenSSH prompts for passwords or passphrases in the terminal. Existing SSH agent and system configuration are supported.").font(.caption).foregroundStyle(.secondary) }
-        }.formStyle(.grouped).scrollContentBackground(.hidden)
-        if let message{Text(message).font(.caption).foregroundStyle(.red)}
-        HStack{Spacer();Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction);Button("Save Host"){do{host.name=host.name.trimmingCharacters(in:.whitespacesAndNewlines);host.address=host.address.trimmingCharacters(in:.whitespacesAndNewlines);host.username=host.username.trimmingCharacters(in:.whitespacesAndNewlines);host.folder=host.folder.split(separator:"/").map{ $0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.joined(separator:"/");try host.validate();save(host);dismiss()}catch{message=error.localizedDescription}}.keyboardShortcut(.defaultAction)}
-        }.padding(22).frame(width:520,height:470)
+    @State var host: PortlaneCore.Host
+    let original: PortlaneCore.Host
+    let folders: [String]
+    let save: (PortlaneCore.Host) throws -> Void
+    let test: (PortlaneCore.Host, String?) -> Void
+    @State private var password = ""
+    @State private var remember = false
+    @State private var hadPassword = false
+    @State private var message: String?
+    init(host: PortlaneCore.Host, folders: [String], save: @escaping (PortlaneCore.Host) throws -> Void, test: @escaping (PortlaneCore.Host, String?) -> Void) {
+        original = host; self.folders = folders; self.save = save; self.test = test
+        var draft = host
+        if draft.authentication == nil { draft.authentication = draft.identityFile.isEmpty ? .password : .key }
+        _host = State(initialValue:draft)
+    }
+    private var auth: Binding<Authentication> { Binding(get:{host.authMode},set:{host.authentication=$0}) }
+    private var eligible: Bool { host.authMode == .password && !host.username.trimmingCharacters(in:.whitespaces).isEmpty && host.jumpHost.isEmpty }
+    private var canKeep: Bool { hadPassword && original.credentialAccount == host.credentialAccount }
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text(original.name.isEmpty ? "New SSH Host" : "Edit SSH Host").font(.title2.weight(.semibold))
+            Form {
+                Section("Connection") {
+                    TextField("Display name",text:$host.name)
+                    TextField("Hostname / IP",text:$host.address)
+                    TextField("Port",value:$host.port,format:.number.grouping(.never))
+                    TextField("Username",text:$host.username)
+                    HStack { TextField("Folder",text:$host.folder); Menu { Button("Root"){host.folder=""}; ForEach(folders.sorted(),id:\.self){f in Button(f){host.folder=f}} } label: { Image(systemName:"folder") }.frame(width:40) }
+                }
+                Section("Authentication") {
+                    Picker("Method",selection:auth) { ForEach(Authentication.allCases){method in Text(method.title).tag(method)} }
+                    if host.authMode == .password {
+                        SecureField(canKeep ? "Password (saved; enter to replace)" : "Password",text:$password)
+                        Toggle("Save password in macOS Keychain",isOn:$remember).disabled(!eligible)
+                        Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.").font(.caption).foregroundStyle(.secondary)
+                    } else if host.authMode == .key || host.authMode == .automatic {
+                        HStack { TextField("Identity file",text:$host.identityFile); Button("Choose…",action:chooseKey) }
+                        Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.").font(.caption).foregroundStyle(.secondary)
+                    } else { Text("Use identities from the system SSH agent. The agent must already be available to Portlane.").font(.caption).foregroundStyle(.secondary) }
+                }
+                Section("Advanced") { TextField("Jump host (optional)",text:$host.jumpHost) }
+            }.formStyle(.grouped).scrollContentBackground(.hidden)
+            if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
+            HStack {
+                Button("Test Connection",action:testConnection).help("Open a test tab and run the remote command true; for network appliances use a regular SSH session.")
+                Spacer(); Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction)
+                Button("Save Host",action:saveHost).keyboardShortcut(.defaultAction)
+            }
+        }.padding(22).frame(width:540,height:590)
+        .onAppear { hadPassword = Credentials.exists(original); remember = hadPassword }
+    }
+    private func chooseKey() {
+        let p = NSOpenPanel(); p.canChooseFiles=true; p.canChooseDirectories=false; p.allowsMultipleSelection=false; p.showsHiddenFiles=true
+        if p.runModal() == .OK, let u=p.url { host.identityFile=u.path }
+    }
+    private func normalized() throws -> PortlaneCore.Host {
+        var h = host
+        h.name=h.name.trimmingCharacters(in:.whitespacesAndNewlines); h.address=h.address.trimmingCharacters(in:.whitespacesAndNewlines)
+        h.username=h.username.trimmingCharacters(in:.whitespacesAndNewlines); h.jumpHost=h.jumpHost.trimmingCharacters(in:.whitespacesAndNewlines)
+        h.folder=h.folder.split(separator:"/").map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.joined(separator:"/")
+        try h.validate()
+        if h.authMode == .key && h.identityFile.isEmpty { throw HostError.invalid("Choose an SSH private key file.") }
+        return h
+    }
+    private func testConnection() {
+        do {
+            let h = try normalized()
+            let temporary = h.passwordPrompt != nil && !password.isEmpty ? password : nil
+            test(h,temporary); password=""; dismiss()
+        } catch { message=error.localizedDescription }
+    }
+    private func saveHost() {
+        do {
+            let h = try normalized()
+            let shouldSave = h.passwordPrompt != nil && remember
+            if shouldSave && password.isEmpty && !Credentials.exists(h) { throw HostError.invalid("Enter a password to save in Keychain, or turn off password saving.") }
+            try save(h)
+            do {
+                if shouldSave && !password.isEmpty { try Credentials.save(password,for:h) }
+                if !shouldSave { try Credentials.remove(h) }
+                if original.credentialAccount != h.credentialAccount { try Credentials.remove(original) }
+            } catch { message="Host saved, but the Keychain update failed: \(error.localizedDescription)"; return }
+            password=""; dismiss()
+        } catch { message=error.localizedDescription }
     }
 }
 struct SettingsView: View {
@@ -51,13 +119,13 @@ struct SettingsView: View {
         case "Terminal":
             HStack{Text("Font size");Slider(value:$fontSize,in:10...24,step:1);Text("\(Int(fontSize)) pt").monospacedDigit()};Text("Menlo · VT100 / xterm terminal").font(.system(size:fontSize,design:.monospaced)).padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.primary.opacity(0.06));Button("Reset Font Size"){fontSize=14}
         case "Connections":
-            Text("System OpenSSH").font(.headline);Text("Portlane uses /usr/bin/ssh and /usr/bin/sftp. Host keys must be verified at first connection. Passwords and passphrases are entered directly into the terminal; Portlane does not store them.").foregroundStyle(.secondary);Divider();Text("SSH configuration").font(.headline);Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Advanced options, including port forwarding, can be configured there. Only trust configurations you control.").foregroundStyle(.secondary)
+            Text("System OpenSSH").font(.headline);Text("Portlane uses /usr/bin/ssh and /usr/bin/sftp. Host keys must be verified at first connection. Passwords may be saved in macOS Keychain for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary);Divider();Text("SSH configuration").font(.headline);Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Advanced options, including port forwarding, can be configured there. Only trust configurations you control.").foregroundStyle(.secondary)
         case "Import & Export":
             Text("Transfer or back up your saved connections.").foregroundStyle(.secondary);Picker("Format",selection:$format){ForEach(HostFormat.allCases){f in Text(f.rawValue).tag(f)}};Divider();Text("Import hosts").font(.headline);HStack{VStack(alignment:.leading,spacing:4){Text("Import from a file");Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary)};Spacer();Button("Choose File…",action:importHosts)};if format == .ssh{Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary)};Divider();Text("Export hosts").font(.headline);Picker("Scope",selection:$selectedFolder){Text("All hosts").tag("All hosts");ForEach(Array(Set(state.workspace.folders+state.workspace.hosts.map(\.folder).filter{!$0.isEmpty})).sorted(),id:\.self){f in Text(f).tag(f)}};HStack{Text("\(exportWorkspace.hosts.count) hosts").foregroundStyle(.secondary);Spacer();Button("Export…",action:exportHosts)};Text(format == .json ? "JSON preserves folders and connection metadata. Passwords and private key contents are excluded." : "CSV and OpenSSH are interchange formats. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
             ForEach([("Show / hide sidebar","⌘ B"),("New local terminal","⌘ T"),("Close terminal tab","⌘ W"),("Split left / right","⌘ D"),("Split top / bottom","⌘ ⇧ D"),("Settings","⌘ ,")],id:\.0){item in HStack{Text(item.0);Spacer();Text(item.1).font(.system(.body,design:.monospaced)).foregroundStyle(.secondary)};Divider()}
         default:
-            HStack(spacing:14){Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:64,height:64);VStack(alignment:.leading){Text("Portlane").font(.title);Text("Version 0.1.0 · Development preview").foregroundStyle(.secondary)}};Text("Your servers. One workspace.");Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary);Link("SwiftTerm project and license",destination:URL(string:"https://github.com/migueldeicaza/SwiftTerm")!)
+            HStack(spacing:14){Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:64,height:64);VStack(alignment:.leading){Text("Portlane").font(.title);Text("Version 0.1.1 · Development preview").foregroundStyle(.secondary)}};Text("Your servers. One workspace.");Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary);Link("SwiftTerm project and license",destination:URL(string:"https://github.com/migueldeicaza/SwiftTerm")!)
         }
     }
     var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }

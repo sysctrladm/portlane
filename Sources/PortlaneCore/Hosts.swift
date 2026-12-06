@@ -1,5 +1,13 @@
 import Foundation
 
+public enum Authentication: String, Codable, CaseIterable, Identifiable {
+    case automatic, password, key, agent
+    public var id: String { rawValue }
+    public var title: String {
+        switch self { case .automatic: return "Automatic"; case .password: return "Password"; case .key: return "SSH Key"; case .agent: return "SSH Agent" }
+    }
+}
+
 public struct Host: Codable, Identifiable, Equatable {
     public var id: UUID
     public var name: String
@@ -9,8 +17,10 @@ public struct Host: Codable, Identifiable, Equatable {
     public var folder: String
     public var identityFile: String
     public var jumpHost: String
-    public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22, username: String = "", folder: String = "", identityFile: String = "", jumpHost: String = "") {
-        self.id = id; self.name = name; self.address = address; self.port = port; self.username = username; self.folder = folder; self.identityFile = identityFile; self.jumpHost = jumpHost
+    public var authentication: Authentication?
+    public var authMode: Authentication { authentication ?? (identityFile.isEmpty ? .automatic : .key) }
+    public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22, username: String = "", folder: String = "", identityFile: String = "", jumpHost: String = "", authentication: Authentication? = nil) {
+        self.id = id; self.name = name; self.address = address; self.port = port; self.username = username; self.folder = folder; self.identityFile = identityFile; self.jumpHost = jumpHost; self.authentication = authentication
     }
     public var fingerprint: String { "\(username)@\(address.lowercased()):\(port)" }
     public func validate() throws {
@@ -21,15 +31,33 @@ public struct Host: Codable, Identifiable, Equatable {
         guard !identityFile.hasControls, !identityFile.contains("%") else { throw HostError.invalid("Invalid identity file path.") }
         guard jumpHost.isEmpty || jumpHost.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@:\\[\\]%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid jump host. Use user@host:port or an SSH alias.") }
     }
-    public func arguments(sftp: Bool = false) throws -> [String] {
+    // Bound to the actual endpoint as well as the stable local host ID. Not a secret.
+    public var credentialAccount: String { "\(id.uuidString)|\(fingerprint)" }
+    public var passwordPrompt: String? {
+        guard !username.isEmpty, jumpHost.isEmpty, authMode == .password else { return nil }
+        return "\(username)@\(address)'s password:"
+    }
+    public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false) throws -> [String] {
         try validate()
         // Arguments go directly to OpenSSH, never through a shell. Keep host-key checks enabled.
         var result = ["-o", "StrictHostKeyChecking=ask", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15", sftp ? "-P" : "-p", String(port)]
-        if !identityFile.isEmpty { result += ["-i", (identityFile as NSString).expandingTildeInPath] }
+        if authMode == .password {
+            result += ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive"]
+            if savedPassword && passwordPrompt != nil {
+                result += ["-F", "/dev/null", "-o", "HostName=\(address)"]
+                result += ["-o", "KbdInteractiveAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-o", "ControlMaster=no", "-o", "ControlPath=none"]
+            }
+        } else if authMode == .agent {
+            result += ["-o", "PreferredAuthentications=publickey", "-o", "IdentitiesOnly=no"]
+        } else if !identityFile.isEmpty {
+            result += ["-i", (identityFile as NSString).expandingTildeInPath]
+            if authMode == .key { result += ["-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey"] }
+        }
         if !jumpHost.isEmpty { result += ["-J", jumpHost] }
-        if !sftp { result += ["-tt"] }
+        if !sftp { result += [test ? "-T" : "-tt"] }
         if !username.isEmpty { result += ["-o", "User=\(username)"] }
         result += ["--", sftp && address.contains(":") ? "[\(address)]" : address]
+        if test && !sftp { result += ["true"] }
         return result
     }
 }
@@ -60,8 +88,8 @@ public enum Transfer {
         _ = try workspace.validated()
         if format == .json { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; return try e.encode(workspace) }
         if format == .csv {
-            let headers = ["name","address","port","username","folder","identityFile","jumpHost"]
-            let lines = workspace.hosts.map { h in [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",") }
+            let headers = ["name","address","port","username","folder","identityFile","jumpHost","authentication"]
+            let lines = workspace.hosts.map { h in [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? ""].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",") }
             return Data(([headers.joined(separator: ",")] + lines).joined(separator: "\r\n").utf8)
         }
         var used = Set<String>()
@@ -104,7 +132,9 @@ public enum Transfer {
             guard row.count == keys.count else { throw HostError.invalid("Wrong number of columns on CSV row \(index+2).") }
             let d = Dictionary(uniqueKeysWithValues: zip(keys,row)); let p = d["port"] ?? ""
             guard p.isEmpty || Int(p) != nil else { throw HostError.invalid("Invalid CSV port on row \(index+2).") }
-            return Host(name:d["name"] ?? "",address:d["address"] ?? "",port:Int(p) ?? 22,username:d["username"] ?? "",folder:d["folder"] ?? "",identityFile:d["identityfile"] ?? "",jumpHost:d["jumphost"] ?? "")
+            let auth = d["authentication"] ?? ""
+            guard auth.isEmpty || Authentication(rawValue:auth) != nil else { throw HostError.invalid("Invalid authentication mode on CSV row \(index+2).") }
+            return Host(name:d["name"] ?? "",address:d["address"] ?? "",port:Int(p) ?? 22,username:d["username"] ?? "",folder:d["folder"] ?? "",identityFile:d["identityfile"] ?? "",jumpHost:d["jumphost"] ?? "",authentication:Authentication(rawValue:auth))
         }
         return Workspace(hosts: hosts, folders: Array(Set(hosts.map(\.folder).filter { !$0.isEmpty })).sorted())
     }
