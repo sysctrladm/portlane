@@ -2,7 +2,9 @@ import Foundation
 import Darwin
 
 if ProcessInfo.processInfo.environment["PORTLANE_ASKPASS"] == "1" && CommandLine.arguments.count > 1 {
-    exit(AskPass.run())
+    // The executable starts on the main thread; AppKit prompts require the main actor.
+    let status = MainActor.assumeIsolated { AskPass.run() }
+    exit(status)
 }
 if CommandLine.arguments.dropFirst().first == "--portlane-self-test" {
     do { try AskPass.selfTest(); exit(0) }
