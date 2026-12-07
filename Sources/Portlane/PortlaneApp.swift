@@ -12,7 +12,7 @@ struct PortlaneApp:App {
     @StateObject private var state=AppState()
     @AppStorage("sidebarVisible") private var sidebar=true
     var body:some Scene {
-        Window("Portlane",id:"workspace") { WorkspaceView(state:state).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? "Command Key")} }
+        Window("Portlane",id:"workspace") { WorkspaceView(state:state).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? IconPreference.defaultIcon.rawValue)} }
             .defaultSize(width:1160,height:800)
             .commands {
                 CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut("t",modifiers:.command);Button("New SSH Host…"){state.editing=PortlaneCore.Host()}.keyboardShortcut("n",modifiers:[.command,.shift])}

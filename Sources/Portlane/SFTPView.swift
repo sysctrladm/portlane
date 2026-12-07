@@ -150,20 +150,26 @@ struct SFTPWorkspaceView:View {
         .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet}
     }
     private var transferBar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Text(model.status == "Cancelling…" ? "Cancelling…" : "\(model.transferDirection) \(model.transferText == model.transferDirection ? "" : model.transferText)")
-                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text("\(Int(min(1, max(0, model.progress)) * 100))% · " + ByteCountFormatter.string(fromByteCount: Int64(max(0, model.bytesPerSecond)), countStyle: .file) + "/s")
-                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(c.muted).lineLimit(1)
-                }
-                ProgressView(value: model.progress).progressViewStyle(.linear).tint(c.green).accessibilityLabel("Transfer progress")
+        VStack(alignment: .leading, spacing: 0) {
+            transferSummary
+            HStack(alignment: .center, spacing: 8) {
+                ProgressView(value: model.progress)
+                    .progressViewStyle(.linear).tint(c.green)
+                    .accessibilityLabel("Transfer progress")
+                    .frame(maxWidth: .infinity)
+                ToolButton(symbol: "xmark.circle", title: "Cancel transfer", color: c.muted) { model.cancel() }
+                    .disabled(model.status == "Cancelling…")
             }
-            ToolButton(symbol: "xmark.circle", title: "Cancel transfer", color: c.muted) { model.cancel() }
-                .disabled(model.status == "Cancelling…")
-        }.padding(.horizontal, 10).padding(.vertical, 7).background(c.panel)
+        }.padding(.horizontal, 10).padding(.vertical, 5).background(c.panel)
+    }
+    private var transferSummary: some View {
+        HStack(spacing: 8) {
+            Text(model.status == "Cancelling…" ? "Cancelling…" : "\(model.transferDirection) \(model.transferText == model.transferDirection ? "" : model.transferText)")
+                .font(.system(size: 11, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text("\(Int(min(1, max(0, model.progress)) * 100))% · " + ByteCountFormatter.string(fromByteCount: Int64(max(0, model.bytesPerSecond)), countStyle: .file) + "/s")
+                .font(.system(size: 10)).monospacedDigit().foregroundStyle(c.muted).lineLimit(1)
+        }
     }
     private func selected(_ remote:Bool)->[FileRow]{let ids=remote ? model.remoteSelection:model.localSelection;return (remote ? model.remote:model.local).filter{ids.contains($0.id) && (hidden || !$0.name.hasPrefix("."))}}
     private func requestTransfer(_ upload:Bool){guard !model.busy,model.connected,action == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};actionRemote=upload;actionItems=items;action=upload ? "upload":"download"}

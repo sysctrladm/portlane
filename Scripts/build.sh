@@ -22,7 +22,7 @@ for size in 16 32 128 256 512; do
   sips -z "$double" "$double" Resources/AppIcon.png --out "dist/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
-cp Resources/{AppIcon,OriginalIcon,GraphitePro,WorkspaceIcon,SilverMint}.png "$app/Contents/Resources/"
+cp Resources/{AppIcon,GraphitePro,SilverMint}.png "$app/Contents/Resources/"
 license=$(find .build -path '*/checkouts/SwiftTerm/LICENSE*' -type f -print -quit)
 if [[ -z "$license" ]]; then license=$(find .build -ipath '*/checkouts/swiftterm/license*' -type f -print -quit); fi
 if [[ -z "$license" ]]; then echo 'SwiftTerm license not found; aborting distribution.' >&2; exit 1; fi

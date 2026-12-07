@@ -33,6 +33,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     func appearance() {
         AppAppearance.apply(to:terminal,host:host)
         terminal.superview?.layer?.backgroundColor = terminal.nativeBackgroundColor.cgColor
+        terminal.superview?.needsLayout = true
     }
     func start() {
         guard !isSFTP, !started, !ended else { return }; started = true
@@ -174,6 +175,8 @@ final class AppState: ObservableObject {
 final class TerminalContainer: NSView {
     weak var session: Session?
     private var pendingStart = false
+    private var edgeScroller: NSScroller?
+    private weak var attachedTerminal: LocalProcessTerminalView?
     private var paddingX = 12.0
     private var paddingY = 10.0
     private var viewport: NSRect { TerminalViewport.content(in: bounds, horizontal: paddingX, vertical: paddingY) }
@@ -184,11 +187,15 @@ final class TerminalContainer: NSView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     func attach(_ session: Session) {
-        self.session = session
         let term = session.terminal
+        if self.session !== session { detach() }
+        if let previous = term.superview as? TerminalContainer, previous !== self {
+            previous.detach()
+        }
+        self.session = session
+        attachedTerminal = term
         layer?.backgroundColor = term.nativeBackgroundColor.cgColor
         if term.superview !== self {
-            subviews.forEach { $0.removeFromSuperview() }
             term.removeFromSuperview(); term.isHidden = true
             term.autoresizingMask = []
             addSubview(term)
@@ -198,21 +205,81 @@ final class TerminalContainer: NSView {
         }
         needsLayout = true; synchronize()
     }
+    // Move the *same* native control, not a second scrollbar with a separate model.
+    // SwiftTerm 1.10.1 uses its frame width for column calculations and its target,
+    // action and hitPart for scrolling. Preserve those and the original width.
+    private func layoutScroller(for term: LocalProcessTerminalView) {
+        if edgeScroller == nil, let native = term.subviews.compactMap({ $0 as? NSScroller }).first {
+            native.removeFromSuperview()
+            native.autoresizingMask = []
+            addSubview(native, positioned: .above, relativeTo: term)
+            edgeScroller = native
+        }
+        guard let scroller = edgeScroller else { return }
+        let bg = term.nativeBackgroundColor.usingColorSpace(.sRGB)
+        let red: CGFloat = bg?.redComponent ?? 0
+        let green: CGFloat = bg?.greenComponent ?? 0
+        let blue: CGFloat = bg?.blueComponent ?? 0
+        let luminance: CGFloat = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        let dark = luminance < 0.5
+        let appearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
+        if scroller.appearance?.name != appearanceName {
+            scroller.appearance = NSAppearance(named: appearanceName)
+        }
+        // Overlay style removes the opaque legacy slot and draws a narrow knob.
+        // Keep the legacy layout width that the pinned SwiftTerm version expects.
+        if scroller.scrollerStyle != .overlay { scroller.scrollerStyle = .overlay }
+        let knobStyle: NSScroller.KnobStyle = dark ? .light : .dark
+        if scroller.knobStyle != knobStyle { scroller.knobStyle = knobStyle }
+        let width = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        let frame = TerminalViewport.scrollbar(in: bounds, width: width)
+        if scroller.frame != frame { scroller.frame = frame }
+        scroller.isHidden = false
+    }
+    // Restore the upstream hierarchy before a session changes tabs or panes.
+    func detach() {
+        if let term = attachedTerminal, term.superview === self {
+            if let scroller = edgeScroller, scroller.superview === self {
+                scroller.removeFromSuperview()
+                scroller.scrollerStyle = .legacy
+                scroller.knobStyle = .default
+                scroller.appearance = nil
+                scroller.isHidden = false
+                let w = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+                scroller.frame = TerminalViewport.scrollbar(in: term.bounds, width: w)
+                scroller.autoresizingMask = [.minXMargin, .height]
+                term.addSubview(scroller)
+            }
+            term.removeFromSuperview()
+        } else if let scroller = edgeScroller, scroller.superview === self {
+            scroller.removeFromSuperview()
+        }
+        edgeScroller = nil
+        attachedTerminal = nil
+        pendingStart = false
+        session = nil
+    }
     override func layout() { super.layout(); synchronize() }
     override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); synchronize() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); synchronize() }
     private func synchronize() {
         guard let session, session.terminal.superview === self, window != nil,
-              bounds.width >= 40, bounds.height >= 40 else { return }
+              bounds.width >= 40, bounds.height >= 40 else {
+            edgeScroller?.isHidden = true
+            return
+        }
         if session.terminal.frame != viewport { session.terminal.frame = viewport }
+        layoutScroller(for: session.terminal)
         session.terminal.isHidden = false
         guard !session.started, !pendingStart else { return }
         pendingStart = true
         DispatchQueue.main.async { [weak self, weak session] in
-            guard let self else { return }; self.pendingStart = false
-            guard let session, self.session === session, session.terminal.superview === self,
+            guard let self, let session, self.session === session else { return }
+            self.pendingStart = false
+            guard session.terminal.superview === self,
                   self.window != nil, self.bounds.width >= 40, self.bounds.height >= 40 else { return }
-            session.terminal.frame = self.viewport
+            if session.terminal.frame != self.viewport { session.terminal.frame = self.viewport }
+            self.layoutScroller(for: session.terminal)
             session.start(); self.window?.makeFirstResponder(session.terminal)
         }
     }
@@ -228,7 +295,6 @@ struct TerminalSurface: NSViewRepresentable {
         return CGSize(width:width.isFinite ? max(0,width) : 480,height:height.isFinite ? max(0,height) : 300)
     }
     static func dismantleNSView(_ nsView:TerminalContainer,coordinator:()) {
-        if let term = nsView.session?.terminal, term.superview === nsView { term.removeFromSuperview() }
-        nsView.session = nil
+        nsView.detach()
     }
 }

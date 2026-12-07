@@ -235,7 +235,7 @@ struct SettingsView: View {
     @AppStorage("fontSize") private var fontSize = 14.0
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("accentColor") private var accent = "54DFBB"
-    @AppStorage("dockIcon") private var dockIcon = "Command Key"
+    @AppStorage("dockIcon") private var dockIcon = IconPreference.defaultIcon.rawValue
     @AppStorage("sftpLocalDirectory") private var localDirectory = NSHomeDirectory()
     @AppStorage("sftpHidden") private var sftpHidden = false
     @AppStorage("sidebarWidth") private var width = 230.0
@@ -270,7 +270,7 @@ struct SettingsView: View {
             FormRow("Interface theme") { FormThemeSwitch(light: $light) }
             FormRow("Accent color") { FormChoice(title: "Accent color", selection: $accent, options: AppAppearance.accents.map { ($0.1, $0.0) }, swatch: { uiColor($0) }) }
             FormRow("Dock icon") { FormChoice(title: "Dock icon", selection: $dockIcon, options: AppAppearance.icons.map { ($0.0, $0.0) }) }
-            Text("The Finder icon remains Command Key. The Dock icon changes immediately.").font(.caption).foregroundStyle(.secondary)
+            Text("The Finder icon remains Keystone. The Dock icon changes immediately.").font(.caption).foregroundStyle(.secondary)
                 .onChange(of: dockIcon) { _, value in AppAppearance.applyIcon(value) }
         case "Terminal":
             TerminalPreferences()
@@ -299,7 +299,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.3 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.4 · Development preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

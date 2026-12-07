@@ -1,13 +1,13 @@
-# Portlane 0.1.3 testing
+# Portlane 0.1.4 testing
 
 ## Local verification
 
-Swift 6.2.1 Linux core package: 27 XCTest cases registered, 26 passed, 1 skipped, 0 failures. The skipped case requires an installed OpenSSH `sftp-server`. All previous core tests retained; four new terminal viewport tests verify default padding, custom padding and nonzero origins, narrow split panes, and invalid preference clamping. Swift syntax parser checked all application files; Bash syntax checked all build scripts. All five PNGs remain 1024 × 1024 RGBA, with alpha-visible body approximately 82% of canvas width. Plist version and archives checked. Native SwiftUI/AppKit type checking and live GUI are not possible here.
+Swift 6.2.1 Linux core package: 32 XCTest cases registered, 31 passed, 1 skipped, 0 failures. The skipped case requires an installed OpenSSH `sftp-server`. All previous core tests retained; six terminal viewport tests verify padding, narrow split panes, invalid preference clamping and full-height edge scrollbar geometry; three icon preference tests verify the retained choices, migration and fallback. Swift syntax parser checked all application files; Bash syntax checked all build scripts. All three app icon PNGs remain 1024 × 1024 RGBA, with alpha-visible body approximately 82% of canvas width. Plist version and archives checked. Native SwiftUI/AppKit type checking and live GUI are not possible here.
 
 ## macOS acceptance checklist
 
 1. Build on GitHub Actions. Verify tests, password-helper self-test, both CPU slices, ad-hoc signing and artifact creation. Record whether the SFTP integration test ran or skipped and whether both fonts bundled.
-2. Launch on the MacBook Air M2; verify Command Key icon, sage folders, mint title/tab accent, all controls aligned. Change alternate Dock icons and accents, restart, verify preferences persist. Toggle sidebar with Command-B.
+2. Launch on the MacBook Air M2; verify Keystone icon, sage folders, mint title/tab accent, all controls aligned. Change alternate Dock icons and accents, restart, verify preferences persist. Toggle sidebar with Command-B.
 3. Existing hosts and saved passwords survive upgrade. JSON export/import in Settings, old JSON imports, duplicates and per-host theme overrides. Check that exports contain no passwords.
 4. Single-click host selects, double-click opens SSH. Test valid saved password, unsaved password, key/passphrase, unreachable server, host-key prompt and cancel. Check terminal rendering, tab switching and both split directions. A mint SSH icon means process running, not confirmed authentication.
 5. Sort both folders and hosts, drag to reorder and move hosts between folders, restart. Verify Quick Connect with custom port, no-save and save options, rejected command flags and invalid input.
@@ -23,3 +23,10 @@ Swift 6.2.1 Linux core package: 27 XCTest cases registered, 26 passed, 1 skipped
 - Choose Nord with a light interface and Portlane Light with a dark interface. Verify the margin matches the terminal background on all sides. Change horizontal/vertical padding, resize the window, switch tabs and split panes. Verify local and remote prompts stay visible, full-screen terminal programs fit, and normal SSH sessions no longer show the permanent help banner.
 - Compare the default and all alternate icons against native Dock icons and the application switcher. Quit the old app and replace the app bundle before checking; macOS may cache icon images.
 - Open SFTP and check that no transfer toolbar/bar is visible when idle. Start upload/download by dragging, right-clicking, or the SFTP menu/shortcuts. The compact progress bar appears only while transferring; cancel it, check the cancellation status and no permanent bar. Check failure alert and no-overwrite behavior. Verify the SFTP shortcuts target only the selected session, including when two panes are open.
+
+## v0.1.4 visual regression checklist
+
+- Start a transfer in light and dark mode, verify the cancel icon is centered on the lower progress-bar row. Confirm it cancels a live transfer and the bar disappears when idle. Test both upload and download.
+- Generate enough scrollback to require scrolling. Check the native scrollbar is at the pane's right edge, spans the pane height, and has no opaque white slot in a dark terminal. Test dark terminal/light interface and the reverse. Drag the thumb, click the track, use the trackpad, switch tabs repeatedly, resize, and test horizontal and vertical split panes. Check that changing padding does not move the scrollbar and that fullscreen TUI apps still use the correct PTY dimensions. Overlay scrollbar visibility and exact appearance require native verification.
+- In Appearance, verify only Graphite, Titanium and Keystone are selectable; Finder remains Keystone. Upgrade with each legacy icon setting and confirm the retained options migrate, removed choices fall back to Keystone, and the choices persist across relaunch. The three retained PNG resources are byte-for-byte unchanged. Check the bundle contains only those three icon PNGs and the default ICNS.
+- When using the update archive, explicitly remove the two retired PNGs from the working tree using the README command. ZIP extraction cannot delete existing files.
