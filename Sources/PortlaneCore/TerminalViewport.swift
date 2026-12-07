@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Geometry shared by terminal surfaces. The PTY receives the inset terminal's size,
 /// not the outer workspace's size. Tiny panes sacrifice padding before content.
