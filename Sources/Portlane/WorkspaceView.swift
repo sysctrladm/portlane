@@ -100,9 +100,10 @@ struct WorkspaceView: View {
             }
             .sheet(isPresented: Binding(get: { confirmFolder != nil }, set: { if !$0 { confirmFolder = nil } })) {
                 if let f = confirmFolder {
-                    PortlaneConfirmationDialog(title: "Remove Folder?", message: "Hosts in \(f) and its subfolders will be moved to the root.",
-                        confirmTitle: "Remove", destructive: true, cancel: { confirmFolder = nil }, confirm: {
-                            confirmFolder = nil; state.deleteFolder(f)
+                    PortlaneDeleteFolderDialog(path: f, workspace: state.workspace,
+                        cancel: { confirmFolder = nil }, confirm: { mode in
+                            confirmFolder = nil
+                            state.deleteFolder(f, mode: mode)
                         })
                 }
             }
@@ -195,7 +196,7 @@ struct WorkspaceView: View {
     }
     func folderRow(_ f:FolderNode,depth:Int)->AnyView {
         AnyView(FolderRow(name:f.name,depth:depth,closedColor:c.sage,openColor:c.green,defaultOpen:true){ForEach(f.children,id:\.path){folderRow($0,depth:depth+1)};ForEach(f.hosts){hostRow($0,depth:depth+1)}}
-            .contextMenu{Button("Add Host Here"){state.editing=PortlaneCore.Host(folder:f.path)};Button("Remove Folder",role:.destructive){confirmFolder=f.path}}
+            .contextMenu{Button("Add Host Here"){state.editing=PortlaneCore.Host(folder:f.path)};Button("Delete Folder",role:.destructive){confirmFolder=f.path}}
             .onDrag{NSItemProvider(object:("portlane-folder:"+f.path) as NSString)}
             .onDrop(of:[UTType.text],isTargeted:nil){providers in guard let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{if text.hasPrefix("portlane-host:"),let id=UUID(uuidString:String(text.dropFirst(14))){state.moveHost(id,to:f.path)}else if text.hasPrefix("portlane-folder:"){state.moveFolder(String(text.dropFirst(16)),before:f.path)}}};return true})
     }

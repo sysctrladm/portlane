@@ -91,3 +91,50 @@ struct PortlaneNoticeDialog: View {
             .onExitCommand(perform: close)
     }
 }
+
+struct PortlaneDeleteFolderDialog: View {
+    let path: String
+    let workspace: Workspace
+    let cancel: () -> Void
+    let confirm: (FolderDeletionMode) -> Void
+    @State private var mode: FolderDeletionMode = .deleteContents
+
+    private var plan: FolderDeletionPlan? {
+        try? FolderDeletionPlan(path: path, mode: mode, from: workspace)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Delete Folder?").font(.title2.weight(.semibold))
+            if let plan {
+                Text("“\(path)” contains \(plan.containedHosts.count) host(s) and \(plan.subfolderCount) subfolder(s).")
+                    .fixedSize(horizontal: false, vertical: true)
+                if !plan.containedHosts.isEmpty || plan.subfolderCount > 0 {
+                    Picker("Deletion options", selection: $mode) {
+                        Text("Delete folder and all contents").tag(FolderDeletionMode.deleteContents)
+                        Text("Delete folder only and keep hosts").tag(FolderDeletionMode.keepHosts)
+                    }
+                    .pickerStyle(.radioGroup).labelsHidden()
+                }
+                Text(detail(plan))
+                    .font(.caption)
+                    .foregroundStyle(mode == .deleteContents ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("That folder no longer exists.").foregroundStyle(.secondary)
+            }
+            Divider()
+            PortlaneDialogActions(confirmTitle: "Delete", destructive: true, enabled: plan != nil,
+                defaultAction: false, cancel: cancel, confirm: { if plan != nil { confirm(mode) } })
+        }
+        .padding(22).frame(width: 460)
+        .onExitCommand(perform: cancel)
+    }
+    private func detail(_ plan: FolderDeletionPlan) -> String {
+        if plan.containedHosts.isEmpty && plan.subfolderCount == 0 { return "The empty folder will be removed." }
+        if mode == .deleteContents {
+            return "All contained hosts and subfolders will be permanently removed. Their SSH, SFTP and serial sessions will close, and their saved passwords will be removed from Keychain."
+        }
+        let destination = plan.parent.isEmpty ? "the workspace root" : "“\(plan.parent)”"
+        return "The folder and its subfolders will be removed. All contained hosts will move to \(destination), retaining their passwords and active sessions."
+    }
+}

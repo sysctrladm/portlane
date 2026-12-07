@@ -161,7 +161,34 @@ final class AppState: ObservableObject {
         catch { self.error = error.localizedDescription }
     }
     func addFolder(_ name: String) throws { try persistChecked(FolderPaths.adding(name, to: workspace)) }
-    func deleteFolder(_ path:String) { var w = workspace; w.folders.removeAll{$0 == path || $0.hasPrefix(path+"/")}; for i in w.hosts.indices where w.hosts[i].folder == path || w.hosts[i].folder.hasPrefix(path+"/") { w.hosts[i].folder = "" }; persist(w) }
+    func deleteFolder(_ path: String, mode: FolderDeletionMode) {
+        do {
+            let plan = try FolderDeletionPlan(path: path, mode: mode, from: workspace)
+            let failures = try plan.apply(persist: { try self.persistChecked($0) },
+                disconnect: { self.closeSessions(for: $0) },
+                removeCredential: { try Credentials.remove($0) })
+            if !failures.isEmpty {
+                self.error = "The folder and its contents were deleted, but \(failures.count) saved Keychain credential(s) could not be removed. Check Keychain Access.\n\(failures[0].localizedDescription)"
+            }
+        } catch {
+            Diagnostics.shared.record(.workspaceSaveFailed, .error)
+            self.error = error.localizedDescription
+        }
+    }
+    private func closeSessions(for hostIDs: Set<UUID>) {
+        // Take a snapshot before close mutates the panes. Match the saved host ID,
+        // not its name/address: unrelated profiles can use the same endpoint.
+        let affected: [(Session, UUID)] = panes.flatMap { pane -> [(Session, UUID)] in
+            pane.sessions.compactMap { session -> (Session, UUID)? in
+                guard let id = session.host?.id, hostIDs.contains(id) else { return nil }
+                return (session, pane.id)
+            }
+        }
+        for (session, paneID) in affected { close(session, in: paneID) }
+        if let id = selectedHost, hostIDs.contains(id) { selectedHost = nil }
+        for id in hostIDs { lastOpened.removeValue(forKey: id.uuidString) }
+        UserDefaults.standard.set(lastOpened, forKey: "lastOpened")
+    }
     func saveSnippets(_ list:[Snippet]) { do { try JSONEncoder().encode(list).write(to:directory.appendingPathComponent("snippets.json"),options:.atomic); snippets = list } catch { self.error = error.localizedDescription } }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
     func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {

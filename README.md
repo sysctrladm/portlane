@@ -1,4 +1,4 @@
-# Portlane 0.2.0 — Graphite & Mint
+# Portlane 0.2.1 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.0-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.1-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.0 - serial console and diagnostics"
+git commit -m "Portlane v0.2.1 - folder deletion options"
 git push origin main
 ```
 
@@ -23,6 +23,10 @@ Use New Connection → Serial or Command-K → Serial. Choose a detected macOS c
 ## Diagnostics (v0.2.0)
 
 Settings → Diagnostics: turn on logging, select a level (Debug recommended), reproduce the issue, open View Logs / Export, inspect or filter the latest 2,000 structured events and export a ZIP. The report contains only the visible filtered snapshot, plus system version, architecture and app version. No credentials, endpoint names, IPs, usernames, file paths, command/terminal content, raw stderr or arbitrary error strings are collected. This means detailed SSH failure causes may still require a manually redacted terminal error. Error codes and fixed event categories are included where available. Logs are local, disabled by default, pruned on startup and reads/writes, rotated by day/size, retained for seven days with a 50 MB cap. Clear Logs explicitly deletes the retained records. There is no network upload. The local diagnostic viewer refreshes every two seconds. System dialogs retain native appearance.
+
+## Folder deletion (v0.2.1)
+
+Right-click a folder → Delete Folder. Choose Delete folder and all contents (default) to remove the subtree, saved SSH and serial profiles, close their SSH/SFTP/serial tabs and remove passwords belonging to deleted profiles. Or choose Delete folder only and keep hosts to remove the subtree but move all contained profiles to its immediate parent (workspace root for a top-level folder). The keep option preserves credentials, IDs and active sessions. Empty folders require only confirmation. Cancel changes nothing; Return does not trigger deletion. Workspace storage is committed before sessions or Keychain entries are removed. A Keychain failure is reported separately, and cleanup of remaining entries is attempted. This does not delete remote files, private key files or system-wide SSH credentials.
 
 ## Workspace
 
