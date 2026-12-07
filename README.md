@@ -1,4 +1,4 @@
-# Portlane 0.1.2 — Graphite & Mint
+# Portlane 0.1.3 — Graphite & Mint
 
 Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local d
 The GitHub Actions workflow builds on macOS, runs Swift tests and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.1.2-update.zip
+unzip -o ~/Downloads/Portlane-v0.1.3-update.zip
 git status
 git add .
-git commit -m "Portlane v0.1.2 - Graphite and Mint, SFTP and Quick Connect"
+git commit -m "Portlane v0.1.3 - UI polish and compact transfers"
 git push origin main
 ```
 
@@ -30,11 +30,11 @@ Open the Actions tab and download the `Portlane-macOS` artifact after the build 
 
 Right-click a saved host -> Open SFTP, or use the folder button on its SSH tab. SFTP opens an independent tab with local and remote file lists, resizable split, paths, parent/refresh controls, hidden files toggle, selection, name/size/date and permission tooltips. A separate SSH subsystem connection authenticates using the same saved host settings. It is not a shared SSH transport. Standard host-key verification is retained. The password helper may show a dialog for unknown fingerprints, passphrases and interactive authentication. Verify fingerprints against a trusted source.
 
-Double-click directories to enter, use Command-click for multiple selection. Use Upload/Download, their keyboard shortcuts (Command-Shift-U and Command-Shift-J), context menus, or drag an item from one pane to the other. The transfer confirmation refuses overwrites. Files use exclusive remote creation or temporary local files linked into the final destination. Folder transfers are recursive and refuse symbolic links or special files. Cancel is cooperative between SFTP requests; disconnect can interrupt a stuck connection. Completed files in partially transferred folders may remain. Progress is byte-based per current file, with an approximate overall fraction for folder jobs. Local deletes move items to Trash. Remote deletes are permanent and limited to files/empty directories. No recursive deletion, overwrite or permission editing is provided in this first file-manager version.
+Double-click directories to enter, use Command-click for multiple selection. Drag an item between the panes, use its context menu, or use the SFTP menu and keyboard shortcuts (Command-Shift-U and Command-Shift-J). The permanent Upload, Download and Transfers controls are removed. The compact transfer bar appears automatically during transfers, with percent, speed and a cancel button, and disappears when idle. The transfer confirmation refuses overwrites. Files use exclusive remote creation or temporary local files linked into the final destination. Folder transfers are recursive and refuse symbolic links or special files. Cancel is cooperative between SFTP requests; disconnect can interrupt a stuck connection. Completed files in partially transferred folders may remain. Progress is byte-based per current file, with an approximate overall fraction for folder jobs. Local deletes move items to Trash. Remote deletes are permanent and limited to files/empty directories. No recursive deletion, overwrite or permission editing is provided in this first file-manager version.
 
 ## Security and limitations
 
 - Uses native `/usr/bin/ssh` and SwiftTerm 1.10.1. SFTP uses an SSH binary subsystem protocol v3 implementation, not shell command parsing. Remote paths are protocol strings. Non-UTF-8 remote names are not supported.
 - Saved direct passwords stay in the existing Keychain service. Passwords are excluded from exports. Unknown host keys require explicit confirmation. No passwords in argv, configuration or exported host files. The one-use password broker is retained.
 - Native macOS GUI, full compilation and live SSH/SFTP are not verified in the Linux development environment. The workflow includes an optional native `sftp-server` integration test, plus password-helper self-test. A successful build does not prove a live remote login works.
-- System dialogs retain their native sizing. Custom buttons use 28 pt height, terminal tabs use 32 pt. Folder-first ordering is fixed; persistent SFTP divider widths, independently configurable cursor/scrollback, all proposed additional bundled fonts, confirmed SSH-authentication status, and a transfer queue are deferred. The visual preview is not a screenshot of the compiled app.
+- System dialogs retain their native sizing. Custom form fields, selectors and buttons use 34 pt height and aligned label columns; compact toolbar buttons use 28 pt, and terminal tabs use 32 pt. Terminal padding defaults to 12 pt horizontally and 10 pt vertically and can be adjusted in Settings -> Terminal. Insets use the selected terminal background and resize the terminal viewport. All five bundled app icon PNGs retain a 1024 px canvas, with artwork scaled by 87% relative to v0.1.2. The default ICNS is regenerated from the resized PNG. Folder-first ordering is fixed; persistent SFTP divider widths, independently configurable cursor/scrollback, all proposed additional bundled fonts, confirmed SSH-authentication status, and a transfer queue are deferred. The visual preview is not a screenshot of the compiled app.

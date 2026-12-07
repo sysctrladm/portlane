@@ -1,0 +1,103 @@
+import SwiftUI
+
+// Shared geometry for custom forms. Native alerts and file choosers retain system sizing.
+enum FormMetrics {
+    static let height: CGFloat = 34
+    static let labelWidth: CGFloat = 142
+    static let gap: CGFloat = 14
+    static let radius: CGFloat = 6
+}
+
+struct FormRow<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.content = content
+    }
+    var body: some View {
+        HStack(spacing: FormMetrics.gap) {
+            Text(title).font(.system(size: 13))
+                .frame(width: FormMetrics.labelWidth, alignment: .leading)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct FormSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: FormMetrics.height, maxHeight: FormMetrics.height, alignment: .leading)
+            .background(scheme == .dark ? Color.white.opacity(0.055) : Color.white, in: RoundedRectangle(cornerRadius: FormMetrics.radius))
+            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+            .opacity(enabled ? 1 : 0.55)
+    }
+}
+
+extension View {
+    func portlaneField() -> some View {
+        self.textFieldStyle(.plain).font(.system(size: 13)).modifier(FormSurface())
+    }
+}
+
+// A full-height button with a popover rather than a small native popup nested in a large frame.
+struct FormChoice<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    var swatch: ((Value) -> Color?)? = nil
+    @State private var expanded = false
+    init(title: String, selection: Binding<Value>, options: [(Value, String)], swatch: ((Value) -> Color?)? = nil) {
+        self.title = title; self._selection = selection; self.options = options; self.swatch = swatch
+    }
+    private func label(_ value: Value, _ name: String) -> some View {
+        HStack(spacing: 8) {
+            if let color = swatch?(value) { Circle().fill(color).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)) }
+            Text(name).lineLimit(1)
+        }
+    }
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            HStack(spacing: 8) {
+                label(selection, options.first(where: { $0.0 == selection })?.1 ?? "Unavailable")
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+            }.font(.system(size: 13)).modifier(FormSurface()).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(title)
+            .accessibilityValue(options.first(where: { $0.0 == selection })?.1 ?? "Unavailable")
+            .popover(isPresented: $expanded, arrowEdge: .bottom) {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(options, id: \.0) { item in
+                            Button { selection = item.0; expanded = false } label: {
+                                HStack(spacing: 8) {
+                                    label(item.0, item.1); Spacer(minLength: 16)
+                                    Image(systemName: "checkmark").opacity(selection == item.0 ? 1 : 0)
+                                }.font(.system(size: 13)).padding(.horizontal, 10).frame(height: 28)
+                                    .background(selection == item.0 ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(6)
+                }.frame(width: 300, height: min(320, CGFloat(options.count * 30 + 12))).padding(2)
+            }
+    }
+}
+
+struct FormThemeSwitch: View {
+    @Binding var light: Bool
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach([false, true], id: \.self) { value in
+                Button { light = value } label: {
+                    Text(value ? "Light" : "Dark").font(.system(size: 13, weight: light == value ? .medium : .regular))
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(light == value ? (scheme == .dark ? Color.white.opacity(0.15) : Color.white) : Color.clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(light == value ? .isSelected : [])
+            }
+        }.padding(3).frame(height: FormMetrics.height)
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: FormMetrics.radius))
+            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+    }
+}

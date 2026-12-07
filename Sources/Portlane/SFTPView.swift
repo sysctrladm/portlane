@@ -3,6 +3,11 @@ import AppKit
 import UniformTypeIdentifiers
 import PortlaneCore
 
+extension Notification.Name {
+    static let portlaneUpload = Notification.Name("com.portlane.sftp.upload")
+    static let portlaneDownload = Notification.Name("com.portlane.sftp.download")
+}
+
 private final class TransferCancellation {
     private let lock=NSLock(); private var value=false
     func cancel(){lock.lock();value=true;lock.unlock()}
@@ -22,6 +27,7 @@ final class FileWorkspace: ObservableObject {
     @Published var local:[FileRow]=[]; @Published var remote:[FileRow]=[]
     @Published var localSelection=Set<String>(); @Published var remoteSelection=Set<String>()
     @Published var connected=false; @Published var busy=false; @Published var status="Not connected"; @Published var failure:String?
+    @Published var transferDirection=""
     @Published var transferring=false; @Published var progress:Double=0; @Published var transferText=""; @Published var bytesPerSecond:Double=0
     private let queue=DispatchQueue(label:"com.portlane.sftp",qos:.userInitiated)
     private let cancellation=TransferCancellation()
@@ -71,8 +77,8 @@ final class FileWorkspace: ObservableObject {
     func stop(){generation=UUID();cancellation.cancel();broker?.stop();broker=nil;stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil;if let p=process,p.isRunning{p.terminate()};process=nil;client=nil;busy=false;connected=false;transferring=false;status="Disconnected"}
     func cancel(){cancellation.cancel();status="Cancelling…"}
     private func perform(_ label:String,transfer:Bool=false,_ operation:@escaping(SFTPClient,UUID)throws->Void){
-        guard let connection=client,connected,!busy else{return};let current=generation;cancellation.reset();busy=true;transferring=transfer;progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
-        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.failure=error.localizedDescription;self.transferText=error.localizedDescription}}}
+        guard let connection=client,connected,!busy else{return};let current=generation;cancellation.reset();busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
+        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {self.status="Connected · Transfer cancelled"}else{self.failure=error.localizedDescription}}}}
     }
     private func publishRemote(_ client:SFTPClient,path:String,current:UUID)throws{let entries=try client.list(path);DispatchQueue.main.async{guard self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.remoteSelection=[]}}
     func loadRemote(_ path:String){perform("Reading remote directory…"){client,current in let resolved=try client.realpath(path);try self.publishRemote(client,path:resolved,current:current)}}
@@ -114,7 +120,6 @@ final class FileWorkspace: ObservableObject {
 struct SFTPWorkspaceView:View {
     @ObservedObject var model:FileWorkspace;let c:Chrome
     @AppStorage("sftpHidden") private var hidden=false
-    @State private var showTransfers=true
     @State private var action:String?;@State private var actionRemote=false;@State private var actionName="";@State private var actionItems:[FileRow]=[]
     @State private var localDraft="";@State private var remoteDraft=""
     var body:some View {
@@ -122,26 +127,55 @@ struct SFTPWorkspaceView:View {
             HStack(spacing:8){Image(systemName:"folder").foregroundStyle(model.connected ? c.green:c.muted);Text(model.host.name).font(.system(size:12,weight:.medium));Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1);Spacer();Toggle("Hidden files",isOn:$hidden).toggleStyle(.checkbox).font(.caption);if model.busy && !model.connected{Button("Cancel"){model.stop()}}else if !model.connected{Button("Connect"){model.connect()};Button("Manual login"){model.connect(useSaved:false)}}else{Button("Disconnect"){model.stop()}}}.padding(.horizontal,9).frame(height:38).background(c.panel)
             Divider()
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
-            Divider()
-            HStack{Button{requestTransfer(true)}label:{Label("Upload",systemImage:"arrow.right")}.keyboardShortcut("u",modifiers:[.command,.shift]).disabled(model.busy || !model.connected || model.localSelection.isEmpty);Button{requestTransfer(false)}label:{Label("Download",systemImage:"arrow.left")}.keyboardShortcut("j",modifiers:[.command,.shift]).disabled(model.busy || !model.connected || model.remoteSelection.isEmpty);Spacer();Button{showTransfers.toggle()}label:{Label("Transfers",systemImage:showTransfers ? "chevron.down":"chevron.up")}}.padding(.horizontal,10).frame(height:40).background(c.panel)
-            if showTransfers{VStack(alignment:.leading,spacing:6){HStack{Text(model.transferText.isEmpty ? "No transfers":model.transferText).font(.caption).lineLimit(1);Spacer();if model.transferring{Text(ByteCountFormatter.string(fromByteCount:Int64(max(0,model.bytesPerSecond)),countStyle:.file)+"/s").font(.caption);Button("Cancel"){model.cancel()}}};if model.transferring{ProgressView(value:model.progress).tint(c.green)}}.padding(9).background(c.panel)}
+            if model.transferring {
+                Divider()
+                transferBar
+            }
         }.buttonStyle(PortlaneButtonStyle()).background(c.terminal)
         .onAppear{localDraft=model.localPath;remoteDraft=model.remotePath;if model.status=="Not connected"{model.connect()}}
+        .onReceive(NotificationCenter.default.publisher(for: .portlaneUpload)) { note in
+            if note.object as? FileWorkspace === model { requestTransfer(true) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .portlaneDownload)) { note in
+            if note.object as? FileWorkspace === model { requestTransfer(false) }
+        }
+        .onChange(of: hidden) { _, show in
+            if !show {
+                model.localSelection = model.localSelection.filter { !$0.hasPrefix(".") }
+                model.remoteSelection = model.remoteSelection.filter { !$0.hasPrefix(".") }
+            }
+        }
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
         .alert("File operation",isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){Button("OK"){model.failure=nil}} message:{Text(model.failure ?? "")}
         .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet}
     }
-    private func selected(_ remote:Bool)->[FileRow]{let ids=remote ? model.remoteSelection:model.localSelection;return (remote ? model.remote:model.local).filter{ids.contains($0.id)}}
-    private func requestTransfer(_ upload:Bool){actionRemote=upload;actionItems=selected(!upload);action=upload ? "upload":"download"}
+    private var transferBar: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(model.status == "Cancelling…" ? "Cancelling…" : "\(model.transferDirection) \(model.transferText == model.transferDirection ? "" : model.transferText)")
+                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("\(Int(min(1, max(0, model.progress)) * 100))% · " + ByteCountFormatter.string(fromByteCount: Int64(max(0, model.bytesPerSecond)), countStyle: .file) + "/s")
+                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(c.muted).lineLimit(1)
+                }
+                ProgressView(value: model.progress).progressViewStyle(.linear).tint(c.green).accessibilityLabel("Transfer progress")
+            }
+            ToolButton(symbol: "xmark.circle", title: "Cancel transfer", color: c.muted) { model.cancel() }
+                .disabled(model.status == "Cancelling…")
+        }.padding(.horizontal, 10).padding(.vertical, 7).background(c.panel)
+    }
+    private func selected(_ remote:Bool)->[FileRow]{let ids=remote ? model.remoteSelection:model.localSelection;return (remote ? model.remote:model.local).filter{ids.contains($0.id) && (hidden || !$0.name.hasPrefix("."))}}
+    private func requestTransfer(_ upload:Bool){guard !model.busy,model.connected,action == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};actionRemote=upload;actionItems=items;action=upload ? "upload":"download"}
     private func request(_ remote:Bool,_ operation:String){actionRemote=remote;actionItems=selected(remote);actionName=operation=="rename" ? actionItems.first?.name ?? "":"";action=operation}
     private var operationSheet:some View{
-        VStack(alignment:.leading,spacing:14){Text(action?.capitalized ?? "File operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName)}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"Existing destination files will not be overwritten. Folder transfers may leave completed files if cancelled.")").fixedSize(horizontal:false,vertical:true)};HStack{Spacer();Button("Cancel"){action=nil}.keyboardShortcut(.cancelAction);Button("Continue"){let op=action ?? "";action=nil;if op=="upload" || op=="download"{model.transfer(upload:op=="upload",items:actionItems)}else{model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)}}.keyboardShortcut(.defaultAction)}}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle())
+        VStack(alignment:.leading,spacing:14){Text(action?.capitalized ?? "File operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"Existing destination files will not be overwritten. Folder transfers may leave completed files if cancelled.")").fixedSize(horizontal:false,vertical:true)};HStack{Spacer();Button("Cancel"){action=nil}.keyboardShortcut(.cancelAction);Button("Continue"){let op=action ?? "";action=nil;if op=="upload" || op=="download"{model.transfer(upload:op=="upload",items:actionItems)}else{model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)}}.keyboardShortcut(.defaultAction)}}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
     }
     private func filePane(_ remote:Bool)->some View{
         let all=remote ? model.remote:model.local;let entries=all.filter{hidden || !$0.name.hasPrefix(".")};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || (remote && !model.connected)
         return VStack(alignment:.leading,spacing:0){
             HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));Spacer();ToolButton(symbol:"arrow.up",title:"Parent folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:"arrow.clockwise",title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
-            TextField("Directory",text:remote ? $remoteDraft:$localDraft).font(.system(size:11,design:.monospaced)).textFieldStyle(.roundedBorder).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
+            TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
             ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
                 HStack(spacing:6){Image(systemName:item.symbol).foregroundStyle(item.directory ? c.sage:c.muted).frame(width:16);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())

@@ -20,7 +20,8 @@ struct Chrome {
 struct ToolButton: View {
     let symbol:String; let title:String; var color:Color = .secondary; var action:()->Void
     @State private var hover = false
-    var body: some View { Button(action:action) { Image(systemName:symbol).font(.system(size:13,weight:.medium)).foregroundStyle(color).frame(width:30,height:28).background(hover ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    @Environment(\.isEnabled) private var enabled
+    var body: some View { Button(action:action) { Image(systemName:symbol).font(.system(size:13,weight:.medium)).foregroundStyle(color).frame(width:30,height:28).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 struct WorkspaceView: View {
     @ObservedObject var state:AppState
@@ -86,7 +87,7 @@ struct WorkspaceView: View {
         .sheet(isPresented:$state.quickConnect){QuickConnectView(state:state)}
         .sheet(item:$state.editing){host in HostEditor(host:host,folders:state.workspace.folders,save:{try state.save($0)},test:{host,password in state.open(host,test:true,password:password)})}
         .alert("New Folder",isPresented:$state.newFolder){TextField("Folder or nested/path",text:$folderName); Button("Create"){let name=folderName.trimmingCharacters(in:.whitespacesAndNewlines); if !name.isEmpty {state.addFolder(name)}; folderName=""}; Button("Cancel",role:.cancel){folderName=""}}
-        .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); HStack{Spacer();Button("Cancel"){state.newSnippet=false};Button("Save"){state.saveSnippets(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";state.newSnippet=false}.keyboardShortcut(.defaultAction).disabled(snippetName.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(20).frame(width:460)}
+        .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); HStack{Spacer();Button("Cancel"){state.newSnippet=false};Button("Save"){state.saveSnippets(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";state.newSnippet=false}.keyboardShortcut(.defaultAction).disabled(snippetName.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(20).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))}
     }
     private var workspaceDeletionDialogs: some View {
         workspaceSheets
@@ -217,7 +218,7 @@ struct HostRow:View {
     private var statusColor:Color {if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.started && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
     var body:some View{HStack(spacing:8){Image(systemName:"terminal").font(.system(size:13)).foregroundStyle(statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,12+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active SSH process or connected SFTP tab.").contextMenu{Button("Connect"){state.open(host)};Button("Open SFTP"){state.open(host,sftp:true)};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
 }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){Image(systemName:session.isSFTP ? "folder":"terminal").foregroundStyle(session.ended ? c.muted:session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green).font(.system(size:12));Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:31).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}} }
+struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){Image(systemName:session.isSFTP ? "folder":"terminal").foregroundStyle(session.ended ? c.muted:session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green).font(.system(size:12));Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}} }
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome
@@ -233,11 +234,11 @@ struct SessionContent: View {
         }
         if !session.started { return "Opening session…" }
         if session.isTest { return "Testing SSH connection — respond to any authentication prompt." }
-        
-        return session.host == nil ? "Local terminal" : "SSH · respond to any authentication or host-key prompt in the terminal or dialog."
+        return "Session running"
     }
     var body: some View {
         VStack(spacing:0) {
+            if !session.started || session.ended || session.isTest {
             HStack(spacing:7) {
                 if !session.started && !session.ended { ProgressView().controlSize(.mini) }
                 Image(systemName:session.ended ? (session.isTest && session.exitCode == 0 ? "checkmark.circle" : "info.circle") : "terminal").foregroundStyle(c.muted)
@@ -248,7 +249,8 @@ struct SessionContent: View {
                     Button("Reconnect",action:reconnect).controlSize(.mini)
                 }
             }.padding(.horizontal,8).padding(.vertical,4).frame(minHeight:24).background(c.panel)
-            TerminalSurface(session:session).padding(.leading,6).padding(.top,4).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+            }
+            TerminalSurface(session:session).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
         }.background(c.terminal).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
     }
 }

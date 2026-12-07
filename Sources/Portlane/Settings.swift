@@ -26,39 +26,47 @@ struct HostEditor: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text(original.name.isEmpty ? "New SSH Host" : "Edit SSH Host").font(.title2.weight(.semibold))
-            Form {
-                Section("Connection") {
-                    TextField("Display name",text:$host.name)
-                    TextField("Hostname / IP",text:$host.address)
-                    TextField("Port",value:$host.port,format:.number.grouping(.never))
-                    TextField("Username",text:$host.username)
-                    HStack { TextField("Folder",text:$host.folder); Menu { Button("Root"){host.folder=""}; ForEach(folders.sorted(),id:\.self){f in Button(f){host.folder=f}} } label: { Image(systemName:"folder") }.frame(width:40) }
-                }
-                Section("Authentication") {
-                    Picker("Method",selection:auth) { ForEach(Authentication.allCases){method in Text(method.title).tag(method)} }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Connection").font(.headline)
+                    FormRow("Display name") { TextField("Display name", text: $host.name).portlaneField() }
+                    FormRow("Hostname / IP") { TextField("Hostname / IP", text: $host.address).portlaneField() }
+                    FormRow("Port") { TextField("22", value: $host.port, format: .number.grouping(.never)).portlaneField().accessibilityLabel("Port") }
+                    FormRow("Username") { TextField("Username", text: $host.username).portlaneField() }
+                    FormRow("Folder") {
+                        HStack(spacing: 6) {
+                            TextField("Root", text: $host.folder).portlaneField().accessibilityLabel("Folder")
+                            Menu { Button("Root") { host.folder = "" }; ForEach(folders.sorted(), id: \.self) { f in Button(f) { host.folder = f } } } label: { Image(systemName: "folder").frame(width: 32, height: 30) }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 40, height: 34).help("Choose folder")
+                        }
+                    }
+                    Divider().padding(.vertical, 4)
+                    Text("Authentication").font(.headline)
+                    FormRow("Method") { FormChoice(title: "Authentication method", selection: auth, options: Authentication.allCases.map { ($0, $0.title) }) }
                     if host.authMode == .password {
-                        SecureField(canKeep ? "Password (saved; enter to replace)" : "Password",text:$password)
-                        Toggle("Save password in macOS Keychain",isOn:$remember).disabled(!eligible)
+                        FormRow("Password") { SecureField(canKeep ? "Saved; enter to replace" : "Password", text: $password).portlaneField().accessibilityLabel("Password") }
+                        Toggle("Save password in macOS Keychain", isOn: $remember).disabled(!eligible)
                         Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.").font(.caption).foregroundStyle(.secondary)
                     } else if host.authMode == .key || host.authMode == .automatic {
-                        HStack { TextField("Identity file",text:$host.identityFile); Button("Choose…",action:chooseKey) }
+                        FormRow("Identity file") { HStack(spacing: 6) { TextField("Private key path", text: $host.identityFile).portlaneField(); Button("Choose…", action: chooseKey) } }
                         Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.").font(.caption).foregroundStyle(.secondary)
                     } else { Text("Use identities from the system SSH agent. The agent must already be available to Portlane.").font(.caption).foregroundStyle(.secondary) }
-                }
-                Section("Advanced") { TextField("Jump host (optional)",text:$host.jumpHost) }
-                Section("Terminal appearance") {
-                    Picker("Theme",selection:Binding(get:{host.terminalTheme ?? "Default"},set:{host.terminalTheme=$0 == "Default" ? nil:$0})){Text("Default").tag("Default");ForEach(TerminalPalette.all){Text($0.name).tag($0.name)}}
-                    Picker("Font",selection:Binding(get:{host.terminalFont ?? "Default"},set:{host.terminalFont=$0 == "Default" ? nil:$0})){Text("Default").tag("Default");ForEach(AppAppearance.fonts,id:\.self){Text($0).tag($0)}}
-                    Picker("Font size",selection:Binding(get:{host.terminalFontSize ?? 0},set:{host.terminalFontSize=$0 == 0 ? nil:$0})){Text("Default").tag(0.0);ForEach(10...24,id:\.self){Text("\($0) pt").tag(Double($0))}}
-                }
-            }.formStyle(.grouped).scrollContentBackground(.hidden)
+                    Divider().padding(.vertical, 4)
+                    Text("Advanced").font(.headline)
+                    FormRow("Jump host") { TextField("Optional", text: $host.jumpHost).portlaneField().accessibilityLabel("Jump host") }
+                    Divider().padding(.vertical, 4)
+                    Text("Terminal appearance").font(.headline)
+                    FormRow("Theme") { FormChoice(title: "Host theme", selection: Binding(get: { host.terminalTheme ?? "Default" }, set: { host.terminalTheme = $0 == "Default" ? nil : $0 }), options: [("Default", "Default")] + TerminalPalette.all.map { ($0.name, $0.name) } + [("Custom", "Custom")]) }
+                    FormRow("Font") { FormChoice(title: "Host font", selection: Binding(get: { host.terminalFont ?? "Default" }, set: { host.terminalFont = $0 == "Default" ? nil : $0 }), options: [("Default", "Default")] + AppAppearance.fonts.map { ($0, $0) }) }
+                    FormRow("Font size") { FormChoice(title: "Host font size", selection: Binding(get: { host.terminalFontSize ?? 0 }, set: { host.terminalFontSize = $0 == 0 ? nil : $0 }), options: [(0.0, "Default")] + (10...24).map { (Double($0), "\($0) pt") }) }
+                }.padding(.trailing, 4)
+            }
             if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Button("Test Connection",action:testConnection).help("Open a test tab and run the remote command true; for network appliances use a regular SSH session.")
                 Spacer(); Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction)
                 Button("Save Host",action:saveHost).keyboardShortcut(.defaultAction)
             }
-        }.padding(22).frame(width:560,height:670).buttonStyle(PortlaneButtonStyle())
+        }.padding(22).frame(width:600,height:630).buttonStyle(PortlaneButtonStyle(height:34))
         .onAppear { hadPassword = Credentials.exists(original); remember = hadPassword }
     }
     private func chooseKey() {
@@ -115,31 +123,61 @@ struct SettingsView: View {
     @State private var selectedFolder = "All hosts"
     private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","network"),("SFTP","folder"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("About","info.circle")]
     var body:some View {
-        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){Image(systemName:item.1).frame(width:18);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:185).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:740,height:530).buttonStyle(PortlaneButtonStyle()).preferredColorScheme(light ? .light:.dark)
+        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){Image(systemName:item.1).frame(width:18);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:185).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:760,height:550).buttonStyle(PortlaneButtonStyle(height:34)).preferredColorScheme(light ? .light:.dark)
         .alert("Portlane",isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){Button("OK"){notice=nil}} message:{Text(notice ?? "")}
-        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace);Text("Duplicates match username, address and port. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);HStack{Spacer();Button("Cancel"){preview=false};Button("Import"){state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:520,height:420)}}
+        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace);Text("Duplicates match username, address and port. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);HStack{Spacer();Button("Cancel"){preview=false};Button("Import"){state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
-    @ViewBuilder var settingsContent:some View {
+    @ViewBuilder var settingsContent: some View {
         switch section {
         case "General":
-            Toggle("Show sidebar",isOn:$sidebar);Picker("Workspace sorting",selection:$state.sortMode){ForEach(["Name (A–Z)","Name (Z–A)","Date added (newest)","Date added (oldest)","Recently opened","Manual"],id:\.self){Text($0).tag($0)}};HStack{Text("Sidebar width");Slider(value:$width,in:175...420);Text("\(Int(width)) pt").monospacedDigit()};Divider();Text("Local workspace").font(.headline);Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary);Button("Open Data Folder"){NSWorkspace.shared.open(FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane"))}
+            Toggle("Show sidebar", isOn: $sidebar)
+            FormRow("Workspace sorting") {
+                FormChoice(title: "Workspace sorting", selection: $state.sortMode, options: ["Name (A–Z)", "Name (Z–A)", "Date added (newest)", "Date added (oldest)", "Recently opened", "Manual"].map { ($0, $0) })
+            }
+            FormRow("Sidebar width") { HStack { Slider(value: $width, in: 175...420); Text("\(Int(width)) pt").monospacedDigit().frame(width: 54, alignment: .trailing) }.frame(height:34) }
+            Divider()
+            Text("Local workspace").font(.headline)
+            Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)
+            Button("Open Data Folder") { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Portlane")) }
         case "Appearance":
-            Picker("Interface theme",selection:$light){Text("Dark").tag(false);Text("Light").tag(true)}.pickerStyle(.segmented);Text("Graphite & Mint").font(.headline);Text("Neutral graphite surfaces, muted sage folders and a restrained accent.").font(.callout).foregroundStyle(.secondary)
-            Picker("Accent color",selection:$accent){ForEach(AppAppearance.accents,id:\.1){item in Label(item.0,systemImage:"circle.fill").foregroundStyle(uiColor(item.1)).tag(item.1)}}
-            Picker("Dock icon",selection:$dockIcon){ForEach(AppAppearance.icons,id:\.0){item in Text(item.0).tag(item.0)}}.onChange(of:dockIcon){_,value in AppAppearance.applyIcon(value)}
+            Text("Graphite & Mint").font(.headline)
+            Text("Neutral graphite surfaces, muted sage folders and a restrained accent.").font(.callout).foregroundStyle(.secondary)
+            FormRow("Interface theme") { FormThemeSwitch(light: $light) }
+            FormRow("Accent color") { FormChoice(title: "Accent color", selection: $accent, options: AppAppearance.accents.map { ($0.1, $0.0) }, swatch: { uiColor($0) }) }
+            FormRow("Dock icon") { FormChoice(title: "Dock icon", selection: $dockIcon, options: AppAppearance.icons.map { ($0.0, $0.0) }) }
             Text("The Finder icon remains Command Key. The Dock icon changes immediately.").font(.caption).foregroundStyle(.secondary)
+                .onChange(of: dockIcon) { _, value in AppAppearance.applyIcon(value) }
         case "Terminal":
             TerminalPreferences()
         case "SFTP":
-            TextField("Default local directory",text:$localDirectory);Button("Choose Folder…"){let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false;if panel.runModal() == .OK,let url=panel.url{localDirectory=url.path}};Toggle("Show hidden files",isOn:$sftpHidden);Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
+            FormRow("Local directory") { HStack(spacing: 6) { TextField("Default local directory", text: $localDirectory).portlaneField(); Button("Choose…") { let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; if panel.runModal() == .OK, let url = panel.url { localDirectory = url.path } } } }
+            Toggle("Show hidden files", isOn: $sftpHidden)
+            Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
         case "Connections":
-            Text("System OpenSSH").font(.headline);Text("Portlane uses /usr/bin/ssh for terminal and SFTP subsystem sessions. Host keys must be verified at first connection. Passwords may be saved in macOS Keychain for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary);Divider();Text("SSH configuration").font(.headline);Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Advanced options, including port forwarding, can be configured there. Only trust configurations you control.").foregroundStyle(.secondary)
+            Text("System OpenSSH").font(.headline)
+            Text("Portlane uses /usr/bin/ssh for terminal and SFTP subsystem sessions. Host keys must be verified at first connection. Passwords may be saved in macOS Keychain for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary)
+            Divider()
+            Text("SSH configuration").font(.headline)
+            Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Advanced options, including port forwarding, can be configured there. Only trust configurations you control.").foregroundStyle(.secondary)
         case "Import & Export":
-            Text("Transfer or back up your saved connections.").foregroundStyle(.secondary);Picker("Format",selection:$format){ForEach(HostFormat.allCases){f in Text(f.rawValue).tag(f)}};Divider();Text("Import hosts").font(.headline);HStack{VStack(alignment:.leading,spacing:4){Text("Import from a file");Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary)};Spacer();Button("Choose File…",action:importHosts)};if format == .ssh{Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary)};Divider();Text("Export hosts").font(.headline);Picker("Scope",selection:$selectedFolder){Text("All hosts").tag("All hosts");ForEach(Array(Set(state.workspace.folders+state.workspace.hosts.map(\.folder).filter{!$0.isEmpty})).sorted(),id:\.self){f in Text(f).tag(f)}};HStack{Text("\(exportWorkspace.hosts.count) hosts").foregroundStyle(.secondary);Spacer();Button("Export…",action:exportHosts)};Text(format == .json ? "JSON preserves folders and connection metadata. Passwords and private key contents are excluded." : "CSV and OpenSSH are interchange formats. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
+            Text("Transfer or back up your saved connections.").foregroundStyle(.secondary)
+            FormRow("Format") { FormChoice(title: "Format", selection: $format, options: HostFormat.allCases.map { ($0, $0.rawValue) }) }
+            Divider()
+            Text("Import hosts").font(.headline)
+            HStack { VStack(alignment: .leading, spacing: 4) { Text("Import from a file"); Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Choose File…", action: importHosts) }
+            if format == .ssh { Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary) }
+            Divider()
+            Text("Export hosts").font(.headline)
+            FormRow("Scope") { FormChoice(title: "Export scope", selection: $selectedFolder, options: [("All hosts", "All hosts")] + Array(Set(state.workspace.folders + state.workspace.hosts.map(\.folder).filter { !$0.isEmpty })).sorted().map { ($0, $0) }) }
+            HStack { Text("\(exportWorkspace.hosts.count) hosts").foregroundStyle(.secondary); Spacer(); Button("Export…", action: exportHosts) }
+            Text(format == .json ? "JSON preserves folders and connection metadata. Passwords and private key contents are excluded." : "CSV and OpenSSH are interchange formats. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
-            ForEach([("Quick Connect","⌘ K"),("SFTP Upload","⌘ ⇧ U"),("SFTP Download","⌘ ⇧ J"),("Show / hide sidebar","⌘ B"),("New local terminal","⌘ T"),("Close terminal tab","⌘ W"),("Split left / right","⌘ D"),("Split top / bottom","⌘ ⇧ D"),("Settings","⌘ ,")],id:\.0){item in HStack{Text(item.0);Spacer();Text(item.1).font(.system(.body,design:.monospaced)).foregroundStyle(.secondary)};Divider()}
+            ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing:14){Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:64,height:64);VStack(alignment:.leading){Text("Portlane").font(.title);Text("Version 0.1.2 · Development preview").foregroundStyle(.secondary)}};Text("Your servers. One workspace.");Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary);Link("SwiftTerm project and license",destination:URL(string:"https://github.com/migueldeicaza/SwiftTerm")!)
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.3 · Development preview").foregroundStyle(.secondary) } }
+            Text("Your servers. One workspace.")
+            Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
+            Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
         }
     }
     var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }

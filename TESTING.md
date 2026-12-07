@@ -1,8 +1,8 @@
-# Portlane 0.1.2 testing
+# Portlane 0.1.3 testing
 
 ## Local verification
 
-Swift 6.2.1 Linux core package: 23 XCTest cases registered, 22 passed, 1 skipped, 0 failures. The skipped case requires an installed OpenSSH `sftp-server`. The 13 existing host/credential/format tests are retained. The nine new passing tests cover Quick Connect parsing and rejecting arbitrary commands, 14 complete palettes, host metadata and credential identity compatibility, bounded binary packet decoding and unsafe names, synthetic directory protocol, malformed packets, upload/cancellation and download without overwriting existing files. The tenth new test drives a real OpenSSH subsystem using local pipes, when available. It is not an authenticated SSH integration test. Swift syntax parser checked all application files. Bash syntax checked all build scripts. Native SwiftUI/AppKit type checking is not possible here.
+Swift 6.2.1 Linux core package: 27 XCTest cases registered, 26 passed, 1 skipped, 0 failures. The skipped case requires an installed OpenSSH `sftp-server`. All previous core tests retained; four new terminal viewport tests verify default padding, custom padding and nonzero origins, narrow split panes, and invalid preference clamping. Swift syntax parser checked all application files; Bash syntax checked all build scripts. All five PNGs remain 1024 × 1024 RGBA, with alpha-visible body approximately 82% of canvas width. Plist version and archives checked. Native SwiftUI/AppKit type checking and live GUI are not possible here.
 
 ## macOS acceptance checklist
 
@@ -14,3 +14,12 @@ Swift 6.2.1 Linux core package: 23 XCTest cases registered, 22 passed, 1 skipped
 6. Settings -> Terminal: verify all palettes, ANSI output using `printf`, font/size change, custom palette and per-host override. Verify bundled fonts appear if packaged.
 7. On a disposable test server/account, open graphical SFTP from saved host. Verify local and remote lists, editable paths, folder navigation, hidden items, name/size/date and permission tooltips. Test password/key auth. Check unknown fingerprint before accepting. Verify upload/download on files with spaces and non-ASCII names, recursive directory transfer, selection, drag/drop, speed/progress/cancel, rename, mkdir, empty-dir removal and local Trash. Confirm an existing destination is not overwritten. Test disconnect during a transfer and switch back to SSH.
 8. Confirm all actions work at actual 13-inch screen size. Capture screenshots and error messages for layout, login or file-operation bugs. Avoid posting real passwords or keys.
+
+
+## v0.1.3 visual regression checklist
+
+- In Appearance, compare the visible edges of the Dark/Light selector, accent dropdown and icon dropdown; all share the 34 pt row height and right-column boundaries. Verify the accent swatch displays the actual color in both themes. Open a selector, choose an option, dismiss it, and repeat with keyboard navigation.
+- Edit an existing host, verify aligned input and secure fields, folder selector, saved password, and form buttons. Check Quick Connect, new script, import review and SFTP operation sheets.
+- Choose Nord with a light interface and Portlane Light with a dark interface. Verify the margin matches the terminal background on all sides. Change horizontal/vertical padding, resize the window, switch tabs and split panes. Verify local and remote prompts stay visible, full-screen terminal programs fit, and normal SSH sessions no longer show the permanent help banner.
+- Compare the default and all alternate icons against native Dock icons and the application switcher. Quit the old app and replace the app bundle before checking; macOS may cache icon images.
+- Open SFTP and check that no transfer toolbar/bar is visible when idle. Start upload/download by dragging, right-clicking, or the SFTP menu/shortcuts. The compact progress bar appears only while transferring; cancel it, check the cancellation status and no permanent bar. Check failure alert and no-overwrite behavior. Verify the SFTP shortcuts target only the selected session, including when two panes are open.

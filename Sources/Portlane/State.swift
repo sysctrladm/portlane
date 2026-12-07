@@ -32,6 +32,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     }
     func appearance() {
         AppAppearance.apply(to:terminal,host:host)
+        terminal.superview?.layer?.backgroundColor = terminal.nativeBackgroundColor.cgColor
     }
     func start() {
         guard !isSFTP, !started, !ended else { return }; started = true
@@ -173,6 +174,10 @@ final class AppState: ObservableObject {
 final class TerminalContainer: NSView {
     weak var session: Session?
     private var pendingStart = false
+    private var paddingX = 12.0
+    private var paddingY = 10.0
+    private var viewport: NSRect { TerminalViewport.content(in: bounds, horizontal: paddingX, vertical: paddingY) }
+    func setPadding(x: Double, y: Double) { paddingX = x; paddingY = y }
     override var intrinsicContentSize: NSSize { NSSize(width:NSView.noIntrinsicMetric,height:NSView.noIntrinsicMetric) }
     override init(frame: NSRect) {
         super.init(frame:frame); wantsLayer = true; layer?.masksToBounds = true; clipsToBounds = true
@@ -181,6 +186,7 @@ final class TerminalContainer: NSView {
     func attach(_ session: Session) {
         self.session = session
         let term = session.terminal
+        layer?.backgroundColor = term.nativeBackgroundColor.cgColor
         if term.superview !== self {
             subviews.forEach { $0.removeFromSuperview() }
             term.removeFromSuperview(); term.isHidden = true
@@ -198,7 +204,7 @@ final class TerminalContainer: NSView {
     private func synchronize() {
         guard let session, session.terminal.superview === self, window != nil,
               bounds.width >= 40, bounds.height >= 40 else { return }
-        if session.terminal.frame != bounds { session.terminal.frame = bounds }
+        if session.terminal.frame != viewport { session.terminal.frame = viewport }
         session.terminal.isHidden = false
         guard !session.started, !pendingStart else { return }
         pendingStart = true
@@ -206,15 +212,17 @@ final class TerminalContainer: NSView {
             guard let self else { return }; self.pendingStart = false
             guard let session, self.session === session, session.terminal.superview === self,
                   self.window != nil, self.bounds.width >= 40, self.bounds.height >= 40 else { return }
-            session.terminal.frame = self.bounds
+            session.terminal.frame = self.viewport
             session.start(); self.window?.makeFirstResponder(session.terminal)
         }
     }
 }
 struct TerminalSurface: NSViewRepresentable {
     let session: Session
-    func makeNSView(context: Context) -> TerminalContainer { let view = TerminalContainer(frame:.zero); view.attach(session); return view }
-    func updateNSView(_ view:TerminalContainer,context:Context) { view.attach(session) }
+    @AppStorage("terminalPaddingX") private var paddingX = 12.0
+    @AppStorage("terminalPaddingY") private var paddingY = 10.0
+    func makeNSView(context: Context) -> TerminalContainer { let view = TerminalContainer(frame:.zero); view.setPadding(x:paddingX,y:paddingY); view.attach(session); return view }
+    func updateNSView(_ view:TerminalContainer,context:Context) { view.setPadding(x:paddingX,y:paddingY); view.attach(session) }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: TerminalContainer, context: Context) -> CGSize? {
         let width = proposal.width ?? 480; let height = proposal.height ?? 300
         return CGSize(width:width.isFinite ? max(0,width) : 480,height:height.isFinite ? max(0,height) : 300)
