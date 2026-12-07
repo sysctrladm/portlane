@@ -101,3 +101,29 @@ struct FormThemeSwitch: View {
             .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
     }
 }
+
+/// Match the General sidebar-width control. A continuous native slider avoids
+/// the tick marks that SwiftUI adds when a step is supplied. Snap the binding
+/// to whole points without changing the native track or thumb.
+struct FormPointSlider: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+
+    private var displayedValue: Double {
+        let safe = value.isFinite ? value.rounded() : range.lowerBound
+        return min(range.upperBound, max(range.lowerBound, safe))
+    }
+    private var sliderValue: Binding<Double> {
+        Binding(get: { displayedValue }, set: { newValue in
+            value = min(range.upperBound, max(range.lowerBound, newValue.rounded()))
+        })
+    }
+    var body: some View {
+        HStack {
+            Slider(value: sliderValue, in: range).accessibilityLabel(title)
+            Text("\(Int(displayedValue)) pt").monospacedDigit()
+                .frame(width: 54, alignment: .trailing)
+        }.frame(height: FormMetrics.height)
+    }
+}

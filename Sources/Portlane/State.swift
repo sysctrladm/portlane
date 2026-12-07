@@ -226,11 +226,16 @@ final class TerminalContainer: NSView {
         if scroller.appearance?.name != appearanceName {
             scroller.appearance = NSAppearance(named: appearanceName)
         }
-        // Overlay style removes the opaque legacy slot and draws a narrow knob.
-        // Keep the legacy layout width that the pinned SwiftTerm version expects.
-        if scroller.scrollerStyle != .overlay { scroller.scrollerStyle = .overlay }
-        let knobStyle: NSScroller.KnobStyle = dark ? .light : .dark
-        if scroller.knobStyle != knobStyle { scroller.knobStyle = knobStyle }
+        // A standalone overlay NSScroller fades out, with no NSScrollView to
+        // manage its visibility. Use the persistent native legacy style instead.
+        // Explicit Aqua/Dark Aqua above follows the terminal palette, not the UI.
+        // SwiftTerm retains ownership of scroll position, knob size and actions.
+        if scroller.scrollerStyle != .legacy {
+            scroller.scrollerStyle = .legacy
+            scroller.needsDisplay = true
+        }
+        if scroller.alphaValue != 1 { scroller.alphaValue = 1 }
+        if scroller.knobStyle != .default { scroller.knobStyle = .default }
         let width = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
         let frame = TerminalViewport.scrollbar(in: bounds, width: width)
         if scroller.frame != frame { scroller.frame = frame }

@@ -259,7 +259,7 @@ struct SettingsView: View {
             FormRow("Workspace sorting") {
                 FormChoice(title: "Workspace sorting", selection: $state.sortMode, options: ["Name (A–Z)", "Name (Z–A)", "Date added (newest)", "Date added (oldest)", "Recently opened", "Manual"].map { ($0, $0) })
             }
-            FormRow("Sidebar width") { HStack { Slider(value: $width, in: 175...420); Text("\(Int(width)) pt").monospacedDigit().frame(width: 54, alignment: .trailing) }.frame(height:34) }
+            FormRow("Sidebar width") { FormPointSlider(title: "Sidebar width", value: $width, range: 175...420) }
             Divider()
             Text("Local workspace").font(.headline)
             Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)
@@ -299,7 +299,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.4 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.5 · Development preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

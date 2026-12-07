@@ -6,14 +6,28 @@ import PortlaneCore
 
 func nativeColor(_ hex:String)->NSColor {let n=UInt32(hex,radix:16) ?? 0;return NSColor(srgbRed:CGFloat((n>>16)&255)/255,green:CGFloat((n>>8)&255)/255,blue:CGFloat(n&255)/255,alpha:1)}
 func uiColor(_ hex:String)->SwiftUI.Color {SwiftUI.Color(nsColor:nativeColor(hex))}
-struct PortlaneButtonStyle:ButtonStyle {
+struct PortlaneButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     var height: CGFloat = 28
-    init(height: CGFloat = 28) { self.height = height }
-    func makeBody(configuration:Configuration)->some View {
-        configuration.label.font(.system(size:12,weight:.medium)).lineLimit(1).padding(.horizontal,10).frame(height:height)
-            .background(SwiftUI.Color.primary.opacity(configuration.isPressed ? 0.18:0.065),in:RoundedRectangle(cornerRadius:5))
-            .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(SwiftUI.Color.primary.opacity(0.13),lineWidth:1)).opacity(enabled ? 1:0.42)
+    var minWidth: CGFloat? = nil
+    var accent: SwiftUI.Color? = nil
+    init(height: CGFloat = 28, minWidth: CGFloat? = nil, accent: SwiftUI.Color? = nil) {
+        self.height = height; self.minWidth = minWidth; self.accent = accent
+    }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 12, weight: .medium)).lineLimit(1)
+            .padding(.horizontal, 10).frame(minWidth: minWidth).frame(height: height)
+            .modifier(PortlaneActionForeground(accent: accent))
+            .background(accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? SwiftUI.Color.primary.opacity(configuration.isPressed ? 0.18 : 0.065), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(SwiftUI.Color.primary.opacity(0.13), lineWidth: 1))
+            .opacity(enabled ? 1 : 0.42)
+    }
+}
+private struct PortlaneActionForeground: ViewModifier {
+    let accent: SwiftUI.Color?
+    @ViewBuilder func body(content: Content) -> some View {
+        if accent != nil { content.foregroundStyle(SwiftUI.Color.black.opacity(0.88)) }
+        else { content }
     }
 }
 enum AppAppearance {
@@ -57,10 +71,10 @@ struct TerminalPreferences: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             FormRow("Font") { FormChoice(title: "Font", selection: $font, options: AppAppearance.fonts.map { ($0, $0) }) }
-            FormRow("Font size") { HStack { Slider(value: $size, in: 10...24, step: 1); Text("\(Int(size)) pt").monospacedDigit().frame(width: 50, alignment: .trailing) }.frame(height: 34) }
+            FormRow("Font size") { FormPointSlider(title: "Font size", value: $size, range: 10...24) }
             FormRow("Terminal theme") { FormChoice(title: "Terminal theme", selection: $theme, options: [("Follow Interface", "Follow Interface")] + TerminalPalette.all.map { ($0.name, $0.name) } + [("Custom", "Custom")]) }
-            FormRow("Horizontal padding") { HStack { Slider(value: $paddingX, in: 0...24, step: 1); Text("\(Int(paddingX)) pt").monospacedDigit().frame(width: 50, alignment: .trailing) }.frame(height: 34) }
-            FormRow("Vertical padding") { HStack { Slider(value: $paddingY, in: 0...24, step: 1); Text("\(Int(paddingY)) pt").monospacedDigit().frame(width: 50, alignment: .trailing) }.frame(height: 34) }
+            FormRow("Horizontal padding") { FormPointSlider(title: "Horizontal padding", value: $paddingX, range: 0...24) }
+            FormRow("Vertical padding") { FormPointSlider(title: "Vertical padding", value: $paddingY, range: 0...24) }
             if theme == "Custom" {
                 FormRow("Background") { TextField("RRGGBB", text: $bg).portlaneField().accessibilityLabel("Background") }
                 FormRow("Foreground") { TextField("RRGGBB", text: $fg).portlaneField().accessibilityLabel("Foreground") }

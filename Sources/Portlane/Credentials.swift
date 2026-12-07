@@ -180,15 +180,13 @@ enum AskPass {
             FileHandle.standardOutput.write(Data((password+"\n").utf8)); return 0
         }
         if env["PORTLANE_ASKPASS_TEST"] == "1" { return 1 }
-        let app = NSApplication.shared; app.setActivationPolicy(.accessory); app.activate(ignoringOtherApps:true)
-        let alert = NSAlert(); alert.messageText = "Portlane — SSH"; alert.informativeText = prompt
-        if hint == "none" { alert.addButton(withTitle:"OK"); _ = alert.runModal(); return 0 }
-        let confirm = hint == "confirm" || prompt.lowercased().contains("yes/no") || prompt.lowercased().contains("continue connecting")
-        let input: NSTextField = confirm ? NSTextField(frame:NSRect(x:0,y:0,width:320,height:24)) : NSSecureTextField(frame:NSRect(x:0,y:0,width:320,height:24))
-        if confirm { input.placeholderString = "Type the required response after verifying the fingerprint" }
-        alert.accessoryView = input; alert.window.initialFirstResponder = input
-        alert.addButton(withTitle:"Continue"); alert.addButton(withTitle:"Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return 1 }
-        FileHandle.standardOutput.write(Data((input.stringValue+"\n").utf8)); return 0
+        guard let response = AuthenticationDialog.request(prompt: prompt, hint: hint) else { return 1 }
+        // Informational prompts acknowledge by exit status alone. Other prompts
+        // return exactly one response line; the helper never logs the response.
+        if hint != "none" {
+            guard AuthenticationPrompt.validResponse(response) else { return 1 }
+            FileHandle.standardOutput.write(Data((response+"\n").utf8))
+        }
+        return 0
     }
 }

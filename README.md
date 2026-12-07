@@ -1,4 +1,4 @@
-# Portlane 0.1.4 — Graphite & Mint
+# Portlane 0.1.5 — Graphite & Mint
 
 Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,10 @@ Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local d
 The GitHub Actions workflow builds on macOS, runs Swift tests and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.1.4-update.zip
-git rm --ignore-unmatch -- Resources/OriginalIcon.png Resources/WorkspaceIcon.png
+unzip -o ~/Downloads/Portlane-v0.1.5-update.zip
 git status
 git add .
-git commit -m "Portlane v0.1.4 - scrollbar and icon polish"
+git commit -m "Portlane v0.1.5 - scrollbar, sliders and authentication dialog"
 git push origin main
 ```
 
@@ -38,4 +37,4 @@ Double-click directories to enter, use Command-click for multiple selection. Dra
 - Uses native `/usr/bin/ssh` and SwiftTerm 1.10.1. SFTP uses an SSH binary subsystem protocol v3 implementation, not shell command parsing. Remote paths are protocol strings. Non-UTF-8 remote names are not supported.
 - Saved direct passwords stay in the existing Keychain service. Passwords are excluded from exports. Unknown host keys require explicit confirmation. No passwords in argv, configuration or exported host files. The one-use password broker is retained.
 - Native macOS GUI, full compilation and live SSH/SFTP are not verified in the Linux development environment. The workflow includes an optional native `sftp-server` integration test, plus password-helper self-test. A successful build does not prove a live remote login works.
-- System dialogs retain their native sizing. Custom form fields, selectors and buttons use 34 pt height and aligned label columns; compact toolbar buttons use 28 pt, and terminal tabs use 32 pt. Terminal padding defaults to 12 pt horizontally and 10 pt vertically and can be adjusted in Settings -> Terminal. Insets use the selected terminal background and resize the terminal viewport. The native terminal scrollbar is placed independently at the right edge of each pane, with overlay style and a light or dark knob based on the terminal palette. Its layout reserves the same width as the previous scroller to preserve PTY columns. Automatic scrollbar visibility is not explicitly implemented; actual native appearance and scrolling behavior must be verified on macOS. All three bundled app icon PNGs retain a 1024 px canvas, with artwork scaled by 87% relative to v0.1.2. The default ICNS is regenerated from the resized PNG. Folder-first ordering is fixed; persistent SFTP divider widths, independently configurable cursor/scrollback, all proposed additional bundled fonts, confirmed SSH-authentication status, and a transfer queue are deferred. The visual preview is not a screenshot of the compiled app.
+- System dialogs retain their native sizing. Custom form fields, selectors and buttons use 34 pt height and aligned label columns; compact toolbar buttons use 28 pt, and terminal tabs use 32 pt. Terminal padding defaults to 12 pt horizontally and 10 pt vertically and can be adjusted in Settings -> Terminal. Insets use the selected terminal background and resize the terminal viewport. The native terminal scrollbar is placed independently at the right edge of each pane, with persistent native legacy style and an explicit Aqua or Dark Aqua appearance based on the terminal palette. Its layout reserves the same width as the previous scroller to preserve PTY columns. This is intended to keep the scrollbar visible when scrollback exists rather than fading out. Actual native appearance and scrolling behavior must be verified on macOS. The General sidebar-width slider and the three Terminal sliders share a tick-free native control with whole-point values. The separate SSH askpass helper now shows a themed Portlane dialog with 34 pt action buttons, secure input, optional reveal, keyboard shortcuts and explicit server-key verification. Other native system dialogs retain their system styling. All three bundled app icon PNGs retain a 1024 px canvas, with artwork scaled by 87% relative to v0.1.2. The default ICNS is regenerated from the resized PNG. Folder-first ordering is fixed; persistent SFTP divider widths, independently configurable cursor/scrollback, all proposed additional bundled fonts, confirmed SSH-authentication status, and a transfer queue are deferred. The visual preview is not a screenshot of the compiled app.
