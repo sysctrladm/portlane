@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import SwiftTerm
 import PortlaneCore
+import Combine
 
 final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let id = UUID()
@@ -13,6 +14,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     private var broker: PasswordBroker?
     @Published var startupError: String?
     let terminal: LocalProcessTerminalView
+    let files: FileWorkspace?
+    private var fileObserver: AnyCancellable?
     @Published var ended = false
     @Published var exitCode: Int32?
     @Published private(set) var started = false
@@ -20,23 +23,18 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     init(host: PortlaneCore.Host? = nil, sftp: Bool = false, test: Bool = false, password: String? = nil, allowSavedPassword: Bool = true) {
         self.allowSavedPassword = allowSavedPassword
         self.host = host; self.isSFTP = sftp; self.isTest = test; self.suppliedPassword = password
+        files = sftp ? host.map { FileWorkspace(host:$0) } : nil
         terminal = LocalProcessTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
         super.init()
         terminal.processDelegate = self
+        fileObserver = files?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         appearance()
     }
     func appearance() {
-        let size = UserDefaults.standard.object(forKey:"fontSize") as? Double ?? 14
-        let light = UserDefaults.standard.bool(forKey:"lightTheme")
-        terminal.font = NSFont(name:"Menlo",size:CGFloat(size)) ?? .monospacedSystemFont(ofSize:CGFloat(size),weight:.regular)
-        terminal.nativeBackgroundColor = light ? NSColor(white:0.98,alpha:1) : NSColor(white:0.067,alpha:1)
-        terminal.nativeForegroundColor = light ? NSColor(white:0.12,alpha:1) : NSColor(white:0.83,alpha:1)
-        terminal.caretColor = light ? .darkGray : .lightGray
-        terminal.layer?.backgroundColor = terminal.nativeBackgroundColor.cgColor
-        terminal.needsDisplay = true
+        AppAppearance.apply(to:terminal,host:host)
     }
     func start() {
-        guard !started, !ended else { return }; started = true
+        guard !isSFTP, !started, !ended else { return }; started = true
         var env = ProcessInfo.processInfo.environment
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
@@ -64,8 +62,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
         }
     }
-    func stop() { broker?.stop(); broker = nil; suppliedPassword = nil; if started && !ended { terminal.terminate() }; ended = true }
-    func stage(_ text: String) { guard !ended, started else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
+    func stop() { files?.stop(); broker?.stop(); broker = nil; suppliedPassword = nil; if started && !ended { terminal.terminate() }; ended = true }
+    func stage(_ text: String) { guard !isSFTP, !ended, started else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) {}
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
@@ -81,6 +79,13 @@ final class AppState: ObservableObject {
     @Published var vertical = false
     @Published var error: String?
     @Published var search = ""
+    @Published var quickConnect = false
+    @Published var selectedHost: UUID?
+    @Published var sortMode = UserDefaults.standard.string(forKey:"workspaceSort") ?? "Name (A–Z)" { didSet { UserDefaults.standard.set(sortMode,forKey:"workspaceSort") } }
+    @Published var hostAddedOrder = UserDefaults.standard.stringArray(forKey:"hostAddedOrder") ?? []
+    @Published var folderAddedOrder = UserDefaults.standard.stringArray(forKey:"folderAddedOrder") ?? []
+    @Published var lastOpened = UserDefaults.standard.dictionary(forKey:"lastOpened") as? [String:Double] ?? [:]
+    private var observers:[UUID:AnyCancellable]=[:]
     @Published var editing: PortlaneCore.Host?
     @Published var newFolder = false
     @Published var newSnippet = false
@@ -95,6 +100,7 @@ final class AppState: ObservableObject {
             let url = directory.appendingPathComponent("hosts.json")
             if FileManager.default.fileExists(atPath:url.path) { workspace = try Transfer.decode(Data(contentsOf:url),format:.json) }
         } catch { loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
+        recordAddedOrder(workspace)
         do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { self.error = error.localizedDescription }
     }
     func persistChecked(_ new: Workspace) throws {
@@ -103,6 +109,7 @@ final class AppState: ObservableObject {
         try Transfer.encode(new,format:.json).write(to:url,options:.atomic)
         try? FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
         workspace = new
+        recordAddedOrder(new)
     }
     func persist(_ new: Workspace) { do { try persistChecked(new) } catch { self.error = error.localizedDescription } }
     func save(_ host: PortlaneCore.Host) throws {
@@ -123,6 +130,8 @@ final class AppState: ObservableObject {
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
         let i = panes.firstIndex{$0.id == (paneID ?? activePane)} ?? 0
         let session = Session(host:host,sftp:sftp,test:test,password:password)
+        observe(session)
+        if let host { lastOpened[host.id.uuidString]=Date().timeIntervalSince1970;UserDefaults.standard.set(lastOpened,forKey:"lastOpened") }
         var updated = panes
         updated[i].sessions.append(session); updated[i].selected = session.id
         panes = updated; activePane = updated[i].id
@@ -130,13 +139,14 @@ final class AppState: ObservableObject {
     func reconnect(_ session:Session,in pane:UUID, allowSavedPassword: Bool = true) {
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else { return }
         let replacement = Session(host:session.host,sftp:session.isSFTP,test:session.isTest,allowSavedPassword:allowSavedPassword)
+        observers.removeValue(forKey:session.id);observe(replacement)
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
         session.stop(); panes = updated; activePane = pane
     }
     func select(_ session:Session,in pane:UUID) { guard let i = panes.firstIndex(where:{$0.id == pane}) else {return}; panes[i].selected = session.id; activePane = pane; DispatchQueue.main.async { session.terminal.window?.makeFirstResponder(session.terminal) } }
     func close(_ session:Session,in pane:UUID) {
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else {return}
-        session.stop(); panes[i].sessions.remove(at:j)
+        session.stop(); observers.removeValue(forKey:session.id); panes[i].sessions.remove(at:j)
         if panes[i].selected == session.id { panes[i].selected = panes[i].sessions.isEmpty ? nil : panes[i].sessions[min(j,panes[i].sessions.count-1)].id }
     }
     func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminal === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
@@ -145,7 +155,15 @@ final class AppState: ObservableObject {
         if panes.count == 2 { vertical = sideBySide; return }
         let host = selectedSession?.host; vertical = sideBySide; let p = Pane(); panes.append(p); activePane = p.id; open(host,in:p.id)
     }
-    func closePane(_ id:UUID) { guard panes.count > 1, let i = panes.firstIndex(where:{$0.id == id}) else {return}; panes[i].sessions.forEach{$0.stop()}; panes.remove(at:i); activePane = panes[0].id }
+    func closePane(_ id:UUID) { guard panes.count > 1, let i = panes.firstIndex(where:{$0.id == id}) else {return}; panes[i].sessions.forEach{observers.removeValue(forKey:$0.id);$0.stop()}; panes.remove(at:i); activePane = panes[0].id }
+    private func recordAddedOrder(_ w:Workspace) {
+        let ids=w.hosts.map{$0.id.uuidString};hostAddedOrder=hostAddedOrder.filter{ids.contains($0)};for id in ids where !hostAddedOrder.contains(id){hostAddedOrder.append(id)}
+        let paths=w.folders+w.hosts.map(\.folder).filter{!$0.isEmpty};folderAddedOrder=folderAddedOrder.filter{paths.contains($0)};for path in paths where !folderAddedOrder.contains(path){folderAddedOrder.append(path)}
+        UserDefaults.standard.set(hostAddedOrder,forKey:"hostAddedOrder");UserDefaults.standard.set(folderAddedOrder,forKey:"folderAddedOrder")
+    }
+    private func observe(_ session:Session) { observers[session.id]=session.objectWillChange.sink{[weak self] _ in DispatchQueue.main.async{self?.objectWillChange.send()}} }
+    func moveHost(_ id:UUID,to folder:String,before target:UUID?=nil){var w=workspace;guard let i=w.hosts.firstIndex(where:{$0.id==id}),target != id else{return};var h=w.hosts.remove(at:i);h.folder=folder;if !folder.isEmpty && !w.folders.contains(folder){w.folders.append(folder)};let position=target.flatMap{t in w.hosts.firstIndex(where:{$0.id==t})} ?? w.hosts.endIndex;w.hosts.insert(h,at:position);sortMode="Manual";persist(w)}
+    func moveFolder(_ folder:String,before target:String){guard folder != target, !target.hasPrefix(folder+"/"), (folder as NSString).deletingLastPathComponent == (target as NSString).deletingLastPathComponent else{return};var w=workspace;for path in [folder,target] where !w.folders.contains(path){w.folders.append(path)};let moved=w.folders.filter{$0==folder || $0.hasPrefix(folder+"/")};w.folders.removeAll{$0==folder || $0.hasPrefix(folder+"/")};let index=w.folders.firstIndex(of:target) ?? w.folders.endIndex;w.folders.insert(contentsOf:moved,at:index);sortMode="Manual";persist(w)}
     func applyAppearance() { panes.flatMap(\.sessions).forEach{$0.appearance()} }
     func stopAll() { panes.flatMap(\.sessions).forEach{$0.stop()} }
 }

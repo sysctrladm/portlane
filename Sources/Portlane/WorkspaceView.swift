@@ -1,22 +1,26 @@
 import SwiftUI
 import PortlaneCore
 import AppKit
+import UniformTypeIdentifiers
 
 struct Chrome {
     let light: Bool
+    var accent: String = "54DFBB"
     var terminal: Color { Color(white:light ? 0.98 : 0.067) }
     var panel: Color { Color(white:light ? 0.94 : 0.086) }
     var border: Color { Color(white:light ? 0.83 : 0.18) }
     var text: Color { Color(white:light ? 0.16 : 0.84) }
     var muted: Color { Color(white:light ? 0.38 : 0.54) }
     var selection: Color { Color(white:light ? 0.88 : 0.14) }
-    var green: Color { light ? Color(red:0.10,green:0.47,blue:0.25) : Color(red:0.26,green:0.79,blue:0.48) }
+    var green: Color { light && accent == "54DFBB" ? uiColor("18765E") : uiColor(accent) }
+    var sage: Color { uiColor(light ? "527D70" : "83A99C") }
+    var red: Color { uiColor(light ? "B23A46" : "E06C75") }
     var amber: Color { light ? Color(red:0.56,green:0.35,blue:0.05) : Color(red:0.85,green:0.64,blue:0.30) }
 }
 struct ToolButton: View {
     let symbol:String; let title:String; var color:Color = .secondary; var action:()->Void
     @State private var hover = false
-    var body: some View { Button(action:action) { Image(systemName:symbol).font(.system(size:13,weight:.medium)).rotationEffect(.degrees(symbol == "powerplug" ? -90 : 0)).foregroundStyle(color).frame(width:30,height:28).background(hover ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    var body: some View { Button(action:action) { Image(systemName:symbol).font(.system(size:13,weight:.medium)).foregroundStyle(color).frame(width:30,height:28).background(hover ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 struct WorkspaceView: View {
     @ObservedObject var state:AppState
@@ -24,6 +28,12 @@ struct WorkspaceView: View {
     @AppStorage("sidebarWidth") private var sidebarWidth = 230.0
     @AppStorage("lightTheme") private var light = false
     @AppStorage("fontSize") private var fontSize = 14.0
+    @AppStorage("accentColor") private var accent = "54DFBB"
+    @AppStorage("terminalFont") private var terminalFont = "Menlo"
+    @AppStorage("terminalTheme") private var terminalTheme = "Follow Interface"
+    @AppStorage("customTerminalBackground") private var customBG = "111111"
+    @AppStorage("customTerminalForeground") private var customFG = "D4D4D4"
+    @AppStorage("customTerminalANSI") private var customANSI = TerminalPalette.all[0].ansi.joined(separator:" ")
     @State private var resizeStart:Double?
     @State private var folderName = ""
     @State private var snippetName = ""
@@ -33,12 +43,17 @@ struct WorkspaceView: View {
     @State private var confirmSnippet:Snippet?
     @State private var pendingCommand: String?
     @State private var pendingSession: Session?
-    private var c:Chrome { Chrome(light:light) }
+    private var c:Chrome { Chrome(light:light,accent:accent) }
     var body: some View {
         workspaceDialogs
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }
             .onChange(of:light){_,_ in state.applyAppearance()}
             .onChange(of:fontSize){_,_ in state.applyAppearance()}
+            .onChange(of:terminalFont){_,_ in state.applyAppearance()}
+            .onChange(of:terminalTheme){_,_ in state.applyAppearance()}
+            .onChange(of:customBG){_,_ in state.applyAppearance()}
+            .onChange(of:customFG){_,_ in state.applyAppearance()}
+            .onChange(of:customANSI){_,_ in state.applyAppearance()}
     }
     private var workspaceLayout: some View {
         VStack(spacing:0) {
@@ -52,7 +67,7 @@ struct WorkspaceView: View {
                         if state.vertical { HSplitView { pane(state.panes[0]).frame(minWidth:210); pane(state.panes[1]).frame(minWidth:210) } }
                         else { VSplitView { pane(state.panes[0]).frame(minHeight:140); pane(state.panes[1]).frame(minHeight:140) } }
                     } else if let p = state.panes.first { pane(p) }
-                    composerView
+                    if state.selectedSession?.isSFTP != true { composerView }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack(spacing:6) {
@@ -62,12 +77,13 @@ struct WorkspaceView: View {
                 Text("\(state.panes.flatMap(\.sessions).count) sessions").font(.system(size:10)).foregroundStyle(c.muted)
                 Rectangle().fill(c.border).frame(width:1,height:12)
                 Text("UTF-8").font(.system(size:10)).foregroundStyle(c.muted).padding(.trailing,10)
-            }.frame(height:23).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
+            }.frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
         }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
-        .frame(minWidth:750,minHeight:480)
+        .frame(minWidth:750,minHeight:480).buttonStyle(PortlaneButtonStyle())
     }
     private var workspaceSheets: some View {
         workspaceLayout
+        .sheet(isPresented:$state.quickConnect){QuickConnectView(state:state)}
         .sheet(item:$state.editing){host in HostEditor(host:host,folders:state.workspace.folders,save:{try state.save($0)},test:{host,password in state.open(host,test:true,password:password)})}
         .alert("New Folder",isPresented:$state.newFolder){TextField("Folder or nested/path",text:$folderName); Button("Create"){let name=folderName.trimmingCharacters(in:.whitespacesAndNewlines); if !name.isEmpty {state.addFolder(name)}; folderName=""}; Button("Cancel",role:.cancel){folderName=""}}
         .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); HStack{Spacer();Button("Cancel"){state.newSnippet=false};Button("Save"){state.saveSnippets(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";state.newSnippet=false}.keyboardShortcut(.defaultAction).disabled(snippetName.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(20).frame(width:460)}
@@ -86,7 +102,7 @@ struct WorkspaceView: View {
     var sidebarView: some View {
         VSplitView {
             VStack(spacing:0) {
-                HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.amber).padding(.leading,12);Spacer();SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:32,height:30)}.buttonStyle(.plain).help("Settings (⌘,)")}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:"Quick Connect (⌘K)",color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help("Settings (⌘,)")}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
                 HStack(spacing:0){TextField("Filter connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:"New SSH host",color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
                 if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
                     VStack(spacing:9) {
@@ -98,7 +114,7 @@ struct WorkspaceView: View {
                     ScrollView { LazyVStack(alignment:.leading,spacing:0) {
                         ForEach(tree, id:\.path){folder in folderRow(folder,depth:0)}
                         ForEach(filteredHosts.filter{$0.folder.isEmpty}){host in hostRow(host,depth:0)}
-                    }.padding(.vertical,6) }.frame(maxHeight:.infinity)
+                    }.padding(.vertical,6) }.frame(maxHeight:.infinity).onDrop(of:[UTType.text],isTargeted:nil){providers in acceptHostDrop(providers,folder:"",before:nil)}
                 }
             }.frame(minHeight:170)
             VStack(spacing:0){HStack{Text("Scripts").font(.system(size:12,weight:.medium)).foregroundStyle(c.muted).padding(.leading,12);Spacer();ToolButton(symbol:"plus",title:"New script",color:c.muted){state.newSnippet=true}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
@@ -106,7 +122,16 @@ struct WorkspaceView: View {
             }.frame(minHeight:90,idealHeight:180)
         }.background(c.panel)
     }
-    var filteredHosts:[PortlaneCore.Host] { state.workspace.hosts.filter{state.search.isEmpty || [$0.name,$0.address,$0.username,$0.folder].contains{$0.localizedCaseInsensitiveContains(state.search)}}.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending} }
+    private var sortMenu:some View {
+        Menu { Picker("Sort folders and hosts",selection:$state.sortMode){ForEach(["Name (A–Z)","Name (Z–A)","Date added (newest)","Date added (oldest)","Recently opened","Manual"],id:\.self){Text($0).tag($0)}} } label:{Image(systemName:"arrow.up.arrow.down").font(.system(size:12)).foregroundStyle(c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort folders and hosts")
+    }
+    var filteredHosts:[PortlaneCore.Host] {
+        let hosts=state.workspace.hosts.filter{state.search.isEmpty || [$0.name,$0.address,$0.username,$0.folder].contains{$0.localizedCaseInsensitiveContains(state.search)}}
+        switch state.sortMode {case "Name (Z–A)":return hosts.sorted{$0.name.localizedStandardCompare($1.name) == .orderedDescending};case "Date added (newest)","Date added (oldest)":let ranks=Dictionary(state.hostAddedOrder.enumerated().map{($0.element,$0.offset)},uniquingKeysWith:{first,_ in first});return hosts.sorted{a,b in let x=ranks[a.id.uuidString] ?? Int.max;let y=ranks[b.id.uuidString] ?? Int.max;return state.sortMode=="Date added (newest)" ? x>y:x<y};case "Manual":return hosts;case "Recently opened":return hosts.sorted{(state.lastOpened[$0.id.uuidString] ?? 0) > (state.lastOpened[$1.id.uuidString] ?? 0)};default:return hosts.sorted{$0.name.localizedStandardCompare($1.name) == .orderedAscending}}
+    }
+    func acceptHostDrop(_ providers:[NSItemProvider],folder:String,before:UUID?)->Bool {
+        guard let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String,text.hasPrefix("portlane-host:"),let id=UUID(uuidString:String(text.dropFirst(14))) else{return};DispatchQueue.main.async{state.moveHost(id,to:folder,before:before)}};return true
+    }
     struct FolderNode { var path:String;var name:String;var children:[FolderNode];var hosts:[PortlaneCore.Host] }
     var tree: [FolderNode] {
         let hosts = filteredHosts
@@ -122,7 +147,13 @@ struct WorkspaceView: View {
                     children.insert(String(component))
                 }
             }
-            return children.sorted().map { name in
+            let order = state.sortMode.hasPrefix("Date added") ? state.folderAddedOrder : state.workspace.folders + state.workspace.hosts.map(\.folder)
+            func rank(_ name:String)->Int {let p=base+name;return order.firstIndex{$0==p || $0.hasPrefix(p+"/")} ?? Int.max}
+            let ordered:[String]
+            switch state.sortMode {case "Name (Z–A)":ordered=children.sorted{$0.localizedStandardCompare($1) == .orderedDescending};case "Date added (newest)":ordered=children.sorted{rank($0)>rank($1)};case "Manual","Date added (oldest)":ordered=children.sorted{rank($0)<rank($1)};case "Recently opened":ordered=children.sorted{a,b in
+                func recent(_ name:String)->Double {let p=base+name;return state.workspace.hosts.filter{$0.folder==p || $0.folder.hasPrefix(p+"/")}.map{state.lastOpened[$0.id.uuidString] ?? 0}.max() ?? 0};return recent(a)>recent(b)
+            };default:ordered=children.sorted{$0.localizedStandardCompare($1) == .orderedAscending}}
+            return ordered.map { name in
                 let path = base + name
                 let nested = nodes(path)
                 let members = hosts.filter { $0.folder == path }
@@ -131,14 +162,19 @@ struct WorkspaceView: View {
         }
         return nodes("")
     }
-    func folderRow(_ f:FolderNode,depth:Int)->AnyView { AnyView(FolderRow(name:f.name,depth:depth,color:c.amber,defaultOpen:true){ForEach(f.children,id:\.path){folderRow($0,depth:depth+1)};ForEach(f.hosts){hostRow($0,depth:depth+1)}}.contextMenu{Button("Add Host Here"){state.editing=PortlaneCore.Host(folder:f.path)};Button("Remove Folder",role:.destructive){confirmFolder=f.path}}) }
-    func hostRow(_ host:PortlaneCore.Host,depth:Int)->some View { HostRow(host:host,depth:depth,state:state,c:c,delete:{confirmHost=host}) }
+    func folderRow(_ f:FolderNode,depth:Int)->AnyView {
+        AnyView(FolderRow(name:f.name,depth:depth,color:c.sage,defaultOpen:true){ForEach(f.children,id:\.path){folderRow($0,depth:depth+1)};ForEach(f.hosts){hostRow($0,depth:depth+1)}}
+            .contextMenu{Button("Add Host Here"){state.editing=PortlaneCore.Host(folder:f.path)};Button("Remove Folder",role:.destructive){confirmFolder=f.path}}
+            .onDrag{NSItemProvider(object:("portlane-folder:"+f.path) as NSString)}
+            .onDrop(of:[UTType.text],isTargeted:nil){providers in guard let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{if text.hasPrefix("portlane-host:"),let id=UUID(uuidString:String(text.dropFirst(14))){state.moveHost(id,to:f.path)}else if text.hasPrefix("portlane-folder:"){state.moveFolder(String(text.dropFirst(16)),before:f.path)}}};return true})
+    }
+    func hostRow(_ host:PortlaneCore.Host,depth:Int)->some View { HostRow(host:host,depth:depth,state:state,c:c,delete:{confirmHost=host}).onDrag{NSItemProvider(object:("portlane-host:"+host.id.uuidString) as NSString)}.onDrop(of:[UTType.text],isTargeted:nil){acceptHostDrop($0,folder:host.folder,before:host.id)} }
     func pane(_ p: Pane) -> some View {
         VStack(spacing:0) {
             tabBar(p).frame(height:32).layoutPriority(2)
             if let selected = p.sessions.first(where:{$0.id==p.selected}) {
-                SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)},retryManually:{state.reconnect(selected,in:p.id,allowSavedPassword:false)}).id(selected.id)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+                if let files=selected.files { SFTPWorkspaceView(model:files,c:c).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)},retryManually:{state.reconnect(selected,in:p.id,allowSavedPassword:false)}).id(selected.id)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity).clipped() }
             } else { emptyTerminal(p) }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
     }
@@ -153,8 +189,8 @@ struct WorkspaceView: View {
                     ToolButton(symbol:"plus",title:"New local terminal",color:c.muted){state.open(in:p.id)}
                 }.fixedSize(horizontal:true,vertical:false)
             }.frame(maxWidth:.infinity)
-            if let host = p.sessions.first(where:{$0.id==p.selected})?.host {
-                ToolButton(symbol:"folder",title:"Open SFTP session",color:c.muted){state.open(host,sftp:true,in:p.id)}
+            if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host {
+                ToolButton(symbol:"folder",title:"Open SFTP file manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
             }
             Menu {
                 Button("Split Left / Right"){state.activePane=p.id;state.split(sideBySide:true)}
@@ -169,14 +205,19 @@ struct WorkspaceView: View {
             Image(systemName:"terminal").font(.system(size:35,weight:.ultraLight)).foregroundStyle(c.muted)
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
-            HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New SSH Host…"){state.editing=PortlaneCore.Host()}}.controlSize(.small)
+            HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New SSH Host…"){state.editing=PortlaneCore.Host()};Button("Quick Connect…"){state.quickConnect=true}}.controlSize(.small)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal)
     }
     var composerView:some View { VStack(spacing:0){Button{state.composerOpen.toggle()}label:{HStack(spacing:7){Image(systemName:state.composerOpen ? "chevron.down":"chevron.up").font(.system(size:10,weight:.semibold));Text("Command Composer").font(.system(size:12,weight:.semibold));Spacer();Text("Review before sending").font(.system(size:10)).foregroundStyle(c.muted)}.padding(.horizontal,12).frame(height:30).contentShape(Rectangle())}.buttonStyle(.plain);if state.composerOpen{TextEditor(text:$state.composer).font(.system(size:13,design:.monospaced)).scrollContentBackground(.hidden).frame(height:100).padding(6).background(c.terminal);HStack{Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted);Spacer();Button("Clear"){state.composer=""};Button("Copy"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(state.composer,forType:.string)};Button("Send to Terminal"){pendingSession=state.selectedSession;pendingCommand=state.composer.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\n",with:"\r")+"\r"}.disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)}.controlSize(.small).padding(8)}}.background(c.panel).overlay(alignment:.top){c.border.frame(height:1)} }
 }
-struct FolderRow<Content:View>:View {let name:String;let depth:Int;let color:Color;@State var defaultOpen:Bool;@ViewBuilder var content:()->Content;var body:some View{VStack(alignment:.leading,spacing:0){Button{defaultOpen.toggle()}label:{HStack(spacing:6){Image(systemName:defaultOpen ? "chevron.down":"chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(.secondary).frame(width:10);Image(systemName:defaultOpen ? "folder":"folder").foregroundStyle(color);Text(name).lineLimit(1);Spacer()}.font(.system(size:12)).padding(.leading,7+CGFloat(depth)*14).frame(height:26).contentShape(Rectangle())}.buttonStyle(.plain);if defaultOpen{content()}}} }
-struct HostRow:View {let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false;var body:some View{HStack(spacing:8){Button{state.open(host)}label:{HStack(spacing:8){Image(systemName:"terminal").font(.system(size:12)).foregroundStyle(state.panes.flatMap(\.sessions).contains(where:{$0.host?.id==host.id && !$0.ended && $0.started}) ? c.green : c.muted);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.contentShape(Rectangle())}.buttonStyle(.plain);ToolButton(symbol:"powerplug",title:"Connect to \(host.name)",color:c.green){state.open(host)}}.padding(.leading,12+CGFloat(depth)*14).padding(.trailing,3).frame(height:26).background(hover ? c.selection:Color.clear).onHover{hover=$0}.help("\(host.username.isEmpty ? "":host.username+"@")\(host.address):\(host.port)").contextMenu{Button("Connect"){state.open(host)};Button("Open SFTP"){state.open(host,sftp:true)};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}} }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){Image(systemName:session.host == nil ? "terminal":session.isSFTP ? "folder":"powerplug").rotationEffect(.degrees(session.host != nil && !session.isSFTP ? -90 : 0)).foregroundStyle(session.ended ? c.muted:c.green).font(.system(size:12));Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:18,height:20)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:31).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}} }
+struct FolderRow<Content:View>:View {let name:String;let depth:Int;let color:Color;@State var defaultOpen:Bool;@ViewBuilder var content:()->Content;var body:some View{VStack(alignment:.leading,spacing:0){Button{defaultOpen.toggle()}label:{HStack(spacing:6){Image(systemName:defaultOpen ? "chevron.down":"chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(.secondary).frame(width:10);Image(systemName:defaultOpen ? "folder":"folder").foregroundStyle(color);Text(name).lineLimit(1);Spacer()}.font(.system(size:12)).padding(.leading,7+CGFloat(depth)*14).frame(height:28).contentShape(Rectangle())}.buttonStyle(.plain);if defaultOpen{content()}}} }
+struct HostRow:View {
+    let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
+    private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
+    private var statusColor:Color {if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.started && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
+    var body:some View{HStack(spacing:8){Image(systemName:"terminal").font(.system(size:13)).foregroundStyle(statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,12+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active SSH process or connected SFTP tab.").contextMenu{Button("Connect"){state.open(host)};Button("Open SFTP"){state.open(host,sftp:true)};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
+}
+struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){Image(systemName:session.isSFTP ? "folder":"terminal").foregroundStyle(session.ended ? c.muted:session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green).font(.system(size:12));Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:31).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}} }
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome
@@ -192,7 +233,7 @@ struct SessionContent: View {
         }
         if !session.started { return "Opening session…" }
         if session.isTest { return "Testing SSH connection — respond to any authentication prompt." }
-        if session.isSFTP { return "SFTP · use ls, get, put, lcd and bye in the terminal." }
+        
         return session.host == nil ? "Local terminal" : "SSH · respond to any authentication or host-key prompt in the terminal or dialog."
     }
     var body: some View {

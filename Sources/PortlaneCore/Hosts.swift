@@ -18,6 +18,9 @@ public struct Host: Codable, Identifiable, Equatable {
     public var identityFile: String
     public var jumpHost: String
     public var authentication: Authentication?
+    public var terminalTheme: String?
+    public var terminalFont: String?
+    public var terminalFontSize: Double?
     public var authMode: Authentication { authentication ?? (identityFile.isEmpty ? .automatic : .key) }
     public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22, username: String = "", folder: String = "", identityFile: String = "", jumpHost: String = "", authentication: Authentication? = nil) {
         self.id = id; self.name = name; self.address = address; self.port = port; self.username = username; self.folder = folder; self.identityFile = identityFile; self.jumpHost = jumpHost; self.authentication = authentication
@@ -28,6 +31,7 @@ public struct Host: Codable, Identifiable, Equatable {
         guard address.range(of: "^[A-Za-z0-9_:%.][A-Za-z0-9_.:%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid hostname or IP address: \(address)") }
         guard (1...65535).contains(port) else { throw HostError.invalid("Port must be 1–65535.") }
         guard username.isEmpty || username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid SSH username.") }
+        guard terminalFontSize.map({ $0.isFinite && (10...24).contains($0) }) ?? true else { throw HostError.invalid("Invalid terminal font size.") }
         guard !identityFile.hasControls, !identityFile.contains("%") else { throw HostError.invalid("Invalid identity file path.") }
         guard jumpHost.isEmpty || jumpHost.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@:\\[\\]%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid jump host. Use user@host:port or an SSH alias.") }
     }
@@ -169,7 +173,7 @@ public enum Transfer {
             if let i = result.hosts.firstIndex(where: { $0.fingerprint == host.fingerprint }) { if replace { host.id = result.hosts[i].id; result.hosts[i] = host }; continue }
             host.id = UUID(); result.hosts.append(host)
         }
-        result.folders = Array(Set(result.folders + incoming.folders + incoming.hosts.map(\.folder).filter { !$0.isEmpty })).sorted()
+        var seenFolders=Set<String>();result.folders=(result.folders + incoming.folders + incoming.hosts.map(\.folder).filter { !$0.isEmpty }).filter{seenFolders.insert($0).inserted}
         return result
     }
 }
