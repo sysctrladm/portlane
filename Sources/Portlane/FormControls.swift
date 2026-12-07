@@ -41,46 +41,52 @@ extension View {
     }
 }
 
-// A full-height button with a popover rather than a small native popup nested in a large frame.
+// A classic macOS menu anchored to a full-height Portlane form field.
+// No custom popover, fixed-width menu panel or scroll view.
 struct FormChoice<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
-    var swatch: ((Value) -> Color?)? = nil
-    @State private var expanded = false
-    init(title: String, selection: Binding<Value>, options: [(Value, String)], swatch: ((Value) -> Color?)? = nil) {
-        self.title = title; self._selection = selection; self.options = options; self.swatch = swatch
+    var swatch: ((Value) -> Color?)?
+    var extraTitle: String?
+    var extraAction: (() -> Void)?
+    init(title: String, selection: Binding<Value>, options: [(Value, String)],
+         swatch: ((Value) -> Color?)? = nil, extraTitle: String? = nil,
+         extraAction: (() -> Void)? = nil) {
+        self.title = title; self._selection = selection; self.options = options
+        self.swatch = swatch; self.extraTitle = extraTitle; self.extraAction = extraAction
     }
-    private func label(_ value: Value, _ name: String) -> some View {
-        HStack(spacing: 8) {
-            if let color = swatch?(value) { Circle().fill(color).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)) }
-            Text(name).lineLimit(1)
-        }
+    private var selectedTitle: String {
+        options.first(where: { $0.0 == selection })?.1 ?? "Unavailable"
     }
     var body: some View {
-        Button { expanded.toggle() } label: {
-            HStack(spacing: 8) {
-                label(selection, options.first(where: { $0.0 == selection })?.1 ?? "Unavailable")
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-            }.font(.system(size: 13)).modifier(FormSurface()).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title)
-            .accessibilityValue(options.first(where: { $0.0 == selection })?.1 ?? "Unavailable")
-            .popover(isPresented: $expanded, arrowEdge: .bottom) {
-                ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(options, id: \.0) { item in
-                            Button { selection = item.0; expanded = false } label: {
-                                HStack(spacing: 8) {
-                                    label(item.0, item.1); Spacer(minLength: 16)
-                                    Image(systemName: "checkmark").opacity(selection == item.0 ? 1 : 0)
-                                }.font(.system(size: 13)).padding(.horizontal, 10).frame(height: 28)
-                                    .background(selection == item.0 ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(6)
-                }.frame(width: 300, height: min(320, CGFloat(options.count * 30 + 12))).padding(2)
+        Menu {
+            ForEach(options, id: \.0) { item in
+                Button { selection = item.0 } label: {
+                    if selection == item.0 { Label(item.1, systemImage: "checkmark") }
+                    else { Text(item.1) }
+                }
             }
+            if let extraTitle, let extraAction {
+                Divider()
+                Button(extraTitle, action: extraAction)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if let color = swatch?(selection) {
+                    Circle().fill(color).frame(width: 12, height: 12)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                }
+                Text(selectedTitle).lineLimit(1)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }.font(.system(size: 13)).modifier(FormSurface()).contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel(title).accessibilityValue(selectedTitle)
     }
 }
 

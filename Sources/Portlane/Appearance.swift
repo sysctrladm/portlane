@@ -23,6 +23,21 @@ struct PortlaneButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.42)
     }
 }
+private struct PortlanePrimaryAction: ViewModifier {
+    @AppStorage("accentColor") private var accent = "54DFBB"
+    let minWidth: CGFloat?
+    let destructive: Bool
+    func body(content: Content) -> some View {
+        let hex = AppAppearance.accents.contains { $0.1 == accent } ? accent : "54DFBB"
+        content.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: minWidth,
+            accent: uiColor(destructive ? "E06C75" : hex)))
+    }
+}
+extension View {
+    func portlanePrimaryAction(minWidth: CGFloat? = nil, destructive: Bool = false) -> some View {
+        modifier(PortlanePrimaryAction(minWidth: minWidth, destructive: destructive))
+    }
+}
 private struct PortlaneActionForeground: ViewModifier {
     let accent: SwiftUI.Color?
     @ViewBuilder func body(content: Content) -> some View {
@@ -99,6 +114,6 @@ struct TerminalPreferences: View {
 }
 struct QuickConnectView:View {
     @ObservedObject var state:AppState;@Environment(\.dismiss) private var dismiss;@State private var input="";@State private var save=false;@State private var message:String?;@FocusState private var focus:Bool
-    var body:some View{VStack(alignment:.leading,spacing:14){Label("Quick Connect",systemImage:"terminal").font(.title2.weight(.semibold));TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect);Toggle("Save to workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle());if let message{Text(message).font(.caption).foregroundStyle(.red)};Text("Only SSH destination and port are accepted. Authentication is handled by OpenSSH.").font(.caption).foregroundStyle(.secondary);HStack{Spacer();Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction);Button("Connect",action:connect).keyboardShortcut(.defaultAction).disabled(input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}.padding(22).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}}
+    var body:some View{VStack(alignment:.leading,spacing:14){Label("Quick Connect",systemImage:"terminal").font(.title2.weight(.semibold));TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect);Toggle("Save to workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle());if let message{Text(message).font(.caption).foregroundStyle(.red)};Text("Only SSH destination and port are accepted. Authentication is handled by OpenSSH.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Connect", enabled: !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cancel: { dismiss() }, confirm: connect)}.padding(22).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}}
     private func connect(){do{let host=try QuickConnect.parse(input);if save{try state.save(host)};state.open(host);dismiss()}catch{message=error.localizedDescription}}
 }

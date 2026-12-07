@@ -1,4 +1,4 @@
-# Portlane 0.1.7 — Graphite & Mint
+# Portlane 0.1.8 — Graphite & Mint
 
 Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local d
 The GitHub Actions workflow builds on macOS, runs Swift tests and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.1.7-update.zip
+unzip -o ~/Downloads/Portlane-v0.1.8-update.zip
 git status
 git add .
-git commit -m "Portlane v0.1.7 - aligned selector fields, checkboxes and Onyx"
+git commit -m "Portlane v0.1.8 - classic dropdowns, folder selector and dialog polish"
 git push origin main
 ```
 
@@ -18,7 +18,7 @@ Open the Actions tab and download the `Portlane-macOS` artifact after the build 
 
 ## Workspace
 
-- Graphite & Mint by default: mint workspace title and active tabs, muted sage folders, gray secondary controls, amber warnings and red errors. Native SF Symbols. No plug icons.
+- Graphite & Mint by default: mint workspace title and active tabs, muted sage closed folders, accent-colored open folders, gray secondary controls, amber warnings and red errors. Native SF Symbols. No plug icons.
 - Click a host once to select, double-click to connect, or use its context menu. A mint terminal icon indicates a running SSH process, **not proof that SSH authentication has finished**. SFTP mint indicates a completed protocol handshake.
 - Sort menu: A–Z, Z–A, added order, recently opened, manual. Folders remain above hosts. In manual mode, drag a host onto a host to insert before it, onto a folder to move it inside, or into the root area. Drag folders onto sibling folders to reorder them. Added order for old workspaces is inferred from pre-update storage order, not original creation timestamps.
 - Quick Connect (`Command-K`): accepts `ssh username@address`, `username@address`, bare host and optional `-p port`. Does not run shell commands. Saving a quick connection is optional.
@@ -28,8 +28,10 @@ Open the Actions tab and download the `Portlane-macOS` artifact after the build 
 
 ## Form refinement
 
-- Folder, SSH identity file and SFTP default local directory use a single 34 pt bordered field with the browse/menu icon inside its trailing edge. Typing and browsing remain available. The existing field labels and column widths are unchanged.
-- Six application-owned toggles share a flat 16 pt checkbox with a selected-accent fill, contrast-adjusted light-mode colors, hover, disabled and keyboard-focus styling. Native Toggle accessibility semantics are represented explicitly; actual VoiceOver and keyboard behavior require macOS acceptance testing. System alerts and file choosers retain their own styling.
+- All form dropdowns use native macOS menus anchored to the shared full-width 34 pt field, with a single down chevron and a selected-item checkmark. The Folder selector includes No Folder, existing explicit and implicit nested paths, and New Folder…; an explicitly created folder is saved immediately and selected in the host draft, even if the host editor is later cancelled. Existing folder paths are preserved; invalid and duplicate new paths are rejected. SSH identity file and SFTP directory fields retain their integrated browse controls.
+- App-owned New Folder, delete/remove, command confirmation and error dialogs now use shared custom sheets rather than system alert buttons. New Script, Quick Connect, host editor, import review, SFTP actions and authentication use matching 34 pt action buttons, with accent primary actions and red destructive confirmation actions. Destructive and command-send confirmations have no default Return action. System file choosers, context menus and OS security dialogs remain native.
+- Sidebar folder and host symbols share a 15 x 14 pt optical bounding box within an 18 pt slot and matched indentation. Open folders use the open-folder symbol and selected accent color; closed folders use muted sage. Settings sidebar is slightly wider to show the section names.
+- Six application-owned toggles share a flat 16 pt checkbox with a selected-accent fill, contrast-adjusted light-mode colors, hover, disabled and keyboard-focus styling. Native Toggle accessibility semantics are represented explicitly; actual VoiceOver and keyboard behavior require macOS acceptance testing. System file choosers and security dialogs retain their own styling.
 - Onyx uses the refined Graphite vector paths and 87% canvas scale with a near-black neutral background and white prompt. Keystone stays the default Finder icon. All existing icon resources and migration mappings are preserved.
 
 ## Connection testing and reconnect

@@ -126,7 +126,7 @@ final class AppState: ObservableObject {
         do { var w = workspace; w.hosts.removeAll{$0.id == host.id}; try persistChecked(w); try Credentials.remove(host) }
         catch { self.error = error.localizedDescription }
     }
-    func addFolder(_ name:String) { var w = workspace; if !w.folders.contains(name) { w.folders.append(name) }; persist(w) }
+    func addFolder(_ name: String) throws { try persistChecked(FolderPaths.adding(name, to: workspace)) }
     func deleteFolder(_ path:String) { var w = workspace; w.folders.removeAll{$0 == path || $0.hasPrefix(path+"/")}; for i in w.hosts.indices where w.hosts[i].folder == path || w.hosts[i].folder.hasPrefix(path+"/") { w.hosts[i].folder = "" }; persist(w) }
     func saveSnippets(_ list:[Snippet]) { do { try JSONEncoder().encode(list).write(to:directory.appendingPathComponent("snippets.json"),options:.atomic); snippets = list } catch { self.error = error.localizedDescription } }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }

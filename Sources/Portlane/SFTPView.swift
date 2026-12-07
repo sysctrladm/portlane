@@ -146,7 +146,7 @@ struct SFTPWorkspaceView:View {
             }
         }
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
-        .alert("File operation",isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){Button("OK"){model.failure=nil}} message:{Text(model.failure ?? "")}
+        .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File operation", message: model.failure ?? "", close: {model.failure=nil})}
         .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet}
     }
     private var transferBar: some View {
@@ -175,7 +175,7 @@ struct SFTPWorkspaceView:View {
     private func requestTransfer(_ upload:Bool){guard !model.busy,model.connected,action == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};actionRemote=upload;actionItems=items;action=upload ? "upload":"download"}
     private func request(_ remote:Bool,_ operation:String){actionRemote=remote;actionItems=selected(remote);actionName=operation=="rename" ? actionItems.first?.name ?? "":"";action=operation}
     private var operationSheet:some View{
-        VStack(alignment:.leading,spacing:14){Text(action?.capitalized ?? "File operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"Existing destination files will not be overwritten. Folder transfers may leave completed files if cancelled.")").fixedSize(horizontal:false,vertical:true)};HStack{Spacer();Button("Cancel"){action=nil}.keyboardShortcut(.cancelAction);Button("Continue"){let op=action ?? "";action=nil;if op=="upload" || op=="download"{model.transfer(upload:op=="upload",items:actionItems)}else{model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)}}.keyboardShortcut(.defaultAction)}}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
+        VStack(alignment:.leading,spacing:14){Text(action?.capitalized ?? "File operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"Existing destination files will not be overwritten. Folder transfers may leave completed files if cancelled.")").fixedSize(horizontal:false,vertical:true)};PortlaneDialogActions(confirmTitle: "Continue", destructive: action == "delete", defaultAction: action == "mkdir" || action == "rename", cancel: {action=nil}, confirm: {let op=action ?? "";action=nil;if op=="upload" || op=="download"{model.transfer(upload:op=="upload",items:actionItems)}else{model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)}})}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
     }
     private func filePane(_ remote:Bool)->some View{
         let all=remote ? model.remote:model.local;let entries=all.filter{hidden || !$0.name.hasPrefix(".")};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || (remote && !model.connected)
