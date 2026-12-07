@@ -259,6 +259,14 @@ struct FolderRow<Content: View>: View {
     let openColor: Color
     @State var defaultOpen: Bool
     @ViewBuilder var content: () -> Content
+    // The open-folder SF Symbol is absent on some macOS versions. Never
+    // request an unavailable symbol: use the native filled folder in that case.
+    private var folderSymbol: String {
+        guard defaultOpen else { return "folder" }
+        if NSImage(systemSymbolName: "folder.open", accessibilityDescription: nil) != nil { return "folder.open" }
+        if NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil) != nil { return "folder.fill" }
+        return "folder"
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { defaultOpen.toggle() } label: {
@@ -266,7 +274,7 @@ struct FolderRow<Content: View>: View {
                     Image(systemName: defaultOpen ? "chevron.down" : "chevron.right")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(defaultOpen ? openColor : Color.secondary).frame(width: 10)
-                    SidebarGlyph(symbol: defaultOpen ? "folder.open" : "folder", color: defaultOpen ? openColor : closedColor)
+                    SidebarGlyph(symbol: folderSymbol, color: defaultOpen ? openColor : closedColor)
                     Text(name).lineLimit(1); Spacer(minLength: 0)
                 }.font(.system(size: 12)).padding(.leading, 7 + CGFloat(depth) * 14)
                     .padding(.trailing, 8).frame(height: 28).contentShape(Rectangle())

@@ -6,6 +6,7 @@ import PortlaneCore
 struct HostEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var host: PortlaneCore.Host
+    @State private var portText: String
     let original: PortlaneCore.Host
     @State private var folders: [String]
     let createFolder: (String) throws -> Void
@@ -21,10 +22,29 @@ struct HostEditor: View {
         var draft = host
         if draft.authentication == nil { draft.authentication = draft.identityFile.isEmpty ? .password : .key }
         _host = State(initialValue:draft)
+        _portText = State(initialValue: String(draft.port))
     }
     private var auth: Binding<Authentication> { Binding(get:{host.authMode},set:{host.authentication=$0}) }
     private var eligible: Bool { host.authMode == .password && !host.username.trimmingCharacters(in:.whitespaces).isEmpty && host.jumpHost.isEmpty }
-    private var canKeep: Bool { hadPassword && original.credentialAccount == host.credentialAccount }
+    private func hasMatchingCredential(_ candidate: PortlaneCore.Host) -> Bool {
+        hadPassword && original.credentialAccount == candidate.credentialAccount
+    }
+    private var canKeep: Bool {
+        // Compare the actual draft endpoint, including the visible port text.
+        guard let candidate = try? normalized(forTest: true) else { return false }
+        return hasMatchingCredential(candidate)
+    }
+    private var canTest: Bool {
+        !connectionTest.running && (try? normalized(forTest: true)) != nil
+    }
+    private var canSave: Bool {
+        guard !connectionTest.running, let candidate = try? normalized() else { return false }
+        do {
+            try HostDraftValidation.validatePasswordForSave(candidate, password: password, remember: remember,
+                hasMatchingCredential: hasMatchingCredential(candidate))
+            return true
+        } catch { return false }
+    }
     // Keep each section and generic choice separately type-checked by Swift.
     private var themeSelection: Binding<String> {
         Binding(get: { host.terminalTheme ?? "Default" }, set: { host.terminalTheme = $0 == "Default" ? nil : $0 })
@@ -80,6 +100,7 @@ struct HostEditor: View {
         .onAppear { hadPassword = Credentials.exists(original); remember = hadPassword }
         .onDisappear { connectionTest.reset() }
         .onChange(of: host) { _, _ in connectionTest.reset() }
+        .onChange(of: portText) { _, _ in connectionTest.reset() }
         .onChange(of: password) { _, _ in connectionTest.reset() }
         .onChange(of: remember) { _, _ in connectionTest.reset() }
     }
@@ -108,9 +129,8 @@ struct HostEditor: View {
     }
 
     private var portRow: some View {
-        let format = IntegerFormatStyle<Int>.number.grouping(.never)
-        return FormRow("Port") {
-            TextField("22", value: $host.port, format: format)
+        FormRow("Port") {
+            TextField("Port", text: $portText)
                 .portlaneField().accessibilityLabel("Port")
         }
     }
@@ -193,13 +213,13 @@ struct HostEditor: View {
     private var editorActions: some View {
         HStack {
             Button("Test Connection", action: testConnection)
-                .disabled(connectionTest.running)
+                .disabled(!canTest)
                 .help("Verify SSH authentication without opening a terminal or running a remote command.")
             testIndicator
             Spacer(minLength: 8)
             Button("Cancel") { connectionTest.reset(); dismiss() }.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 112)).keyboardShortcut(.cancelAction)
             Button("Save Host", action: saveHost).portlanePrimaryAction(minWidth: 112).keyboardShortcut(.defaultAction)
-                .disabled(connectionTest.running)
+                .disabled(!canSave)
         }
     }
     @ViewBuilder private var testIndicator: some View {
@@ -220,28 +240,24 @@ struct HostEditor: View {
         if p.runModal() == .OK, let u=p.url { host.identityFile=u.path }
     }
     private func normalized(forTest: Bool = false) throws -> PortlaneCore.Host {
-        var h = host
-        h.name=h.name.trimmingCharacters(in:.whitespacesAndNewlines); h.address=h.address.trimmingCharacters(in:.whitespacesAndNewlines)
-        h.username=h.username.trimmingCharacters(in:.whitespacesAndNewlines); h.jumpHost=h.jumpHost.trimmingCharacters(in:.whitespacesAndNewlines)
-        h.folder=h.folder.split(separator:"/").map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.joined(separator:"/")
-        if forTest && h.name.isEmpty { h.name = h.address }
-        try h.validate()
-        if h.authMode == .key && h.identityFile.isEmpty { throw HostError.invalid("Choose an SSH private key file.") }
-        return h
+        try HostDraftValidation.normalized(host, portText: portText, forTest: forTest)
     }
     private func testConnection() {
+        guard canTest else { return }
         do {
             message = nil
             let h = try normalized(forTest: true)
             let temporary = h.authMode == .password && !password.isEmpty ? password : nil
-            connectionTest.start(host: h, password: temporary, useSaved: remember && canKeep)
+            connectionTest.start(host: h, password: temporary, useSaved: remember && hasMatchingCredential(h))
         } catch { connectionTest.fail(error.localizedDescription) }
     }
     private func saveHost() {
+        guard canSave else { return }
         do {
             let h = try normalized()
             let shouldSave = h.passwordPrompt != nil && remember
-            if shouldSave && password.isEmpty && !Credentials.exists(h) { throw HostError.invalid("Enter a password to save in Keychain, or turn off password saving.") }
+            try HostDraftValidation.validatePasswordForSave(h, password: password, remember: remember,
+                hasMatchingCredential: shouldSave && Credentials.exists(h))
             try save(h)
             do {
                 if shouldSave && !password.isEmpty { try Credentials.save(password,for:h) }
@@ -326,7 +342,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.8 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.9 · Development preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

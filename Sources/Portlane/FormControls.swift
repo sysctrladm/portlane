@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // Shared geometry for custom forms. Native alerts and file choosers retain system sizing.
 enum FormMetrics {
@@ -41,8 +42,66 @@ extension View {
     }
 }
 
-// A classic macOS menu anchored to a full-height Portlane form field.
-// No custom popover, fixed-width menu panel or scroll view.
+// A real SwiftUI field/button with a native AppKit menu anchored below it.
+// SwiftUI Menu can discard custom label geometry on macOS. Keep the field
+// rendering independent of the menu so inherited button styles cannot alter it.
+private final class FormMenuAnchor: NSObject, ObservableObject {
+    weak var view: NSView?
+    private var actions: [() -> Void] = []
+
+    struct Entry {
+        let title: String
+        let selected: Bool
+        let action: () -> Void
+    }
+
+    @MainActor func show(_ entries: [Entry], extra: Entry?) {
+        guard let view, view.window != nil else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.minimumWidth = view.bounds.width
+        actions = []
+        for entry in entries { add(entry, to: menu) }
+        if let extra {
+            if !entries.isEmpty { menu.addItem(.separator()) }
+            add(extra, to: menu)
+        }
+        // NSMenu positions the top-left of its content at this point.
+        // AppKit can reposition it near a screen boundary to keep it visible.
+        let y = view.isFlipped ? view.bounds.maxY + 2 : view.bounds.minY - 2
+        _ = menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.minX, y: y), in: view)
+        actions.removeAll()
+    }
+
+    @MainActor private func add(_ entry: Entry, to menu: NSMenu) {
+        let item = NSMenuItem(title: entry.title, action: #selector(choose(_:)), keyEquivalent: "")
+        item.target = self
+        item.tag = actions.count
+        item.state = entry.selected ? .on : .off
+        item.isEnabled = true
+        actions.append(entry.action)
+        menu.addItem(item)
+    }
+
+    @MainActor @objc private func choose(_ sender: NSMenuItem) {
+        guard actions.indices.contains(sender.tag) else { return }
+        let action = actions[sender.tag]
+        action()
+    }
+}
+
+private struct FormMenuAnchorView: NSViewRepresentable {
+    let anchor: FormMenuAnchor
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        anchor.view = view
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        anchor.view = nsView
+    }
+}
+
 struct FormChoice<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
@@ -50,6 +109,8 @@ struct FormChoice<Value: Hashable>: View {
     var swatch: ((Value) -> Color?)?
     var extraTitle: String?
     var extraAction: (() -> Void)?
+    @StateObject private var anchor = FormMenuAnchor()
+
     init(title: String, selection: Binding<Value>, options: [(Value, String)],
          swatch: ((Value) -> Color?)? = nil, extraTitle: String? = nil,
          extraAction: (() -> Void)? = nil) {
@@ -59,34 +120,40 @@ struct FormChoice<Value: Hashable>: View {
     private var selectedTitle: String {
         options.first(where: { $0.0 == selection })?.1 ?? "Unavailable"
     }
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.0) { item in
-                Button { selection = item.0 } label: {
-                    if selection == item.0 { Label(item.1, systemImage: "checkmark") }
-                    else { Text(item.1) }
-                }
-            }
-            if let extraTitle, let extraAction {
-                Divider()
-                Button(extraTitle, action: extraAction)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                if let color = swatch?(selection) {
-                    Circle().fill(color).frame(width: 12, height: 12)
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-                }
-                Text(selectedTitle).lineLimit(1)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }.font(.system(size: 13)).modifier(FormSurface()).contentShape(Rectangle())
+    @MainActor private func openMenu() {
+        let binding = $selection
+        let current = selection
+        let entries = options.map { value, label in
+            FormMenuAnchor.Entry(title: label, selected: value == current, action: { binding.wrappedValue = value })
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(title).accessibilityValue(selectedTitle)
+        let extra: FormMenuAnchor.Entry?
+        if let extraTitle, let extraAction {
+            extra = .init(title: extraTitle, selected: false, action: extraAction)
+        } else { extra = nil }
+        anchor.show(entries, extra: extra)
+    }
+    private var fieldLabel: some View {
+        HStack(spacing: 8) {
+            if let color = swatch?(selection) {
+                Circle().fill(color).frame(width: 12, height: 12)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+            }
+            Text(selectedTitle).lineLimit(1)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .font(.system(size: 13))
+        .modifier(FormSurface())
+        .contentShape(Rectangle())
+    }
+    var body: some View {
+        Button(action: openMenu) { fieldLabel }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: FormMetrics.height, maxHeight: FormMetrics.height)
+            .background(FormMenuAnchorView(anchor: anchor).allowsHitTesting(false).accessibilityHidden(true))
+            .accessibilityLabel(title).accessibilityValue(selectedTitle)
+            .accessibilityHint("Opens the list of choices.")
     }
 }
 

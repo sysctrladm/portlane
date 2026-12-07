@@ -1,4 +1,4 @@
-# Portlane 0.1.8 — Graphite & Mint
+# Portlane 0.1.9 — Graphite & Mint
 
 Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local d
 The GitHub Actions workflow builds on macOS, runs Swift tests and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.1.8-update.zip
+unzip -o ~/Downloads/Portlane-v0.1.9-update.zip
 git status
 git add .
-git commit -m "Portlane v0.1.8 - classic dropdowns, folder selector and dialog polish"
+git commit -m "Portlane v0.1.9 - dropdown rendering, folder icon and host validation"
 git push origin main
 ```
 
@@ -28,13 +28,15 @@ Open the Actions tab and download the `Portlane-macOS` artifact after the build 
 
 ## Form refinement
 
-- All form dropdowns use native macOS menus anchored to the shared full-width 34 pt field, with a single down chevron and a selected-item checkmark. The Folder selector includes No Folder, existing explicit and implicit nested paths, and New Folder…; an explicitly created folder is saved immediately and selected in the host draft, even if the host editor is later cancelled. Existing folder paths are preserved; invalid and duplicate new paths are rejected. SSH identity file and SFTP directory fields retain their integrated browse controls.
+- All form dropdowns use a plain SwiftUI button rendering the full-width 34 pt bordered field with a trailing chevron, independently of a native AppKit menu anchored below the field. The selected menu item has a checkmark. macOS may reposition menus at screen boundaries. The Folder selector includes No Folder, existing explicit and implicit nested paths, and New Folder…; an explicitly created folder is saved immediately and selected in the host draft, even if the host editor is later cancelled. Existing folder paths are preserved; invalid and duplicate new paths are rejected. SSH identity file and SFTP directory fields retain their integrated browse controls.
 - App-owned New Folder, delete/remove, command confirmation and error dialogs now use shared custom sheets rather than system alert buttons. New Script, Quick Connect, host editor, import review, SFTP actions and authentication use matching 34 pt action buttons, with accent primary actions and red destructive confirmation actions. Destructive and command-send confirmations have no default Return action. System file choosers, context menus and OS security dialogs remain native.
-- Sidebar folder and host symbols share a 15 x 14 pt optical bounding box within an 18 pt slot and matched indentation. Open folders use the open-folder symbol and selected accent color; closed folders use muted sage. Settings sidebar is slightly wider to show the section names.
+- Sidebar folder and host symbols share a 15 x 14 pt optical bounding box within an 18 pt slot and matched indentation. Open folders use the open-folder symbol if available, otherwise the native filled folder, and the selected accent color; closed folders use muted sage. Settings sidebar is slightly wider to show the section names.
 - Six application-owned toggles share a flat 16 pt checkbox with a selected-accent fill, contrast-adjusted light-mode colors, hover, disabled and keyboard-focus styling. Native Toggle accessibility semantics are represented explicitly; actual VoiceOver and keyboard behavior require macOS acceptance testing. System file choosers and security dialogs retain their own styling.
 - Onyx uses the refined Graphite vector paths and 87% canvas scale with a near-black neutral background and white prompt. Keystone stays the default Finder icon. All existing icon resources and migration mappings are preserved.
 
 ## Connection testing and reconnect
+
+- Save Host requires a nonblank display name, hostname/IP, valid visible port (1–65535), username and valid authentication settings. Explicit SSH Key mode requires an identity path. Passwords remain optional for interactive authentication unless Keychain saving is selected without a matching stored credential. Test Connection requires valid connection settings but not a display name; it may prompt interactively. Clearing or editing the port invalidates the old test result. Existing import and Quick Connect validation contracts are unchanged.
 
 - Test Connection stays in the New/Edit SSH Host editor. It uses the draft credentials (or the matching saved Keychain password if enabled), without saving the host, opening a tab or running a remote command. It starts an isolated SSH master in a private temporary directory, confirms its post-authentication control socket, then closes it. Forwarding is disabled for the test; first-use host-key confirmation remains required. Testing times out after 90 seconds. Cancel closes the editor and cancels the test; editing any field clears the prior result. Hover over Failed to see a short diagnostic. A successful test confirms SSH authentication, not shell access or SFTP support.
 - A disconnected terminal has one text-only Reconnect button. It tries saved credentials normally; after an SSH failure using a saved password, the next attempt prompts rather than repeatedly submitting that password. The Keychain entry is not modified. A successful/manual connection ending normally allows the saved credential again on a later retry. Native askpass dialogs also handle manual passwords and passphrases. Network appliances that immediately close idle authenticated sessions may report Failed; a regular SSH session remains the definitive test.
