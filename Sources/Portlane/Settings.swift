@@ -23,51 +23,176 @@ struct HostEditor: View {
     private var auth: Binding<Authentication> { Binding(get:{host.authMode},set:{host.authentication=$0}) }
     private var eligible: Bool { host.authMode == .password && !host.username.trimmingCharacters(in:.whitespaces).isEmpty && host.jumpHost.isEmpty }
     private var canKeep: Bool { hadPassword && original.credentialAccount == host.credentialAccount }
+    // Keep each section and generic choice separately type-checked by Swift.
+    private var themeSelection: Binding<String> {
+        Binding(get: { host.terminalTheme ?? "Default" }, set: { host.terminalTheme = $0 == "Default" ? nil : $0 })
+    }
+    private var fontSelection: Binding<String> {
+        Binding(get: { host.terminalFont ?? "Default" }, set: { host.terminalFont = $0 == "Default" ? nil : $0 })
+    }
+    private var fontSizeSelection: Binding<Double> {
+        Binding(get: { host.terminalFontSize ?? 0 }, set: { host.terminalFontSize = $0 == 0 ? nil : $0 })
+    }
+    private var themeOptions: [(String, String)] {
+        let builtIn: [(String, String)] = TerminalPalette.all.map { ($0.name, $0.name) }
+        return [("Default", "Default")] + builtIn + [("Custom", "Custom")]
+    }
+    private var fontOptions: [(String, String)] {
+        let installed: [(String, String)] = AppAppearance.fonts.map { ($0, $0) }
+        return [("Default", "Default")] + installed
+    }
+    private var fontSizeOptions: [(Double, String)] {
+        let sizes: [(Double, String)] = (10...24).map { (Double($0), "\($0) pt") }
+        return [(0.0, "Default")] + sizes
+    }
+    private var authenticationOptions: [(Authentication, String)] {
+        Authentication.allCases.map { ($0, $0.title) }
+    }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
-            Text(original.name.isEmpty ? "New SSH Host" : "Edit SSH Host").font(.title2.weight(.semibold))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Connection").font(.headline)
-                    FormRow("Display name") { TextField("Display name", text: $host.name).portlaneField() }
-                    FormRow("Hostname / IP") { TextField("Hostname / IP", text: $host.address).portlaneField() }
-                    FormRow("Port") { TextField("22", value: $host.port, format: .number.grouping(.never)).portlaneField().accessibilityLabel("Port") }
-                    FormRow("Username") { TextField("Username", text: $host.username).portlaneField() }
-                    FormRow("Folder") {
-                        HStack(spacing: 6) {
-                            TextField("Root", text: $host.folder).portlaneField().accessibilityLabel("Folder")
-                            Menu { Button("Root") { host.folder = "" }; ForEach(folders.sorted(), id: \.self) { f in Button(f) { host.folder = f } } } label: { Image(systemName: "folder").frame(width: 32, height: 30) }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 40, height: 34).help("Choose folder")
-                        }
-                    }
-                    Divider().padding(.vertical, 4)
-                    Text("Authentication").font(.headline)
-                    FormRow("Method") { FormChoice(title: "Authentication method", selection: auth, options: Authentication.allCases.map { ($0, $0.title) }) }
-                    if host.authMode == .password {
-                        FormRow("Password") { SecureField(canKeep ? "Saved; enter to replace" : "Password", text: $password).portlaneField().accessibilityLabel("Password") }
-                        Toggle("Save password in macOS Keychain", isOn: $remember).disabled(!eligible)
-                        Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.").font(.caption).foregroundStyle(.secondary)
-                    } else if host.authMode == .key || host.authMode == .automatic {
-                        FormRow("Identity file") { HStack(spacing: 6) { TextField("Private key path", text: $host.identityFile).portlaneField(); Button("Choose…", action: chooseKey) } }
-                        Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.").font(.caption).foregroundStyle(.secondary)
-                    } else { Text("Use identities from the system SSH agent. The agent must already be available to Portlane.").font(.caption).foregroundStyle(.secondary) }
-                    Divider().padding(.vertical, 4)
-                    Text("Advanced").font(.headline)
-                    FormRow("Jump host") { TextField("Optional", text: $host.jumpHost).portlaneField().accessibilityLabel("Jump host") }
-                    Divider().padding(.vertical, 4)
-                    Text("Terminal appearance").font(.headline)
-                    FormRow("Theme") { FormChoice(title: "Host theme", selection: Binding(get: { host.terminalTheme ?? "Default" }, set: { host.terminalTheme = $0 == "Default" ? nil : $0 }), options: [("Default", "Default")] + TerminalPalette.all.map { ($0.name, $0.name) } + [("Custom", "Custom")]) }
-                    FormRow("Font") { FormChoice(title: "Host font", selection: Binding(get: { host.terminalFont ?? "Default" }, set: { host.terminalFont = $0 == "Default" ? nil : $0 }), options: [("Default", "Default")] + AppAppearance.fonts.map { ($0, $0) }) }
-                    FormRow("Font size") { FormChoice(title: "Host font size", selection: Binding(get: { host.terminalFontSize ?? 0 }, set: { host.terminalFontSize = $0 == 0 ? nil : $0 }), options: [(0.0, "Default")] + (10...24).map { (Double($0), "\($0) pt") }) }
-                }.padding(.trailing, 4)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(original.name.isEmpty ? "New SSH Host" : "Edit SSH Host")
+                .font(.title2.weight(.semibold))
+            ScrollView { editorContent }
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
-            HStack {
-                Button("Test Connection",action:testConnection).help("Open a test tab and run the remote command true; for network appliances use a regular SSH session.")
-                Spacer(); Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction)
-                Button("Save Host",action:saveHost).keyboardShortcut(.defaultAction)
-            }
-        }.padding(22).frame(width:600,height:630).buttonStyle(PortlaneButtonStyle(height:34))
+            editorActions
+        }
+        .padding(22)
+        .frame(width: 600, height: 630)
+        .buttonStyle(PortlaneButtonStyle(height: 34))
         .onAppear { hadPassword = Credentials.exists(original); remember = hadPassword }
+    }
+
+    private var editorContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            connectionSection
+            Divider().padding(.vertical, 4)
+            authenticationSection
+            Divider().padding(.vertical, 4)
+            advancedSection
+            Divider().padding(.vertical, 4)
+            appearanceSection
+        }.padding(.trailing, 4)
+    }
+
+    private var connectionSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Connection").font(.headline)
+            FormRow("Display name") { TextField("Display name", text: $host.name).portlaneField() }
+            FormRow("Hostname / IP") { TextField("Hostname / IP", text: $host.address).portlaneField() }
+            portRow
+            FormRow("Username") { TextField("Username", text: $host.username).portlaneField() }
+            folderRow
+        }
+    }
+
+    private var portRow: some View {
+        let format = IntegerFormatStyle<Int>.number.grouping(.never)
+        return FormRow("Port") {
+            TextField("22", value: $host.port, format: format)
+                .portlaneField().accessibilityLabel("Port")
+        }
+    }
+
+    private var folderRow: some View {
+        FormRow("Folder") {
+            HStack(spacing: 6) {
+                TextField("Root", text: $host.folder).portlaneField().accessibilityLabel("Folder")
+                folderMenu
+            }
+        }
+    }
+
+    private var folderMenu: some View {
+        Menu {
+            Button("Root") { host.folder = "" }
+            ForEach(folders.sorted(), id: \.self) { folder in
+                Button(folder) { host.folder = folder }
+            }
+        } label: {
+            Image(systemName: "folder").frame(width: 32, height: 30)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .frame(width: 40, height: 34).help("Choose folder")
+    }
+
+    private var authenticationSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Authentication").font(.headline)
+            FormRow("Method") {
+                FormChoice<Authentication>(title: "Authentication method", selection: auth, options: authenticationOptions)
+            }
+            if host.authMode == .password {
+                passwordFields
+            } else if host.authMode == .key || host.authMode == .automatic {
+                identityFields
+            } else {
+                Text("Use identities from the system SSH agent. The agent must already be available to Portlane.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var passwordFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            FormRow("Password") {
+                SecureField(canKeep ? "Saved; enter to replace" : "Password", text: $password)
+                    .portlaneField().accessibilityLabel("Password")
+            }
+            Toggle("Save password in macOS Keychain", isOn: $remember).disabled(!eligible)
+            Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var identityFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            FormRow("Identity file") {
+                HStack(spacing: 6) {
+                    TextField("Private key path", text: $host.identityFile).portlaneField()
+                    Button("Choose…", action: chooseKey)
+                }
+            }
+            Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var advancedSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Advanced").font(.headline)
+            FormRow("Jump host") {
+                TextField("Optional", text: $host.jumpHost).portlaneField().accessibilityLabel("Jump host")
+            }
+        }
+    }
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Terminal appearance").font(.headline)
+            FormRow("Theme") {
+                FormChoice<String>(title: "Host theme", selection: themeSelection, options: themeOptions)
+            }
+            FormRow("Font") {
+                FormChoice<String>(title: "Host font", selection: fontSelection, options: fontOptions)
+            }
+            FormRow("Font size") {
+                FormChoice<Double>(title: "Host font size", selection: fontSizeSelection, options: fontSizeOptions)
+            }
+        }
+    }
+
+    private var editorActions: some View {
+        HStack {
+            Button("Test Connection", action: testConnection)
+                .help("Open a test tab and run the remote command true; for network appliances use a regular SSH session.")
+            Spacer()
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Save Host", action: saveHost).keyboardShortcut(.defaultAction)
+        }
     }
     private func chooseKey() {
         let p = NSOpenPanel(); p.canChooseFiles=true; p.canChooseDirectories=false; p.allowsMultipleSelection=false; p.showsHiddenFiles=true
