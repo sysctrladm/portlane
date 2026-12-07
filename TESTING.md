@@ -2,7 +2,7 @@
 
 ## Local verification
 
-Swift 6.2.1 Linux core package: 40 XCTest cases registered, 38 passed, 2 skipped, 0 failures. The skipped cases require installed OpenSSH `ssh` and `sftp-server` binaries. The four new tests cover probe argument construction, invalid socket paths, OpenSSH effective configuration (skipped here), and reconnect policy. All previous core tests retained; four additional tests cover prompt classification and single-line response validation; six terminal viewport tests verify padding, narrow split panes, invalid preference clamping and full-height edge scrollbar geometry; three icon preference tests verify the retained choices, migration and fallback. Swift syntax parser checked all application files; Bash syntax checked all build scripts. All three app icon PNGs remain 1024 × 1024 RGBA, with alpha-visible body approximately 82% of canvas width. Plist version and archives checked. Native SwiftUI/AppKit type checking and live GUI are not possible here.
+Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped, 0 failures. The skipped cases require installed OpenSSH `ssh` and `sftp-server` binaries. All previous tests were retained, with an additional Onyx selection/resource test and updated icon-list expectations. All application Swift files were syntax-parsed; shell scripts were syntax-checked. All four icon PNGs are 1024 × 1024 RGBA; Onyx has a pixel-identical alpha channel to Graphite, and the original three icon PNGs are unchanged. The new Onyx image is entirely monochrome. Native SwiftUI/AppKit type checking, layout, keyboard and VoiceOver behavior are not verified locally.
 
 ## macOS acceptance checklist
 
@@ -44,3 +44,12 @@ Swift 6.2.1 Linux core package: 40 XCTest cases registered, 38 passed, 2 skipped
 - Disconnect an SSH session: only the text Reconnect button remains. Check normal saved-password use and retry after an incorrect stored password; verify the fallback prompts and does not update the Keychain. Test key authentication, unknown host keys and cancellation.
 - Scroll New/Edit SSH Host in both themes. The scrollbar should sit at the right edge of the scrolling form with header/footer fixed and existing control alignment intact. Check the result and footer at 13-inch screen size.
 - All native UI and actual SSH integration tests are pending on macOS.
+
+
+## v0.1.7 acceptance checklist
+
+- In the New/Edit Host form, compare left and right borders of Folder, Username and other 34 pt fields. Type a nested folder path, choose Root and an existing folder from the embedded icon menu, and save/reopen. Verify keyboard navigation and disabled state during Test Connection. In Key/Automatic authentication, enter a key path and choose a file via the embedded icon; cancel the picker and verify the draft is unchanged.
+- Settings -> SFTP: verify the default directory field lines up with other form controls; choose a directory and confirm the setting persists.
+- Verify the six application checkboxes (Keychain saving, General sidebar visibility, Quick Connect save, import replacement, SFTP settings hidden files, and SFTP toolbar hidden files). Check unchecked/checked, hover, disabled state, keyboard focus/Space, VoiceOver announcements, and label clicks in light/dark mode and with each accent. Confirm toggling still changes the original setting or draft. System-supplied controls are intentionally unchanged.
+- Select Onyx in Appearance; compare with Graphite at Dock and application-switcher sizes. Confirm near-black and white recoloring, same silhouette, persistence across relaunch, and authentication popup artwork. Check all three prior icons and fallback from retired icon names. Finder remains Keystone. Check the built bundle includes Onyx.png.
+- Recheck v0.1.6 inline connection testing, text-only Reconnect, saved credentials, terminal scrollbar and graphical SFTP. No SSH/SFTP engine changes in this version.

@@ -127,3 +127,136 @@ struct FormPointSlider: View {
         }.frame(height: FormMetrics.height)
     }
 }
+
+
+/// A single full-width field surface shared by folder and file selectors.
+/// The accessory is inside the border and does not shrink the outer field.
+struct FormAccessoryField<Accessory: View>: View {
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+    @ViewBuilder var accessory: () -> Accessory
+
+    init(title: String, placeholder: String, text: Binding<String>, @ViewBuilder accessory: @escaping () -> Accessory) {
+        self.title = title
+        self.placeholder = placeholder
+        self._text = text
+        self.accessory = accessory
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(title)
+            accessory()
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .modifier(FormSurface())
+    }
+}
+
+/// A borderless action inside a FormAccessoryField.
+struct FormBrowseButton: View {
+    let title: String
+    var symbol: String = "folder"
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Keeps the Toggle binding and native accessibility semantics while replacing
+/// the glossy system checkbox with a flat, accent-aware square.
+struct PortlaneCheckboxStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PortlaneCheckbox(configuration: configuration)
+    }
+}
+
+private struct PortlaneCheckbox: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @AppStorage("accentColor") private var accent = "54DFBB"
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    private var accentFill: Color {
+        // Darken light-mode accents for contrast against white surfaces.
+        let valid = AppAppearance.accents.contains { $0.1 == accent }
+        let hex = valid ? accent : "54DFBB"
+        if scheme == .light {
+            switch hex {
+            case "54DFBB": return uiColor("18765E")
+            case "34C759": return uiColor("187B37")
+            case "64A8F5": return uiColor("2466AB")
+            case "B4A0E5": return uiColor("7053A8")
+            case "E5B567": return uiColor("89601C")
+            case "C0C0C0": return uiColor("606060")
+            default: return uiColor("18765E")
+            }
+        }
+        return uiColor(hex)
+    }
+
+    private var uncheckedFill: Color {
+        if scheme == .light { return hovering ? Color.primary.opacity(0.07) : Color.white }
+        return Color.white.opacity(hovering ? 0.10 : 0.045)
+    }
+
+    private var mark: some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(configuration.isOn ? accentFill : uncheckedFill)
+            .overlay {
+                RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(configuration.isOn ? accentFill : Color.primary.opacity(hovering ? 0.55 : 0.34), lineWidth: 1)
+            }
+            .overlay {
+                if configuration.isOn {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(scheme == .light ? Color.white : Color.black.opacity(0.88))
+                }
+            }
+            .frame(width: 16, height: 16)
+            .overlay {
+                if focused {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(accentFill, lineWidth: 1)
+                        .padding(-3)
+                }
+            }
+    }
+
+    var body: some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 7) {
+                mark
+                configuration.label
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .onHover { hovering = $0 && enabled }
+        .opacity(enabled ? 1 : 0.45)
+        .accessibilityRepresentation {
+            Toggle(isOn: Binding(get: { configuration.isOn }, set: { configuration.isOn = $0 })) { configuration.label }
+                .toggleStyle(.checkbox)
+        }
+    }
+}

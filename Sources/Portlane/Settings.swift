@@ -108,8 +108,7 @@ struct HostEditor: View {
 
     private var folderRow: some View {
         FormRow("Folder") {
-            HStack(spacing: 6) {
-                TextField("Root", text: $host.folder).portlaneField().accessibilityLabel("Folder")
+            FormAccessoryField(title: "Folder", placeholder: "Root", text: $host.folder) {
                 folderMenu
             }
         }
@@ -122,10 +121,12 @@ struct HostEditor: View {
                 Button(folder) { host.folder = folder }
             }
         } label: {
-            Image(systemName: "folder").frame(width: 32, height: 30)
+            Image(systemName: "folder")
+                .font(.system(size: 14)).foregroundStyle(.secondary)
+                .frame(width: 26, height: 28)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        .frame(width: 40, height: 34).help("Choose folder")
+        .frame(width: 26, height: 28).help("Choose folder").accessibilityLabel("Choose folder")
     }
 
     private var authenticationSection: some View {
@@ -151,7 +152,7 @@ struct HostEditor: View {
                 SecureField(canKeep ? "Saved; enter to replace" : "Password", text: $password)
                     .portlaneField().accessibilityLabel("Password")
             }
-            Toggle("Save password in macOS Keychain", isOn: $remember).disabled(!eligible)
+            Toggle("Save password in macOS Keychain", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
             Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -160,9 +161,8 @@ struct HostEditor: View {
     private var identityFields: some View {
         VStack(alignment: .leading, spacing: 10) {
             FormRow("Identity file") {
-                HStack(spacing: 6) {
-                    TextField("Private key path", text: $host.identityFile).portlaneField()
-                    Button("Choose…", action: chooseKey)
+                FormAccessoryField(title: "Identity file", placeholder: "Private key path", text: $host.identityFile) {
+                    FormBrowseButton(title: "Choose private key file", symbol: "doc", action: chooseKey)
                 }
             }
             Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.")
@@ -277,12 +277,12 @@ struct SettingsView: View {
     var body:some View {
         HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){Image(systemName:item.1).frame(width:18);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:185).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:760,height:550).buttonStyle(PortlaneButtonStyle(height:34)).preferredColorScheme(light ? .light:.dark)
         .alert("Portlane",isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){Button("OK"){notice=nil}} message:{Text(notice ?? "")}
-        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace);Text("Duplicates match username, address and port. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);HStack{Spacer();Button("Cancel"){preview=false};Button("Import"){state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
+        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match username, address and port. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);HStack{Spacer();Button("Cancel"){preview=false};Button("Import"){state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
     @ViewBuilder var settingsContent: some View {
         switch section {
         case "General":
-            Toggle("Show sidebar", isOn: $sidebar)
+            Toggle("Show sidebar", isOn: $sidebar).toggleStyle(PortlaneCheckboxStyle())
             FormRow("Workspace sorting") {
                 FormChoice(title: "Workspace sorting", selection: $state.sortMode, options: ["Name (A–Z)", "Name (Z–A)", "Date added (newest)", "Date added (oldest)", "Recently opened", "Manual"].map { ($0, $0) })
             }
@@ -302,8 +302,12 @@ struct SettingsView: View {
         case "Terminal":
             TerminalPreferences()
         case "SFTP":
-            FormRow("Local directory") { HStack(spacing: 6) { TextField("Default local directory", text: $localDirectory).portlaneField(); Button("Choose…") { let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; if panel.runModal() == .OK, let url = panel.url { localDirectory = url.path } } } }
-            Toggle("Show hidden files", isOn: $sftpHidden)
+            FormRow("Local directory") {
+                FormAccessoryField(title: "Local directory", placeholder: "Default local directory", text: $localDirectory) {
+                    FormBrowseButton(title: "Choose local directory", action: chooseLocalDirectory)
+                }
+            }
+            Toggle("Show hidden files", isOn: $sftpHidden).toggleStyle(PortlaneCheckboxStyle())
             Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
         case "Connections":
             Text("System OpenSSH").font(.headline)
@@ -326,13 +330,19 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.6 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.7 · Development preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
         }
     }
     var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }
+    private func chooseLocalDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        if panel.runModal() == .OK, let url = panel.url { localDirectory = url.path }
+    }
     func importHosts(){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let url=p.url{do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<10_000_000 else{throw HostError.invalid("Import file exceeds 10 MB.")};incoming=try Transfer.decode(Data(contentsOf:url),format:format);replace=false;preview=true}catch{notice=error.localizedDescription}}}
     func exportHosts(){let p=NSSavePanel();p.nameFieldStringValue="portlane-hosts.\(format.ext)";if let type=UTType(filenameExtension:format.ext){p.allowedContentTypes=[type]};if p.runModal() == .OK,let url=p.url{do{try Transfer.encode(exportWorkspace,format:format).write(to:url,options:.atomic)}catch{notice=error.localizedDescription}}}
 }

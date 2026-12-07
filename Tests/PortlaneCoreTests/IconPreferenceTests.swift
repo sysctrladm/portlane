@@ -2,9 +2,9 @@ import XCTest
 @testable import PortlaneCore
 
 final class IconPreferenceTests: XCTestCase {
-    func testOnlyThreeChoicesAndStableResources() {
-        XCTAssertEqual(IconPreference.allCases.map(\.rawValue), ["Graphite", "Titanium", "Keystone"])
-        XCTAssertEqual(IconPreference.allCases.map(\.resourceName), ["GraphitePro", "SilverMint", "AppIcon"])
+    func testFourChoicesAndStableResources() {
+        XCTAssertEqual(IconPreference.allCases.map(\.rawValue), ["Graphite", "Titanium", "Keystone", "Onyx"])
+        XCTAssertEqual(IconPreference.allCases.map(\.resourceName), ["GraphitePro", "SilverMint", "AppIcon", "Onyx"])
         XCTAssertEqual(IconPreference.defaultIcon, .keystone)
     }
     func testMigrateRetainedIcons() {
@@ -13,6 +13,11 @@ final class IconPreferenceTests: XCTestCase {
         XCTAssertEqual(IconPreference.resolve("Silver Mint"), .titanium)
         XCTAssertEqual(IconPreference.resolve("Command Key"), .keystone)
         for icon in IconPreference.allCases { XCTAssertEqual(IconPreference.resolve(icon.rawValue), icon) }
+    }
+    func testOnyxSelectionRoundTrip() {
+        XCTAssertEqual(IconPreference.resolve("Onyx"), .onyx)
+        XCTAssertEqual(IconPreference.onyx.resourceName, "Onyx")
+        XCTAssertEqual(IconPreference.defaultIcon, .keystone)
     }
     func testRemovedOrUnknownIconsFallBack() {
         for name in ["Original", "Prompt", "Workspace", "unknown", ""] {
