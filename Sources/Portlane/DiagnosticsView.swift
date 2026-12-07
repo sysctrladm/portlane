@@ -34,7 +34,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.4", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
+        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.5", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
         try encoder.encode(system).write(to:directory.appendingPathComponent("system-info.json"))
         try Data("Portlane diagnostic report. \(records.count) structured events. No credentials, endpoints, terminal output, commands or file names are collected.\n".utf8).write(to:directory.appendingPathComponent("report-summary.txt"))
         let temporary = directory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString+".zip")

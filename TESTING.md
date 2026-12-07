@@ -112,3 +112,12 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Verify that a retained credential is shown as unused. Re-creating a host with a new UUID does not automatically reuse that credential; restoring the original profile may reuse it.
 - Review Title Case labels in light and dark mode, verify existing sorting preferences, and confirm Onyx remains the default bundle and Dock icon.
 - Linux tests exercise migration with injected stores, not actual macOS Security framework calls. Native SwiftUI compilation and Keychain integration require the macOS runner and manual acceptance.
+
+## v0.2.5 keyboard shortcuts — manual acceptance (macOS)
+
+- Verify all ten default assignments in Settings and corresponding menu items, including New Connection and Settings. Change Quick Connect to Command-Option-K and verify the menu, tooltip and physical key behavior without restarting. Restart and verify persistence.
+- Change, unassign and restore Settings and Close Terminal Tab. Verify the old combinations no longer invoke the old actions, menus remain clickable, Close Window remains available by menu/mouse, and reassigning Command-W never closes the entire workspace. Verify menu changes when Settings is frontmost.
+- Assign one action another action's shortcut, then Cancel; verify neither changes. Repeat with Reassign; verify the old owner becomes unassigned. Restore an individual default that is now owned by another action; verify explicit confirmation. Restore All Defaults must be text-only and cancelable.
+- In local, SSH and serial sessions, verify Ctrl-C, Ctrl-D, Ctrl-Z, Ctrl-R, Ctrl-L, Ctrl-A/E, Option-only input and unmodified function keys still go to the terminal. Verify standard copy/paste, Quit, Hide and system shortcuts. Test function keys and punctuation on available keyboard layouts.
+- Record while a terminal has focus before opening Settings; verify no recorded key reaches an underlying session, no bound action runs during recording, Escape cancels, Tab navigates, and the local event monitor stops after dismissing the recording sheet. Check light and dark mode, 34 pt reset controls, accessible labels and dynamic workspace hints.
+- Linux model tests cover defaults, serialization, reassignment, reset conflicts, invalid/reserved keys and recovery from corrupt preferences. Native AppKit event routing and SwiftUI menu/scene rendering still require macOS verification.

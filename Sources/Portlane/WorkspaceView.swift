@@ -25,6 +25,12 @@ struct ToolButton: View {
 }
 struct WorkspaceView: View {
     @ObservedObject var state:AppState
+    @AppStorage(ShortcutPreferences.storageKey) private var storedShortcuts = "{}"
+    private func shortcutHint(_ title: String, _ action: ShortcutAction) -> String {
+        let binding = ShortcutPreferences(stored: storedShortcuts).binding(for: action)
+        return binding.isUnassigned ? title : "\(title) (\(binding.display))"
+    }
+    private var sidebarShortcut: ShortcutBinding { ShortcutPreferences(stored: storedShortcuts).binding(for: .sidebar) }
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("sidebarWidth") private var sidebarWidth = 230.0
     @AppStorage("lightTheme") private var light = false
@@ -71,8 +77,8 @@ struct WorkspaceView: View {
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack(spacing:6) {
-                ToolButton(symbol:"sidebar.left",title:sidebar ? "Hide Sidebar (⌘B)":"Show Sidebar (⌘B)",color:c.muted){sidebar.toggle()}
-                Text("⌘B").font(.system(size:10)).foregroundStyle(c.muted)
+                ToolButton(symbol:"sidebar.left",title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
+                if !sidebarShortcut.isUnassigned { Text(sidebarShortcut.display).font(.system(size:10)).foregroundStyle(c.muted) }
                 Spacer()
                 Text("\(state.panes.flatMap(\.sessions).count) sessions").font(.system(size:10)).foregroundStyle(c.muted)
                 Rectangle().fill(c.border).frame(width:1,height:12)
@@ -133,8 +139,8 @@ struct WorkspaceView: View {
     var sidebarView: some View {
         VSplitView {
             VStack(spacing:0) {
-                HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:"Quick Connect (⌘K)",color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help("Settings (⌘,)")}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                HStack(spacing:0){TextField("Filter Connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:"New connection",color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help(shortcutHint("Settings", .settings))}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                HStack(spacing:0){TextField("Filter Connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:shortcutHint("New Connection", .newConnection),color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
                 if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
                     VStack(spacing:9) {
                         Text("No Saved Connections").font(.system(size:12,weight:.medium))
