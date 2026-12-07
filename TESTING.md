@@ -1,8 +1,8 @@
-# Portlane 0.1.5 testing
+# Portlane 0.1.6 testing
 
 ## Local verification
 
-Swift 6.2.1 Linux core package: 36 XCTest cases registered, 35 passed, 1 skipped, 0 failures. The skipped case requires an installed OpenSSH `sftp-server`. All previous core tests retained; four additional tests cover prompt classification and single-line response validation; six terminal viewport tests verify padding, narrow split panes, invalid preference clamping and full-height edge scrollbar geometry; three icon preference tests verify the retained choices, migration and fallback. Swift syntax parser checked all application files; Bash syntax checked all build scripts. All three app icon PNGs remain 1024 × 1024 RGBA, with alpha-visible body approximately 82% of canvas width. Plist version and archives checked. Native SwiftUI/AppKit type checking and live GUI are not possible here.
+Swift 6.2.1 Linux core package: 40 XCTest cases registered, 38 passed, 2 skipped, 0 failures. The skipped cases require installed OpenSSH `ssh` and `sftp-server` binaries. The four new tests cover probe argument construction, invalid socket paths, OpenSSH effective configuration (skipped here), and reconnect policy. All previous core tests retained; four additional tests cover prompt classification and single-line response validation; six terminal viewport tests verify padding, narrow split panes, invalid preference clamping and full-height edge scrollbar geometry; three icon preference tests verify the retained choices, migration and fallback. Swift syntax parser checked all application files; Bash syntax checked all build scripts. All three app icon PNGs remain 1024 × 1024 RGBA, with alpha-visible body approximately 82% of canvas width. Plist version and archives checked. Native SwiftUI/AppKit type checking and live GUI are not possible here.
 
 ## macOS acceptance checklist
 
@@ -37,3 +37,10 @@ Swift 6.2.1 Linux core package: 36 XCTest cases registered, 35 passed, 1 skipped
 - Compare General -> Sidebar width with Terminal -> Font size, Horizontal padding and Vertical padding. Track/thumb/fill, row height and value-label alignment should match; no tick marks. Verify keyboard adjustment, endpoint values and preference persistence.
 - On a disposable SSH/SFTP test account exercise the password dialog when askpass is invoked: compare its 34 pt controls with the host editor, dark/light appearance and alternate accent. Verify autofocus, masked input, reveal/hide, Enter, Escape and Cancel. Verify the original server prompt is displayed, and first-use host-key verification still requires an explicit response. Confirm an incorrect password cannot silently succeed; test saved-password broker and key passphrase flows. Terminal-native password prompts are unaffected. The custom modal's native rendering and actual keyboard behavior are unverified locally.
 - For this update no resource deletion is necessary when upgrading from v0.1.4. Retained icons and SFTP transfer layout must remain unchanged.
+
+## v0.1.6 acceptance checklist
+
+- In New/Edit SSH Host, test a valid direct password, wrong password, unreachable host, saved password, SSH key/passphrase and unknown fingerprint. Confirm Success/Failed appears in the editor, no tab is opened, no draft is persisted and no password changes are made. Hover Failed for the reason. Change a field to clear the result; test again. Cancel during a prompt and verify the temporary process/socket and popup are cleaned up. Verify timeout and retry. Test a network appliance without a Unix shell.
+- Disconnect an SSH session: only the text Reconnect button remains. Check normal saved-password use and retry after an incorrect stored password; verify the fallback prompts and does not update the Keychain. Test key authentication, unknown host keys and cancellation.
+- Scroll New/Edit SSH Host in both themes. The scrollbar should sit at the right edge of the scrolling form with header/footer fixed and existing control alignment intact. Check the result and footer at 13-inch screen size.
+- All native UI and actual SSH integration tests are pending on macOS.

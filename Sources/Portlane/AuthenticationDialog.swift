@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 import PortlaneCore
 
@@ -6,6 +7,10 @@ import PortlaneCore
 /// UI thread. It only returns the user's response to the existing protocol.
 @MainActor enum AuthenticationDialog {
     static func request(prompt: String, hint: String) -> String? {
+        // A timed-out or cancelled probe must not leave an orphaned modal.
+        let watchParent = ProcessInfo.processInfo.environment["PORTLANE_ASKPASS_CONNECTION_TEST"] == "1"
+        let parent = getppid()
+        if watchParent && parent <= 1 { return nil }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let defaults = UserDefaults.standard
@@ -33,7 +38,14 @@ import PortlaneCore
         panel.center()
         app.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        let parentWatch: Timer? = watchParent ? Timer(timeInterval: 0.25, repeats: true) { _ in
+            if getppid() != parent {
+                MainActor.assumeIsolated { app.stopModal(withCode: .cancel) }
+            }
+        } : nil
+        if let parentWatch { RunLoop.main.add(parentWatch, forMode: .modalPanel) }
         let result = app.runModal(for: panel)
+        parentWatch?.invalidate()
         panel.orderOut(nil)
         panel.contentView = nil
         panel.close()

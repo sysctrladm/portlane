@@ -1,4 +1,4 @@
-# Portlane 0.1.5 — Graphite & Mint
+# Portlane 0.1.6 — Graphite & Mint
 
 Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local d
 The GitHub Actions workflow builds on macOS, runs Swift tests and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.1.5-update.zip
+unzip -o ~/Downloads/Portlane-v0.1.6-update.zip
 git status
 git add .
-git commit -m "Portlane v0.1.5 - scrollbar, sliders and authentication dialog"
+git commit -m "Portlane v0.1.6 - inline connection test and reconnect"
 git push origin main
 ```
 
@@ -25,6 +25,12 @@ Open the Actions tab and download the `Portlane-macOS` artifact after the build 
 - Settings -> Import & Export remains the only location for host import/export. Existing host UUIDs, local storage path and credential account format are unchanged. JSON carries new optional appearance fields; CSV/OpenSSH interchange omits them.
 - App icon: Keystone (formerly Command Key) by default, with Graphite (formerly Graphite Pro) and Titanium (formerly Silver & Mint) alternatives in Settings -> Appearance. Alternate icons apply to the Dock only. Finder uses the bundled default. Existing retained icon preferences migrate automatically; the retired Original/Prompt and Workspace preferences fall back to Keystone. Six interface accents available.
 - Terminal settings: 14 built-in palettes, custom 16-color ANSI palette, global font and font size, live sample, per-host theme/font/size override. Terminal theme is independent of the interface. System installed fixed-pitch fonts are listed. The build attempts to bundle checksum-verified JetBrains Mono 2.304 and Fira Code 6.2 with OFL notices; on download or license failure it logs a warning and omits that font. No font installation on the user's machine. Other fonts already installed on macOS may also be selected.
+
+## Connection testing and reconnect
+
+- Test Connection stays in the New/Edit SSH Host editor. It uses the draft credentials (or the matching saved Keychain password if enabled), without saving the host, opening a tab or running a remote command. It starts an isolated SSH master in a private temporary directory, confirms its post-authentication control socket, then closes it. Forwarding is disabled for the test; first-use host-key confirmation remains required. Testing times out after 90 seconds. Cancel closes the editor and cancels the test; editing any field clears the prior result. Hover over Failed to see a short diagnostic. A successful test confirms SSH authentication, not shell access or SFTP support.
+- A disconnected terminal has one text-only Reconnect button. It tries saved credentials normally; after an SSH failure using a saved password, the next attempt prompts rather than repeatedly submitting that password. The Keychain entry is not modified. A successful/manual connection ending normally allows the saved credential again on a later retry. Native askpass dialogs also handle manual passwords and passphrases. Network appliances that immediately close idle authenticated sessions may report Failed; a regular SSH session remains the definitive test.
+- Host editor title and actions stay fixed, and form padding is inside the scroll view, allowing the scrollbar to follow the right edge. Other Settings pages already use internal scroll content padding.
 
 ## Graphical SFTP
 

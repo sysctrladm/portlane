@@ -8,9 +8,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     let id = UUID()
     let host: PortlaneCore.Host?
     let isSFTP: Bool
-    let isTest: Bool
-    private var suppliedPassword: String?
     private let allowSavedPassword: Bool
+    private(set) var usedSavedPassword = false
     private var broker: PasswordBroker?
     @Published var startupError: String?
     let terminal: LocalProcessTerminalView
@@ -19,10 +18,10 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     @Published var ended = false
     @Published var exitCode: Int32?
     @Published private(set) var started = false
-    var title: String { (isTest ? "Test — " : isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") }
-    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, test: Bool = false, password: String? = nil, allowSavedPassword: Bool = true) {
+    var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") }
+    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true) {
         self.allowSavedPassword = allowSavedPassword
-        self.host = host; self.isSFTP = sftp; self.isTest = test; self.suppliedPassword = password
+        self.host = host; self.isSFTP = sftp
         files = sftp ? host.map { FileWorkspace(host:$0) } : nil
         terminal = LocalProcessTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
         super.init()
@@ -45,18 +44,18 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") { env.removeValue(forKey:key) }
         if let host {
             do {
-                env.removeValue(forKey:"SSH_ASKPASS"); env["SSH_ASKPASS_REQUIRE"] = "never"
-                if let expected = host.passwordPrompt, let helper = Bundle.main.executableURL?.path {
-                    if let password = try suppliedPassword ?? (allowSavedPassword ? Credentials.password(for:host) : nil), !password.isEmpty {
-                        let newBroker = try PasswordBroker(password:password,expected:expected)
-                        newBroker.environment(&env,helper:helper); broker = newBroker
-                    }
+                env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
+                guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
+                env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"
+                if allowSavedPassword, let expected = host.passwordPrompt,
+                   let password = try Credentials.password(for:host), !password.isEmpty {
+                    let newBroker = try PasswordBroker(password:password,expected:expected)
+                    newBroker.environment(&env,helper:helper); broker = newBroker; usedSavedPassword = true
                 }
-                suppliedPassword = nil
-                let args = try host.arguments(sftp:isSFTP,savedPassword:broker != nil,test:isTest)
+                let args = try host.arguments(savedPassword:broker != nil)
                 terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:args,environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
             } catch {
-                suppliedPassword = nil; broker?.stop(); broker = nil
+                broker?.stop(); broker = nil
                 startupError = error.localizedDescription; ended = true
             }
         } else {
@@ -64,7 +63,10 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
         }
     }
-    func stop() { files?.stop(); broker?.stop(); broker = nil; suppliedPassword = nil; if started && !ended { terminal.terminate() }; ended = true }
+    var shouldUseSavedPasswordOnReconnect: Bool {
+        ReconnectPolicy.useSavedPassword(previouslyAllowed: allowSavedPassword, usedSavedPassword: usedSavedPassword, exitCode: exitCode, startupFailed: startupError != nil)
+    }
+    func stop() { files?.stop(); broker?.stop(); broker = nil; if started && !ended { terminal.terminate() }; ended = true }
     func stage(_ text: String) { guard !isSFTP, !ended, started else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) {}
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
@@ -128,19 +130,19 @@ final class AppState: ObservableObject {
     func deleteFolder(_ path:String) { var w = workspace; w.folders.removeAll{$0 == path || $0.hasPrefix(path+"/")}; for i in w.hosts.indices where w.hosts[i].folder == path || w.hosts[i].folder.hasPrefix(path+"/") { w.hosts[i].folder = "" }; persist(w) }
     func saveSnippets(_ list:[Snippet]) { do { try JSONEncoder().encode(list).write(to:directory.appendingPathComponent("snippets.json"),options:.atomic); snippets = list } catch { self.error = error.localizedDescription } }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
-    func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil, test: Bool = false, password: String? = nil) {
+    func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
         let i = panes.firstIndex{$0.id == (paneID ?? activePane)} ?? 0
-        let session = Session(host:host,sftp:sftp,test:test,password:password)
+        let session = Session(host:host,sftp:sftp)
         observe(session)
         if let host { lastOpened[host.id.uuidString]=Date().timeIntervalSince1970;UserDefaults.standard.set(lastOpened,forKey:"lastOpened") }
         var updated = panes
         updated[i].sessions.append(session); updated[i].selected = session.id
         panes = updated; activePane = updated[i].id
     }
-    func reconnect(_ session:Session,in pane:UUID, allowSavedPassword: Bool = true) {
+    func reconnect(_ session:Session,in pane:UUID) {
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else { return }
-        let replacement = Session(host:session.host,sftp:session.isSFTP,test:session.isTest,allowSavedPassword:allowSavedPassword)
+        let replacement = Session(host:session.host,sftp:session.isSFTP,allowSavedPassword:session.shouldUseSavedPasswordOnReconnect)
         observers.removeValue(forKey:session.id);observe(replacement)
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
         session.stop(); panes = updated; activePane = pane

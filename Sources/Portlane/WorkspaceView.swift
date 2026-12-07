@@ -85,7 +85,7 @@ struct WorkspaceView: View {
     private var workspaceSheets: some View {
         workspaceLayout
         .sheet(isPresented:$state.quickConnect){QuickConnectView(state:state)}
-        .sheet(item:$state.editing){host in HostEditor(host:host,folders:state.workspace.folders,save:{try state.save($0)},test:{host,password in state.open(host,test:true,password:password)})}
+        .sheet(item:$state.editing){host in HostEditor(host:host,folders:state.workspace.folders,save:{try state.save($0)})}
         .alert("New Folder",isPresented:$state.newFolder){TextField("Folder or nested/path",text:$folderName); Button("Create"){let name=folderName.trimmingCharacters(in:.whitespacesAndNewlines); if !name.isEmpty {state.addFolder(name)}; folderName=""}; Button("Cancel",role:.cancel){folderName=""}}
         .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); HStack{Spacer();Button("Cancel"){state.newSnippet=false};Button("Save"){state.saveSnippets(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";state.newSnippet=false}.keyboardShortcut(.defaultAction).disabled(snippetName.trimmingCharacters(in:.whitespaces).isEmpty)}}.padding(20).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))}
     }
@@ -174,7 +174,7 @@ struct WorkspaceView: View {
         VStack(spacing:0) {
             tabBar(p).frame(height:32).layoutPriority(2)
             if let selected = p.sessions.first(where:{$0.id==p.selected}) {
-                if let files=selected.files { SFTPWorkspaceView(model:files,c:c).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)},retryManually:{state.reconnect(selected,in:p.id,allowSavedPassword:false)}).id(selected.id)
+                if let files=selected.files { SFTPWorkspaceView(model:files,c:c).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)}).id(selected.id)
                     .frame(maxWidth:.infinity,maxHeight:.infinity).clipped() }
             } else { emptyTerminal(p) }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
@@ -223,29 +223,24 @@ struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome
     let reconnect: () -> Void
-    let retryManually: () -> Void
     private var status: String {
         if let error = session.startupError { return error }
         if session.ended {
-            if session.isTest && session.exitCode == 0 { return "Connection test passed" }
             if session.exitCode == 255 { return "SSH connection failed. See terminal output for details." }
-            if session.isTest { return "Connection test failed or remote command unsupported (exit \(session.exitCode.map { String($0) } ?? "unknown"))." }
             return "Session ended" + (session.exitCode.map{" (exit \($0))"} ?? "")
         }
         if !session.started { return "Opening session…" }
-        if session.isTest { return "Testing SSH connection — respond to any authentication prompt." }
         return "Session running"
     }
     var body: some View {
         VStack(spacing:0) {
-            if !session.started || session.ended || session.isTest {
+            if !session.started || session.ended {
             HStack(spacing:7) {
                 if !session.started && !session.ended { ProgressView().controlSize(.mini) }
-                Image(systemName:session.ended ? (session.isTest && session.exitCode == 0 ? "checkmark.circle" : "info.circle") : "terminal").foregroundStyle(c.muted)
+                Image(systemName:session.ended ? "info.circle" : "terminal").foregroundStyle(c.muted)
                 Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
                 Spacer(minLength:4)
                 if session.ended {
-                    if session.host?.authMode == .password { Button("Enter Password",action:retryManually).controlSize(.mini).help("Retry without using the saved password") }
                     Button("Reconnect",action:reconnect).controlSize(.mini)
                 }
             }.padding(.horizontal,8).padding(.vertical,4).frame(minHeight:24).background(c.panel)

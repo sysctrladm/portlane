@@ -9,13 +9,13 @@ struct HostEditor: View {
     let original: PortlaneCore.Host
     let folders: [String]
     let save: (PortlaneCore.Host) throws -> Void
-    let test: (PortlaneCore.Host, String?) -> Void
+    @StateObject private var connectionTest = HostConnectionTest()
     @State private var password = ""
     @State private var remember = false
     @State private var hadPassword = false
     @State private var message: String?
-    init(host: PortlaneCore.Host, folders: [String], save: @escaping (PortlaneCore.Host) throws -> Void, test: @escaping (PortlaneCore.Host, String?) -> Void) {
-        original = host; self.folders = folders; self.save = save; self.test = test
+    init(host: PortlaneCore.Host, folders: [String], save: @escaping (PortlaneCore.Host) throws -> Void) {
+        original = host; self.folders = folders; self.save = save
         var draft = host
         if draft.authentication == nil { draft.authentication = draft.identityFile.isEmpty ? .password : .key }
         _host = State(initialValue:draft)
@@ -50,20 +50,29 @@ struct HostEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             Text(original.name.isEmpty ? "New SSH Host" : "Edit SSH Host")
                 .font(.title2.weight(.semibold))
-            ScrollView { editorContent }
+                .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 14)
+            ScrollView {
+                editorContent.padding(.horizontal, 22).padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .disabled(connectionTest.running)
+            }
             if let message {
                 Text(message).font(.caption).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 22).padding(.top, 6)
             }
-            editorActions
+            editorActions.padding(22)
         }
-        .padding(22)
         .frame(width: 600, height: 630)
         .buttonStyle(PortlaneButtonStyle(height: 34))
         .onAppear { hadPassword = Credentials.exists(original); remember = hadPassword }
+        .onDisappear { connectionTest.reset() }
+        .onChange(of: host) { _, _ in connectionTest.reset() }
+        .onChange(of: password) { _, _ in connectionTest.reset() }
+        .onChange(of: remember) { _, _ in connectionTest.reset() }
     }
 
     private var editorContent: some View {
@@ -75,7 +84,7 @@ struct HostEditor: View {
             advancedSection
             Divider().padding(.vertical, 4)
             appearanceSection
-        }.padding(.trailing, 4)
+        }
     }
 
     private var connectionSection: some View {
@@ -188,31 +197,49 @@ struct HostEditor: View {
     private var editorActions: some View {
         HStack {
             Button("Test Connection", action: testConnection)
-                .help("Open a test tab and run the remote command true; for network appliances use a regular SSH session.")
-            Spacer()
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                .disabled(connectionTest.running)
+                .help("Verify SSH authentication without opening a terminal or running a remote command.")
+            testIndicator
+            Spacer(minLength: 8)
+            Button("Cancel") { connectionTest.reset(); dismiss() }.keyboardShortcut(.cancelAction)
             Button("Save Host", action: saveHost).keyboardShortcut(.defaultAction)
+                .disabled(connectionTest.running)
+        }
+    }
+    @ViewBuilder private var testIndicator: some View {
+        switch connectionTest.result {
+        case .idle: EmptyView()
+        case .testing:
+            HStack(spacing: 5) { ProgressView().controlSize(.small); Text("Testing…").font(.caption) }
+                .foregroundStyle(.secondary)
+        case .success:
+            Label("Success", systemImage: "checkmark.circle").font(.caption).foregroundStyle(Color.green)
+        case .failed(let detail):
+            Label("Failed", systemImage: "xmark.circle").font(.caption).foregroundStyle(Color.red)
+                .help(detail).accessibilityHint(detail)
         }
     }
     private func chooseKey() {
         let p = NSOpenPanel(); p.canChooseFiles=true; p.canChooseDirectories=false; p.allowsMultipleSelection=false; p.showsHiddenFiles=true
         if p.runModal() == .OK, let u=p.url { host.identityFile=u.path }
     }
-    private func normalized() throws -> PortlaneCore.Host {
+    private func normalized(forTest: Bool = false) throws -> PortlaneCore.Host {
         var h = host
         h.name=h.name.trimmingCharacters(in:.whitespacesAndNewlines); h.address=h.address.trimmingCharacters(in:.whitespacesAndNewlines)
         h.username=h.username.trimmingCharacters(in:.whitespacesAndNewlines); h.jumpHost=h.jumpHost.trimmingCharacters(in:.whitespacesAndNewlines)
         h.folder=h.folder.split(separator:"/").map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}.joined(separator:"/")
+        if forTest && h.name.isEmpty { h.name = h.address }
         try h.validate()
         if h.authMode == .key && h.identityFile.isEmpty { throw HostError.invalid("Choose an SSH private key file.") }
         return h
     }
     private func testConnection() {
         do {
-            let h = try normalized()
-            let temporary = h.passwordPrompt != nil && !password.isEmpty ? password : nil
-            test(h,temporary); password=""; dismiss()
-        } catch { message=error.localizedDescription }
+            message = nil
+            let h = try normalized(forTest: true)
+            let temporary = h.authMode == .password && !password.isEmpty ? password : nil
+            connectionTest.start(host: h, password: temporary, useSaved: remember && canKeep)
+        } catch { connectionTest.fail(error.localizedDescription) }
     }
     private func saveHost() {
         do {
@@ -299,7 +326,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.5 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.6 · Development preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
