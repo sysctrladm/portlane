@@ -43,9 +43,11 @@ tiffutil -cathidpicheck Resources/DMG/background.png Resources/DMG/background@2x
 hdiutil create -volname Portlane -fs HFS+ -srcfolder "$work/stage" -format UDRW -ov "$work/writable.dmg"
 hdiutil attach "$work/writable.dmg" -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"
 mounted=1
-# Hide the bundle extension, not the application. The background and metadata are dotfiles.
-xcrun SetFile -a E "$mount_dir/Portlane.app"
+# Keep Finder metadata outside the signed application bundle.
+# SetFile -a E adds com.apple.FinderInfo and breaks strict signature verification.
 "$py" Scripts/dmg-layout.py write "$mount_dir"
+# Fail before compression if staging or layout generation modified the signed app.
+codesign --verify --strict --verbose=2 "$mount_dir/Portlane.app"
 # Do not use bless --openfolder: unsupported on current Apple Silicon/macOS.
 sync
 detach_image
