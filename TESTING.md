@@ -84,3 +84,12 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Create a nested folder with SSH and serial profiles, empty subfolders and a similarly named sibling. Cancel the deletion dialog and verify nothing changes. Delete with all contents and confirm only the selected subtree disappears, associated SSH/SFTP/serial tabs close across panes, unrelated tabs remain, and saved passwords for removed profiles are deleted. Verify no remote data or identity files are affected.
 - Choose keep hosts on a nested folder and a root-level folder: all descendant profiles move to the immediate parent or root, UUIDs, credentials and active sessions remain, and empty descendants disappear. Verify an implicit parent remains when its last child is deleted. Delete an empty folder. Reopen Portlane and verify persistence.
 - Check dialog counts including implicit nested folders, correct radio selection, explicit red Delete and Cancel actions, and no Return-triggered deletion. In a test workspace with a simulated storage error, verify no sessions or passwords are removed; with a simulated Keychain failure, verify the workspace stays deleted and a warning is displayed. Native Keychain and session teardown require macOS acceptance testing.
+
+## v0.2.2 DMG acceptance checklist
+
+- Download the Actions artifact and verify SHA-256 sums.
+- Double-click the DMG; if Finder does not auto-open, open the Portlane volume.
+- Confirm icon view, 600 × 320 pt content area, two aligned 128 pt icons, gray arrow, no sidebar or toolbar, and no extra visible items (with normal Finder hidden-file preferences).
+- Confirm the Keystone icon and native Applications folder, with readable labels in light and dark macOS appearance. Check Retina sharpness and no clipping on a 13-inch screen.
+- Drag Portlane to Applications, eject the volume and launch the copied app. Confirm version 0.2.2 and retained workspace data. Gatekeeper behavior is unchanged.
+- The build must fail if the final compressed image's layout metadata, app signature, architecture or Applications link fails verification.

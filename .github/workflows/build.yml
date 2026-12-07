@@ -32,7 +32,7 @@ jobs:
           "$(swift build --show-bin-path)/Portlane" --portlane-self-test
       - name: Build and sign universal application
         run: bash Scripts/build.sh
-      - name: Create ZIP and DMG
+      - name: Create ZIP and styled DMG, verify mounted image
         run: bash Scripts/package.sh
       - name: Upload macOS application
         uses: actions/upload-artifact@v4

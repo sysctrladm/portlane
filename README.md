@@ -1,4 +1,4 @@
-# Portlane 0.2.1 — Graphite & Mint
+# Portlane 0.2.2 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,14 +7,18 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.1-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.2-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.1 - folder deletion options"
+git commit -m "Portlane v0.2.2 - styled DMG installer"
 git push origin main
 ```
 
 Open the Actions tab and download the `Portlane-macOS` artifact after the build passes. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
+
+## DMG installer (v0.2.2)
+
+Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 320 pt window, 128 pt icons, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Keystone bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. ZIP distribution and SHA-256 checksums are unchanged.
 
 ## Serial console (v0.2.0)
 

@@ -1,13 +1,63 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[[ $(uname -s) == Darwin ]] || { echo 'Packaging must run on macOS.' >&2; exit 1; }
 test -d dist/Portlane.app
+root=$PWD
 rm -f dist/Portlane-Universal.zip dist/Portlane-Universal.dmg dist/SHA256SUMS.txt
-# ditto preserves the macOS bundle and signature.
+work=$(mktemp -d)
+mount_dir="$work/mount"
+mounted=0
+detach_image() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if hdiutil detach "$mount_dir"; then
+      mounted=0
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+cleanup() {
+  if [[ $mounted == 1 ]]; then
+    if ! hdiutil detach "$mount_dir" && ! hdiutil detach "$mount_dir" -force; then
+      echo "Unable to detach $mount_dir; leaving temporary files intact." >&2
+      return
+    fi
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir -p "$work/stage" "$mount_dir"
+# Build-only dependencies in an isolated environment; no app/runtime dependencies.
+python3 -m venv "$work/venv"
+py="$work/venv/bin/python"
+"$py" -m pip install --disable-pip-version-check -r Scripts/dmg-requirements.txt
+# Preserve the app bundle and existing ad-hoc signature.
 ditto -c -k --sequesterRsrc --keepParent dist/Portlane.app dist/Portlane-Universal.zip
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-ditto dist/Portlane.app "$stage/Portlane.app"
-ln -s /Applications "$stage/Applications"
-hdiutil create -volname Portlane -srcfolder "$stage" -ov -format UDZO dist/Portlane-Universal.dmg
+ditto dist/Portlane.app "$work/stage/Portlane.app"
+ln -s /Applications "$work/stage/Applications"
+# Finder uses a multi-resolution TIFF, with only the arrow drawn into the background.
+tiffutil -cathidpicheck Resources/DMG/background.png Resources/DMG/background@2x.png -out "$work/stage/.background.tiff"
+hdiutil create -volname Portlane -fs HFS+ -srcfolder "$work/stage" -format UDRW -ov "$work/writable.dmg"
+hdiutil attach "$work/writable.dmg" -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"
+mounted=1
+# Hide the bundle extension, not the application. The background and metadata are dotfiles.
+xcrun SetFile -a E "$mount_dir/Portlane.app"
+"$py" Scripts/dmg-layout.py write "$mount_dir"
+# Do not use bless --openfolder: unsupported on current Apple Silicon/macOS.
+sync
+detach_image
+hdiutil convert "$work/writable.dmg" -format UDZO -ov -o "$work/Portlane-Universal.dmg"
+hdiutil verify "$work/Portlane-Universal.dmg"
+# Re-mount the final compressed image to verify the published contents, not just staging.
+mkdir -p "$mount_dir"
+hdiutil attach "$work/Portlane-Universal.dmg" -readonly -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"
+mounted=1
+"$py" Scripts/dmg-layout.py verify "$mount_dir"
+codesign --verify --strict --verbose=2 "$mount_dir/Portlane.app"
+lipo "$mount_dir/Portlane.app/Contents/MacOS/Portlane" -verify_arch arm64 x86_64
+detach_image
+mv "$work/Portlane-Universal.dmg" "$root/dist/Portlane-Universal.dmg"
 (cd dist && shasum -a 256 Portlane-Universal.zip Portlane-Universal.dmg > SHA256SUMS.txt)
