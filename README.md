@@ -1,4 +1,4 @@
-# Portlane 0.2.2 — Graphite & Mint
+# Portlane 0.2.3 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,18 +7,18 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.2-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.3-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.2 - styled DMG installer"
+git commit -m "Portlane v0.2.3 - security and stability"
 git push origin main
 ```
 
 Open the Actions tab and download the `Portlane-macOS` artifact after the build passes. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
 
-## DMG installer (v0.2.2)
+## DMG installer (v0.2.3)
 
-Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 320 pt window, 128 pt icons, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Keystone bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. ZIP distribution and SHA-256 checksums are unchanged.
+Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 320 pt window, 128 pt icons, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Onyx bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. ZIP distribution and SHA-256 checksums are unchanged.
 
 ## Serial console (v0.2.0)
 
@@ -39,7 +39,7 @@ Right-click a folder → Delete Folder. Choose Delete folder and all contents (d
 - Sort menu: A–Z, Z–A, added order, recently opened, manual. Folders remain above hosts. In manual mode, drag a host onto a host to insert before it, onto a folder to move it inside, or into the root area. Drag folders onto sibling folders to reorder them. Added order for old workspaces is inferred from pre-update storage order, not original creation timestamps.
 - Quick Connect (`Command-K`): accepts `ssh username@address`, `username@address`, bare host and optional `-p port`. Does not run shell commands. Saving a quick connection is optional.
 - Settings -> Import & Export remains the only location for host import/export. Existing host UUIDs, local storage path and credential account format are unchanged. JSON carries new optional appearance fields; CSV/OpenSSH interchange omits them.
-- App icon: Keystone (formerly Command Key) by default, with Graphite (formerly Graphite Pro) Titanium (formerly Silver & Mint), and Onyx (monochrome Graphite) alternatives in Settings -> Appearance. Alternate icons apply to the Dock only. Finder uses the bundled default. Existing retained icon preferences migrate automatically; the retired Original/Prompt and Workspace preferences fall back to Keystone. Six interface accents available.
+- App icon: Onyx (monochrome Graphite) by default, with Graphite, Titanium and Keystone alternatives in Settings -> Appearance. Alternate icons apply to the Dock only. Finder uses the bundled default. Existing retained icon preferences migrate automatically; the retired Original/Prompt and Workspace preferences fall back to Onyx. Six interface accents available.
 - Terminal settings: 14 built-in palettes, custom 16-color ANSI palette, global font and font size, live sample, per-host theme/font/size override. Terminal theme is independent of the interface. System installed fixed-pitch fonts are listed. The build attempts to bundle checksum-verified JetBrains Mono 2.304 and Fira Code 6.2 with OFL notices; on download or license failure it logs a warning and omits that font. No font installation on the user's machine. Other fonts already installed on macOS may also be selected.
 
 ## Form refinement
@@ -48,7 +48,7 @@ Right-click a folder → Delete Folder. Choose Delete folder and all contents (d
 - App-owned New Folder, delete/remove, command confirmation and error dialogs now use shared custom sheets rather than system alert buttons. New Script, Quick Connect, host editor, import review, SFTP actions and authentication use matching 34 pt action buttons, with accent primary actions and red destructive confirmation actions. Destructive and command-send confirmations have no default Return action. System file choosers, context menus and OS security dialogs remain native.
 - Sidebar folder and host symbols share a 15 x 14 pt optical bounding box within an 18 pt slot and matched indentation. Open folders use the open-folder symbol if available, otherwise the native filled folder, and the selected accent color; closed folders use muted sage. Settings sidebar is slightly wider to show the section names.
 - Six application-owned toggles share a flat 16 pt checkbox with a selected-accent fill, contrast-adjusted light-mode colors, hover, disabled and keyboard-focus styling. Native Toggle accessibility semantics are represented explicitly; actual VoiceOver and keyboard behavior require macOS acceptance testing. System file choosers and security dialogs retain their own styling.
-- Onyx uses the refined Graphite vector paths and 87% canvas scale with a near-black neutral background and white prompt. Keystone stays the default Finder icon. All existing icon resources and migration mappings are preserved.
+- Onyx uses the refined Graphite vector paths and 87% canvas scale with a near-black neutral background and white prompt. Onyx is the default Finder icon. All existing icon resources and migration mappings are preserved.
 
 ## Connection testing and reconnect
 

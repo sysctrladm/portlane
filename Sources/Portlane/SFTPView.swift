@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import Darwin
 import PortlaneCore
 
 extension Notification.Name {
@@ -11,7 +12,6 @@ extension Notification.Name {
 private final class TransferCancellation {
     private let lock=NSLock(); private var value=false
     func cancel(){lock.lock();value=true;lock.unlock()}
-    func reset(){lock.lock();value=false;lock.unlock()}
     var cancelled:Bool {lock.lock();defer{lock.unlock()};return value}
 }
 struct FileRow: Identifiable, Equatable {
@@ -30,8 +30,8 @@ final class FileWorkspace: ObservableObject {
     @Published var transferDirection=""
     @Published var transferring=false; @Published var progress:Double=0; @Published var transferText=""; @Published var bytesPerSecond:Double=0
     private let queue=DispatchQueue(label:"com.portlane.sftp",qos:.userInitiated)
-    private let cancellation=TransferCancellation()
-    private var process:Process?; private var broker:PasswordBroker?; private var client:SFTPClient?
+    private var cancellation=TransferCancellation()
+    private var retiringProcess:Process?; private var process:Process?; private var broker:PasswordBroker?; private var client:SFTPClient?
     private var generation=UUID(); private var stderrPipe:Pipe?; private var diagnostics=""
     init(host:PortlaneCore.Host){self.host=host;let configured=UserDefaults.standard.string(forKey:"sftpLocalDirectory") ?? NSHomeDirectory();localPath=(configured as NSString).expandingTildeInPath;loadLocal(localPath)}
     private func localRows(_ path:String)throws->[FileRow] {
@@ -44,7 +44,7 @@ final class FileWorkspace: ObservableObject {
     func loadLocal(_ path:String){do{let expanded=(path as NSString).expandingTildeInPath;let rows=try localRows(expanded);localPath=URL(fileURLWithPath:expanded).standardizedFileURL.path;local=rows;localSelection=[]}catch{failure=error.localizedDescription}}
     private func rows(_ entries:[SFTPEntry])->[FileRow] {entries.map{FileRow(name:$0.name,size:$0.size,directory:$0.directory,regular:$0.regular,symlink:$0.symlink,modified:$0.modified,mode:$0.mode)}.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}}
     func connect(useSaved:Bool=true){
-        guard !busy,!connected else{return};Diagnostics.shared.record(.sftpStarted);stop();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
+        guard !busy,!connected else{return};stop();if retiringProcess?.isRunning == true {failure="The previous SFTP connection is closing. Try reconnecting again.";return};retiringProcess=nil;Diagnostics.shared.record(.sftpStarted);cancellation=TransferCancellation();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
         do {
             var env=ProcessInfo.processInfo.environment
             for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") {env.removeValue(forKey:key)}
@@ -65,20 +65,20 @@ final class FileWorkspace: ObservableObject {
                 let text=String(decoding:data,as:UTF8.self)
                 DispatchQueue.main.async{guard let self,self.generation==current else{return};self.diagnostics=String((self.diagnostics+text).suffix(8000))}
             }
-            proc.terminationHandler={ [weak self] p in DispatchQueue.main.async{guard let self,self.generation==current else{return};Diagnostics.shared.record(.sftpExited,p.terminationStatus == 0 ? .info:.error,code:Int(p.terminationStatus));self.connected=false;self.busy=false;self.transferring=false;self.status="Disconnected (exit \(p.terminationStatus))";self.broker?.stop();self.broker=nil;if p.terminationStatus != 0 {self.failure=self.diagnostics.isEmpty ? self.status:self.diagnostics}}}
+            proc.terminationHandler={ [weak self] p in DispatchQueue.main.async{guard let self,self.generation==current else{return};Diagnostics.shared.record(.sftpExited,p.terminationStatus == 0 ? .info:.error,code:Int(p.terminationStatus));self.connected=false;self.busy=false;self.transferring=false;self.status="Disconnected (exit \(p.terminationStatus))";self.broker?.stop();self.broker=nil;if p.terminationStatus != 0 {if let event=DiagnosticEvent.sshError(self.diagnostics){Diagnostics.shared.record(event,.error)};self.failure=self.diagnostics.isEmpty ? self.status:self.diagnostics}}}
             try proc.run()
             let connection=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);client=connection
             queue.async{[weak self] in
                 do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.connected=true;Diagnostics.shared.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
-                catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;self.stop();self.status="Connection failed";Diagnostics.shared.record(.sftpFailed,.error);self.failure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
+                catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;if let event=DiagnosticEvent.sshError(detail){Diagnostics.shared.record(event,.error)};self.stop();self.status="Connection failed";Diagnostics.shared.record(.sftpFailed,.error);self.failure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
             }
         }catch{stop();status="Connection failed";Diagnostics.shared.record(.sftpFailed,.error);failure=error.localizedDescription}
     }
-    func stop(){generation=UUID();cancellation.cancel();broker?.stop();broker=nil;stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil;if let p=process,p.isRunning{p.terminate()};process=nil;client=nil;busy=false;connected=false;transferring=false;status="Disconnected"}
-    func cancel(){cancellation.cancel();status="Cancelling…"}
+    func stop(){generation=UUID();cancellation.cancel();client?.invalidate();broker?.stop();broker=nil;stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil;if let p=process,p.isRunning{retiringProcess=p;p.terminate();DispatchQueue.main.asyncAfter(deadline:.now()+1){if p.isRunning {_ = Darwin.kill(p.processIdentifier,SIGKILL)}}};process=nil;client=nil;busy=false;connected=false;transferring=false;status="Disconnected"}
+    func cancel(){stop();status="Disconnected · Transfer cancelled";failure="Transfer cancelled. Check the destination for incomplete remote files or folders before retrying."}
     private func perform(_ label:String,transfer:Bool=false,_ operation:@escaping(SFTPClient,UUID)throws->Void){
-        guard let connection=client,connected,!busy else{return};if transfer{Diagnostics.shared.record(.sftpTransferStarted)};let current=generation;cancellation.reset();busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
-        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{Diagnostics.shared.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {Diagnostics.shared.record(.sftpTransferCancelled,.warning);self.status="Connected · Transfer cancelled"}else{Diagnostics.shared.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);self.failure=error.localizedDescription}}}}
+        guard let connection=client,connected,!busy else{return};if transfer{Diagnostics.shared.record(.sftpTransferStarted)};let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
+        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{Diagnostics.shared.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {Diagnostics.shared.record(.sftpTransferCancelled,.warning);self.status="Connected · Transfer cancelled"}else{Diagnostics.shared.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);if case SFTPError.protocolError = error {self.stop();self.status="Disconnected · SFTP error"};self.failure=error.localizedDescription}}}}
     }
     private func publishRemote(_ client:SFTPClient,path:String,current:UUID)throws{let entries=try client.list(path);DispatchQueue.main.async{guard self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.remoteSelection=[]}}
     func loadRemote(_ path:String){perform("Reading remote directory…"){client,current in let resolved=try client.realpath(path);try self.publishRemote(client,path:resolved,current:current)}}
@@ -98,20 +98,23 @@ final class FileWorkspace: ObservableObject {
         }catch{failure=error.localizedDescription}
     }
     func transfer(upload:Bool,items:[FileRow]){
+        let token=cancellation
+        let configured=UserDefaults.standard.object(forKey:"sftpMaxDownloadGiB") as? Int ?? 100
+        let limit=UInt64(max(1,min(configured,1024)))*1024*1024*1024
         let lp=localPath,rp=remotePath;guard !items.isEmpty else{return}
         guard items.allSatisfy({!$0.symlink && ($0.directory || $0.regular)}) else{failure="Only regular files and directories can be transferred; symbolic links are not followed.";return}
         perform(upload ? "Uploading…":"Downloading…",transfer:true){client,current in
             var completed=0;let start=Date();var bytes:UInt64=0
             func report(_ value:UInt64,_ expected:UInt64?,_ name:String){let fraction=expected.map{$0>0 ? min(1,Double(value)/Double($0)):0} ?? 0;let speed=Double(bytes+value)/max(0.1,Date().timeIntervalSince(start));let total=(Double(completed)+fraction)/Double(items.count);DispatchQueue.main.async{guard self.generation==current else{return};self.progress=total;self.transferText=name;self.bytesPerSecond=speed}}
             func copy(_ local:URL,_ remote:String,_ directory:Bool,_ expected:UInt64?,_ depth:Int)throws{
-                guard depth<64 else{throw SFTPError.protocolError("Folder nesting exceeds limit.")};if self.cancellation.cancelled{throw SFTPError.cancelled}
+                guard depth<64 else{throw SFTPError.protocolError("Folder nesting exceeds limit.")};if token.cancelled{throw SFTPError.cancelled}
                 if directory{
                     if upload{try client.mkdir(remote);for item in try self.localRows(local.path){guard !item.symlink,item.regular || item.directory else{throw SFTPError.protocolError("Unsupported file type: \(item.name)")};try copy(local.appendingPathComponent(item.name),SFTPClient.child(remote,item.name),item.directory,item.size,depth+1)}}
                     else{guard !FileManager.default.fileExists(atPath:local.path) else{throw SFTPError.protocolError("Destination folder already exists: \(local.lastPathComponent)")};try FileManager.default.createDirectory(at:local,withIntermediateDirectories:false);for item in try client.list(remote){guard !item.symlink,item.regular || item.directory else{throw SFTPError.protocolError("Unsupported file type: \(item.name)")};try copy(local.appendingPathComponent(item.name),SFTPClient.child(remote,item.name),item.directory,item.size,depth+1)}}
-                }else{var count:UInt64=0;let update:(UInt64)->Void={value in count=value;report(value,expected,local.lastPathComponent)};if upload{try client.upload(local,to:remote,cancel:{self.cancellation.cancelled},progress:update)}else{try client.download(remote,to:local,cancel:{self.cancellation.cancelled},progress:update)};bytes += count}
+                }else{var count:UInt64=0;let update:(UInt64)->Void={value in count=value;report(value,expected,local.lastPathComponent)};if upload{try client.upload(local,to:remote,cancel:{token.cancelled},progress:update)}else{try client.download(remote,to:local,maxBytes:limit,expectedSize:expected,cancel:{token.cancelled},progress:update)};bytes += count}
             }
             do{for item in items{try copy(URL(fileURLWithPath:lp).appendingPathComponent(item.name),SFTPClient.child(rp,item.name),item.directory,item.size,0);completed += 1}}
-            catch{try? self.publishRemote(client,path:rp,current:current);DispatchQueue.main.async{if self.generation==current{self.loadLocal(lp)}};throw error}
+            catch{if !token.cancelled {try? self.publishRemote(client,path:rp,current:current)};DispatchQueue.main.async{if self.generation==current{self.loadLocal(lp)}};throw error}
             try self.publishRemote(client,path:rp,current:current);DispatchQueue.main.async{if self.generation==current{self.loadLocal(lp)}}
         }
     }

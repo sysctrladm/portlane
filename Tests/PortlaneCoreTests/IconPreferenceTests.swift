@@ -5,7 +5,7 @@ final class IconPreferenceTests: XCTestCase {
     func testFourChoicesAndStableResources() {
         XCTAssertEqual(IconPreference.allCases.map(\.rawValue), ["Graphite", "Titanium", "Keystone", "Onyx"])
         XCTAssertEqual(IconPreference.allCases.map(\.resourceName), ["GraphitePro", "SilverMint", "AppIcon", "Onyx"])
-        XCTAssertEqual(IconPreference.defaultIcon, .keystone)
+        XCTAssertEqual(IconPreference.defaultIcon, .onyx)
     }
     func testMigrateRetainedIcons() {
         XCTAssertEqual(IconPreference.resolve("Graphite Pro"), .graphite)
@@ -17,12 +17,12 @@ final class IconPreferenceTests: XCTestCase {
     func testOnyxSelectionRoundTrip() {
         XCTAssertEqual(IconPreference.resolve("Onyx"), .onyx)
         XCTAssertEqual(IconPreference.onyx.resourceName, "Onyx")
-        XCTAssertEqual(IconPreference.defaultIcon, .keystone)
+        XCTAssertEqual(IconPreference.defaultIcon, .onyx)
     }
     func testRemovedOrUnknownIconsFallBack() {
         for name in ["Original", "Prompt", "Workspace", "unknown", ""] {
-            XCTAssertEqual(IconPreference.resolve(name), .keystone)
+            XCTAssertEqual(IconPreference.resolve(name), .onyx)
         }
-        XCTAssertEqual(IconPreference.resolve(nil), .keystone)
+        XCTAssertEqual(IconPreference.resolve(nil), .onyx)
     }
 }

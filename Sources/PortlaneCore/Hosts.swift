@@ -28,14 +28,15 @@ public struct Host: Codable, Identifiable, Equatable {
     }
     public var fingerprint: String { if let serial { return "serial:\(serial.device):\(serial.baud):\(serial.bits):\(serial.parity):\(serial.stops):\(serial.flow):\(serial.echo):\(serial.ending):\(serial.encoding ?? 0):\(serial.dtr ?? 0):\(serial.rts ?? 0)" }; return "\(username)@\(address.lowercased()):\(port)" }
     public func validate() throws {
+        guard name.utf8.count <= 1024, folder.utf8.count <= 4096, folder.split(separator: "/").count <= 32, address.utf8.count <= 1024, username.utf8.count <= 256, identityFile.utf8.count <= 4096, jumpHost.utf8.count <= 1024 else { throw HostError.invalid("Host fields exceed supported limits.") }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !name.hasControls, !folder.hasControls, folder.isEmpty || folder.split(separator: "/").joined(separator: "/") == folder else { throw HostError.invalid("Enter a valid display name and folder.") }
         if let serial { try serial.validate(); guard terminalFontSize.map({ $0.isFinite && (10...24).contains($0) }) ?? true else { throw HostError.invalid("Invalid terminal font size.") }; return }
-        guard address.range(of: "^[A-Za-z0-9_:%.][A-Za-z0-9_.:%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid hostname or IP address: \(address)") }
+        guard !address.hasControls, address.range(of: "^[A-Za-z0-9_:%.][A-Za-z0-9_.:%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid hostname or IP address: \(address)") }
         guard (1...65535).contains(port) else { throw HostError.invalid("Port must be 1–65535.") }
-        guard username.isEmpty || username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid SSH username.") }
+        guard !username.hasControls, username.isEmpty || username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid SSH username.") }
         guard terminalFontSize.map({ $0.isFinite && (10...24).contains($0) }) ?? true else { throw HostError.invalid("Invalid terminal font size.") }
         guard !identityFile.hasControls, !identityFile.contains("%") else { throw HostError.invalid("Invalid identity file path.") }
-        guard jumpHost.isEmpty || jumpHost.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@:\\[\\]%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid jump host. Use user@host:port or an SSH alias.") }
+        guard !jumpHost.hasControls, jumpHost.isEmpty || jumpHost.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@:\\[\\]%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid jump host. Use user@host:port or an SSH alias.") }
     }
     // Bound to the actual endpoint as well as the stable local host ID. Not a secret.
     public var credentialAccount: String { "\(id.uuidString)|\(fingerprint)" }
@@ -43,11 +44,12 @@ public struct Host: Codable, Identifiable, Equatable {
         guard serial == nil, !username.isEmpty, jumpHost.isEmpty, authMode == .password else { return nil }
         return "\(username)@\(address)'s password:"
     }
-    public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false) throws -> [String] {
+    public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false, allowAgentForwarding: Bool = false, allowX11Forwarding: Bool = false, allowConfiguredForwarding: Bool = false) throws -> [String] {
         try validate()
         guard serial == nil else { throw HostError.invalid("Serial profiles do not support SSH or SFTP.") }
         // Arguments go directly to OpenSSH, never through a shell. Keep host-key checks enabled.
-        var result = ["-o", "StrictHostKeyChecking=ask", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15", sftp ? "-P" : "-p", String(port)]
+        var result = ["-o", "StrictHostKeyChecking=ask", "-o", "ForwardAgent=\(!sftp && !test && allowAgentForwarding ? "yes" : "no")", "-o", "ForwardX11=\(!sftp && !test && allowX11Forwarding ? "yes" : "no")", "-o", "ForwardX11Trusted=no", "-o", "PermitLocalCommand=no", "-o", "ClearAllForwardings=\(!sftp && !test && allowConfiguredForwarding ? "no" : "yes")", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15", sftp ? "-P" : "-p", String(port)]
+        if !test { result += ["-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no"] }
         if authMode == .password {
             result += ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive"]
             if savedPassword && passwordPrompt != nil {
@@ -76,9 +78,10 @@ public struct Workspace: Codable, Equatable {
     public var folders: [String] = []
     public init(hosts: [Host] = [], folders: [String] = []) { self.hosts = hosts; self.folders = folders }
     public func validated() throws -> Workspace {
+        guard hosts.count <= 20000, folders.count <= 20000 else { throw HostError.invalid("Workspace exceeds supported limits.") }
         guard version == 1 else { throw HostError.invalid("Unsupported workspace format version.") }
         guard Set(hosts.map(\.id)).count == hosts.count else { throw HostError.invalid("Duplicate host identifiers.") }
-        guard folders.allSatisfy({ !$0.hasControls && !$0.isEmpty && $0.split(separator: "/").joined(separator: "/") == $0 }) else { throw HostError.invalid("Invalid folder name.") }
+        guard folders.allSatisfy({ !$0.hasControls && $0.utf8.count <= 4096 && $0.split(separator: "/").count <= 32 && !$0.isEmpty && $0.split(separator: "/").joined(separator: "/") == $0 }) else { throw HostError.invalid("Invalid folder name.") }
         for host in hosts { try host.validate() }
         return self
     }
@@ -86,19 +89,25 @@ public struct Workspace: Codable, Equatable {
 public enum HostFormat: String, CaseIterable, Identifiable { case json = "Portlane JSON", csv = "CSV", ssh = "OpenSSH config"; public var id: String { rawValue }; public var ext: String { self == .json ? "json" : self == .csv ? "csv" : "config" } }
 public enum Transfer {
     public static func decode(_ data: Data, format: HostFormat) throws -> Workspace {
+        guard data.count <= 64 * 1024 * 1024 else { throw HostError.invalid("Import exceeds 64 MiB.") }
         if format == .json { return try JSONDecoder().decode(Workspace.self, from: data).validated() }
         guard var text = String(data: data, encoding: .utf8) else { throw HostError.invalid("Expected UTF-8 text.") }
         if text.first == "\u{FEFF}" { text.removeFirst() }
         return try (format == .csv ? csvDecode(text) : sshDecode(text)).validated()
     }
-    public static func encode(_ workspace: Workspace, format: HostFormat) throws -> Data {
+    public static func encode(_ workspace: Workspace, format: HostFormat, spreadsheetSafe: Bool = false) throws -> Data {
         _ = try workspace.validated()
-        if format == .json { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; return try e.encode(workspace) }
+        if format == .json { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; let data=try e.encode(workspace);guard data.count<=64*1024*1024 else {throw HostError.invalid("Workspace exceeds 64 MiB.")};return data }
         if format == .csv {
             let headers = ["name","address","port","username","folder","identityFile","jumpHost","authentication","serialProfile"]
             let lines = try workspace.hosts.map { h in
                 let serial = try h.serial.map { try JSONEncoder().encode($0).base64EncodedString() } ?? ""
-                return [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? "",serial].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",") }
+                return [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? "",serial].map { value in
+                    let trimmed=value.trimmingCharacters(in:.whitespacesAndNewlines)
+                    let dangerous=trimmed.first.map{ "=+-@".contains($0) } ?? false
+                    let safe=spreadsheetSafe && dangerous ? "'"+value : value
+                    return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                }.joined(separator: ",") }
             return Data(([headers.joined(separator: ",")] + lines).joined(separator: "\r\n").utf8)
         }
         var used = Set<String>()
@@ -179,9 +188,11 @@ public enum Transfer {
     }
     public static func merge(_ existing: Workspace, incoming: Workspace, replace: Bool) -> Workspace {
         var result = existing
+        var lookup:[String:Int]=[:]
+        for (i,host) in result.hosts.enumerated() where lookup[host.fingerprint] == nil {lookup[host.fingerprint]=i}
         for var host in incoming.hosts {
-            if let i = result.hosts.firstIndex(where: { $0.fingerprint == host.fingerprint }) { if replace { host.id = result.hosts[i].id; result.hosts[i] = host }; continue }
-            host.id = UUID(); result.hosts.append(host)
+            if let i = lookup[host.fingerprint] { if replace { host.id = result.hosts[i].id; result.hosts[i] = host }; continue }
+            host.id = UUID(); lookup[host.fingerprint]=result.hosts.count; result.hosts.append(host)
         }
         var seenFolders=Set<String>();result.folders=(result.folders + incoming.folders + incoming.hosts.map(\.folder).filter { !$0.isEmpty }).filter{seenFolders.insert($0).inserted}
         return result

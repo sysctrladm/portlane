@@ -31,6 +31,9 @@ public enum HostDraftValidation {
     /// requests that a password be saved now. An existing matching keychain
     /// credential can be retained without entering it again.
     public static func validatePasswordForSave(_ host: Host, password: String, remember: Bool, hasMatchingCredential: Bool) throws {
+        if host.passwordPrompt != nil && remember && !password.isEmpty {
+            guard password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Saved passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.") }
+        }
         if host.passwordPrompt != nil && remember && password.isEmpty && !hasMatchingCredential {
             throw HostError.invalid("Enter a password to save in Keychain, or turn off password saving.")
         }

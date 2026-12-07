@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 public struct SFTPEntry: Identifiable, Equatable {
     public let name: String
@@ -42,12 +47,72 @@ public struct SFTPBuffer {
 // SFTP v3 over an already authenticated, binary-safe SSH subsystem. Single worker only.
 public final class SFTPClient {
     private let input:FileHandle; private let output:FileHandle; private var sequence:UInt32=0
-    public init(input:FileHandle,output:FileHandle) {self.input=input;self.output=output}
-    private func read(_ count:Int) throws -> Data { var result=Data(); while result.count<count { guard let chunk=try input.read(upToCount:count-result.count), !chunk.isEmpty else {throw SFTPError.protocolError("SSH/SFTP connection closed.")}; result.append(chunk) }; return result }
-    private func packet() throws -> SFTPBuffer { var header=SFTPBuffer(try read(4)); let size=Int(try header.read32()); guard size>0 && size<=16*1024*1024 else {throw SFTPError.protocolError("Invalid SFTP packet length.")}; return SFTPBuffer(try read(size)) }
-    private func send(_ body:SFTPBuffer) throws {var frame=SFTPBuffer();frame.blob(body.data);try output.write(contentsOf:frame.data)}
+    private let timeout:TimeInterval
+    private let lock=NSLock()
+    private var invalid=false
+    public init(input:FileHandle,output:FileHandle,timeout:TimeInterval=120) {
+        self.input=input;self.output=output;self.timeout=max(0.05,min(timeout.isFinite ? timeout : 120,600))
+        #if canImport(Darwin)
+        _ = fcntl(output.fileDescriptor,F_SETNOSIGPIPE,1)
+        #endif
+    }
+    public func invalidate() { lock.lock();invalid=true;lock.unlock() }
+    private var unusable:Bool { lock.lock();defer{lock.unlock()};return invalid }
+    private func deadline()->UInt64 { DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1_000_000_000) }
+    private func wait(_ fd:Int32,_ events:Int16,_ end:UInt64)throws {
+        while true {
+            guard !unusable else {throw SFTPError.cancelled}
+            let now=DispatchTime.now().uptimeNanoseconds
+            guard now<end else {invalidate();throw SFTPError.protocolError("SFTP operation timed out; reconnect before retrying.")}
+            var descriptor=pollfd(fd:fd,events:events,revents:0)
+            let milliseconds=Int32(min(100,max(1,(end-now)/1_000_000)))
+            let count=poll(&descriptor,1,milliseconds)
+            if count<0 && errno==EINTR {continue}
+            if count<0 || descriptor.revents & Int16(POLLERR | POLLNVAL) != 0 {invalidate();throw SFTPError.protocolError("SFTP transport failed.")}
+            if count>0 && descriptor.revents & Int16(POLLHUP) != 0 && events==Int16(POLLOUT) {invalidate();throw SFTPError.protocolError("SFTP transport closed.")}
+            if count>0 && descriptor.revents & (events | Int16(POLLHUP)) != 0 {return}
+        }
+    }
+    private func read(_ count:Int,_ end:UInt64) throws -> Data {
+        var result=Data();let fd=input.fileDescriptor
+        while result.count<count {
+            try wait(fd,Int16(POLLIN),end)
+            var buffer=[UInt8](repeating:0,count:min(65536,count-result.count))
+            let n=buffer.withUnsafeMutableBytes { bytes in
+                #if canImport(Darwin)
+                Darwin.read(fd,bytes.baseAddress,bytes.count)
+                #else
+                Glibc.read(fd,bytes.baseAddress,bytes.count)
+                #endif
+            }
+            if n<0 && (errno==EINTR || errno==EAGAIN) {continue}
+            guard n>0 else {invalidate();throw SFTPError.protocolError("SSH/SFTP connection closed.")}
+            result.append(contentsOf:buffer.prefix(n))
+        };return result
+    }
+    private func packet() throws -> SFTPBuffer { let end=deadline();var header=SFTPBuffer(try read(4,end));let size=Int(try header.read32());guard size>0 && size<=16*1024*1024 else {invalidate();throw SFTPError.protocolError("Invalid SFTP packet length.")};return SFTPBuffer(try read(size,end)) }
+    private func send(_ body:SFTPBuffer) throws {
+        var frame=SFTPBuffer();frame.blob(body.data);let fd=output.fileDescriptor;let end=deadline()
+        let flags=fcntl(fd,F_GETFL)
+        guard flags>=0,fcntl(fd,F_SETFL,flags | O_NONBLOCK)>=0 else {invalidate();throw SFTPError.protocolError("Cannot configure SFTP transport.")}
+        defer{_ = fcntl(fd,F_SETFL,flags)}
+        try frame.data.withUnsafeBytes { bytes in
+            var offset=0
+            while offset<bytes.count {
+                try wait(fd,Int16(POLLOUT),end)
+                #if canImport(Darwin)
+                let n=Darwin.write(fd,bytes.baseAddress!.advanced(by:offset),bytes.count-offset)
+                #else
+                let n=Glibc.write(fd,bytes.baseAddress!.advanced(by:offset),bytes.count-offset)
+                #endif
+                if n<0 && (errno==EINTR || errno==EAGAIN) {continue}
+                guard n>0 else {invalidate();throw SFTPError.protocolError("SFTP transport write failed.")}
+                offset += n
+            }
+        }
+    }
     public func initialize() throws {var b=SFTPBuffer();b.byte(1);b.u32(3);try send(b);var p=try packet();guard try p.readByte()==2,try p.read32()==3 else {throw SFTPError.protocolError("Server does not support SFTP v3.")}}
-    private func request(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws -> (UInt8,SFTPBuffer) {sequence &+= 1;var b=SFTPBuffer();b.byte(kind);b.u32(sequence);encode(&b);try send(b);var p=try packet();let type=try p.readByte();guard try p.read32()==sequence else {throw SFTPError.protocolError("Mismatched SFTP response.")};return(type,p)}
+    private func request(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws -> (UInt8,SFTPBuffer) {sequence &+= 1;var b=SFTPBuffer();b.byte(kind);b.u32(sequence);encode(&b);try send(b);var p=try packet();let type=try p.readByte();guard try p.read32()==sequence else {invalidate();throw SFTPError.protocolError("Mismatched SFTP response.")};return(type,p)}
     private func check(_ type:UInt8,_ buffer:inout SFTPBuffer,_ expected:UInt8) throws {if type==101 {let code=try buffer.read32();if code==0 && expected==101 {return};let message=(try? buffer.readString()) ?? "Server returned an error";throw SFTPError.status(code,message)};guard type==expected else {throw SFTPError.protocolError("Unexpected SFTP response \(type).")}}
     private func status(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws {var (type,b)=try request(kind,encode);try check(type,&b,101)}
     private func handle(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws -> Data {var (type,b)=try request(kind,encode);try check(type,&b,102);return try b.readBlob()}
@@ -63,7 +128,15 @@ public final class SFTPClient {
     public func remove(_ path:String,directory:Bool) throws {try status(directory ? 15 : 13){$0.string(path)}}
     public func rename(_ source:String,to destination:String) throws {try status(18){$0.string(source);$0.string(destination)}}
     public func upload(_ local:URL,to remote:String,cancel:()->Bool,progress:(UInt64)->Void) throws {
-        let file=try FileHandle(forReadingFrom:local);defer{try? file.close()}
+        let fd=open(local.path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd>=0 else {throw SFTPError.protocolError("Cannot open local file safely.")}
+        let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? file.close()}
+        #if canImport(Darwin)
+        var info=Darwin.stat()
+        #else
+        var info=Glibc.stat()
+        #endif
+        guard fstat(fd,&info)==0,(info.st_mode & S_IFMT)==S_IFREG else {throw SFTPError.protocolError("Local source is not a regular file.")}
         // WRITE | CREAT | EXCL: never silently replace a remote file.
         let h=try handle(3){$0.string(remote);$0.u32(0x2|0x8|0x20);$0.u32(0)};var complete=false
         defer{if !complete {try? close(h);try? remove(remote,directory:false)}}
@@ -71,14 +144,19 @@ public final class SFTPClient {
         while let chunk=try file.read(upToCount:32768),!chunk.isEmpty {if cancel(){throw SFTPError.cancelled};try status(6){$0.blob(h);$0.u64(offset);$0.blob(chunk)};offset += UInt64(chunk.count);progress(offset)}
         try close(h);complete=true
     }
-    public func download(_ remote:String,to local:URL,cancel:()->Bool,progress:(UInt64)->Void) throws {
+    public func download(_ remote:String,to local:URL,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
+        if let expectedSize {
+            guard expectedSize<=maxBytes else {throw SFTPError.protocolError("Download exceeds configured per-file limit.")}
+            if let available=try? local.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity,available>=0,expectedSize>UInt64(available) {throw SFTPError.protocolError("Insufficient local disk space.")}
+        }
         let h=try handle(3){$0.string(remote);$0.u32(1);$0.u32(0)};defer{try? close(h)}
         // Exclusive creation protects existing local files, including symlinks.
         let temp=local.deletingLastPathComponent().appendingPathComponent(".portlane-\(UUID().uuidString).part")
-        guard FileManager.default.createFile(atPath:temp.path,contents:nil,attributes:[.posixPermissions:0o600]) else {throw SFTPError.protocolError("Cannot create local temporary file.")}
+        let fd=open(temp.path,O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,0o600)
+        guard fd>=0 else {throw SFTPError.protocolError("Cannot create local temporary file safely.")}
         defer{try? FileManager.default.removeItem(at:temp)}
-        let file=try FileHandle(forWritingTo:temp);defer{try? file.close()};var offset:UInt64=0
-        while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
+        let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? file.close()};var offset:UInt64=0
+        while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};guard offset<=maxBytes,UInt64(chunk.count)<=maxBytes-offset else {throw SFTPError.protocolError("Download exceeds configured per-file limit.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
         try file.close();try FileManager.default.linkItem(at:temp,to:local)
     }
 }

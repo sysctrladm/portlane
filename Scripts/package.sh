@@ -33,7 +33,7 @@ mkdir -p "$work/stage" "$mount_dir"
 # Build-only dependencies in an isolated environment; no app/runtime dependencies.
 python3 -m venv "$work/venv"
 py="$work/venv/bin/python"
-"$py" -m pip install --disable-pip-version-check -r Scripts/dmg-requirements.txt
+"$py" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r Scripts/dmg-requirements.txt
 # Preserve the app bundle and existing ad-hoc signature.
 ditto -c -k --sequesterRsrc --keepParent dist/Portlane.app dist/Portlane-Universal.zip
 ditto dist/Portlane.app "$work/stage/Portlane.app"

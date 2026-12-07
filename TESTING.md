@@ -93,3 +93,13 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Confirm the Keystone icon and native Applications folder, with readable labels in light and dark macOS appearance. Check Retina sharpness and no clipping on a 13-inch screen.
 - Drag Portlane to Applications, eject the volume and launch the copied app. Confirm version 0.2.2 and retained workspace data. Gatekeeper behavior is unchanged.
 - The build must fail if the final compressed image's layout metadata, app signature, architecture or Applications link fails verification.
+
+## v0.2.3 manual acceptance (macOS)
+
+- Build both architectures with locked dependencies; verify final mounted DMG signature and layout.
+- Fresh install: Onyx in Finder and Dock; existing explicitly selected icons remain selected.
+- Save/edit/delete SSH profiles, convert to serial where supported, and test denied Keychain access and failed workspace saves.
+- Verify forwarding is disabled by default; test opt-in forwarding and host-key rejection.
+- Stall an SFTP server, cancel, reconnect, and verify partial-file warnings and download limits.
+- Disconnect/reconnect a physical serial adapter and verify Test Port warning.
+- Test multiline clipboard paste confirmation and restore a validated workspace backup.

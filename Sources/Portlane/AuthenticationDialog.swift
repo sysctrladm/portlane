@@ -7,8 +7,8 @@ import PortlaneCore
 /// UI thread. It only returns the user's response to the existing protocol.
 @MainActor enum AuthenticationDialog {
     static func request(prompt: String, hint: String) -> String? {
-        // A timed-out or cancelled probe must not leave an orphaned modal.
-        let watchParent = ProcessInfo.processInfo.environment["PORTLANE_ASKPASS_CONNECTION_TEST"] == "1"
+        // A stopped SSH or SFTP process must not leave an orphaned modal.
+        let watchParent = true
         let parent = getppid()
         if watchParent && parent <= 1 { return nil }
         let app = NSApplication.shared

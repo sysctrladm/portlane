@@ -8,7 +8,7 @@ public enum IconPreference: String, CaseIterable {
     case keystone = "Keystone"
     case onyx = "Onyx"
 
-    public static let defaultIcon: Self = .keystone
+    public static let defaultIcon: Self = .onyx
 
     public var resourceName: String {
         switch self {

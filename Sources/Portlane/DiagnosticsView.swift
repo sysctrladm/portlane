@@ -34,14 +34,14 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.2", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
+        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.3", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
         try encoder.encode(system).write(to:directory.appendingPathComponent("system-info.json"))
         try Data("Portlane diagnostic report. \(records.count) structured events. No credentials, endpoints, terminal output, commands or file names are collected.\n".utf8).write(to:directory.appendingPathComponent("report-summary.txt"))
         let temporary = directory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString+".zip")
         defer { try? fm.removeItem(at:temporary) }
         let process = Process(); process.executableURL=URL(fileURLWithPath:"/usr/bin/ditto");process.arguments=["-c","-k",directory.path,temporary.path];process.standardError=FileHandle.nullDevice
         try process.run();process.waitUntilExit();guard process.terminationStatus==0 else {throw HostError.invalid("Could not create diagnostic ZIP.")}
-        try Data(contentsOf:temporary).write(to:url,options:.atomic)
+        try PrivateFile.write(Data(contentsOf:temporary),to:url)
     }
     static func line(_ r: DiagnosticRecord) -> String { "\(ISO8601DateFormatter().string(from:r.date))  \(r.level.title.uppercased())  \(r.event.component)  \(r.event.rawValue)" + (r.code.map { " (code \($0))" } ?? "") }
 }

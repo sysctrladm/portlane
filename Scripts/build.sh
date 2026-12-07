@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 mkdir -p dist
 # Independent architecture builds avoid requiring an Intel runner.
 for arch in arm64 x86_64; do
-  swift build -c release --product Portlane --arch "$arch" --scratch-path ".build/$arch"
-  bin_dir=$(swift build -c release --product Portlane --arch "$arch" --scratch-path ".build/$arch" --show-bin-path)
+  swift build --force-resolved-versions -c release --product Portlane --arch "$arch" --scratch-path ".build/$arch"
+  bin_dir=$(swift build --force-resolved-versions -c release --product Portlane --arch "$arch" --scratch-path ".build/$arch" --show-bin-path)
   test -x "$bin_dir/Portlane"
   cp "$bin_dir/Portlane" "dist/Portlane-$arch.bin"
 done
@@ -17,9 +17,9 @@ lipo -create dist/Portlane-arm64.bin dist/Portlane-x86_64.bin -output "$app/Cont
 lipo "$app/Contents/MacOS/Portlane" -verify_arch arm64 x86_64
 cp Resources/Info.plist "$app/Contents/Info.plist"
 for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" Resources/AppIcon.png --out "dist/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z "$size" "$size" Resources/Onyx.png --out "dist/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
   double=$((size*2))
-  sips -z "$double" "$double" Resources/AppIcon.png --out "dist/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+  sips -z "$double" "$double" Resources/Onyx.png --out "dist/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 cp Resources/{AppIcon,GraphitePro,SilverMint,Onyx}.png "$app/Contents/Resources/"

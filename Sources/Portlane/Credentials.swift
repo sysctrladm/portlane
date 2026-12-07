@@ -27,7 +27,7 @@ enum Credentials {
         return value
     }
     static func save(_ password: String, for host: PortlaneCore.Host) throws {
-        guard !password.isEmpty, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Enter a nonempty password without line breaks.") }
+        guard !password.isEmpty, password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Enter a nonempty password without line breaks.") }
         let q = query(host); let data = Data(password.utf8)
         let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
@@ -94,7 +94,7 @@ final class PasswordBroker {
     private let source: DispatchSourceRead
     private var secret: Data?
     init(password: String, expected: String) throws {
-        guard !password.isEmpty, !password.contains("\n"), !password.contains("\r"), !password.contains("\0"), password.utf8.count <= 4096 else { throw HostError.invalid("Invalid password for automatic authentication.") }
+        guard !password.isEmpty, password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0"), password.utf8.count <= 4096 else { throw HostError.invalid("Invalid password for automatic authentication.") }
         self.expected = expected
         self.secret = Data(password.utf8)
         var template = Array("/tmp/portlane.XXXXXXXX".utf8CString)

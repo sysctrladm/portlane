@@ -92,7 +92,7 @@ struct WorkspaceView: View {
         workspaceSheets
             .sheet(isPresented: Binding(get: { confirmHost != nil }, set: { if !$0 { confirmHost = nil } })) {
                 if let h = confirmHost {
-                    PortlaneConfirmationDialog(title: "Delete Host?", message: "Remove \(h.name) from the workspace? Active sessions remain open.",
+                    PortlaneConfirmationDialog(title: "Delete Host?", message: "Remove \(h.name) from the workspace? Associated active sessions will close. Saved credentials will be removed.",
                         confirmTitle: "Delete", destructive: true, cancel: { confirmHost = nil }, confirm: {
                             confirmHost = nil; state.delete(h)
                         })
