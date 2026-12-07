@@ -18,6 +18,7 @@ public struct Host: Codable, Identifiable, Equatable {
     public var identityFile: String
     public var jumpHost: String
     public var authentication: Authentication?
+    public var serial: SerialProfile?
     public var terminalTheme: String?
     public var terminalFont: String?
     public var terminalFontSize: Double?
@@ -25,9 +26,10 @@ public struct Host: Codable, Identifiable, Equatable {
     public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22, username: String = "", folder: String = "", identityFile: String = "", jumpHost: String = "", authentication: Authentication? = nil) {
         self.id = id; self.name = name; self.address = address; self.port = port; self.username = username; self.folder = folder; self.identityFile = identityFile; self.jumpHost = jumpHost; self.authentication = authentication
     }
-    public var fingerprint: String { "\(username)@\(address.lowercased()):\(port)" }
+    public var fingerprint: String { if let serial { return "serial:\(serial.device):\(serial.baud):\(serial.bits):\(serial.parity):\(serial.stops):\(serial.flow):\(serial.echo):\(serial.ending):\(serial.encoding ?? 0):\(serial.dtr ?? 0):\(serial.rts ?? 0)" }; return "\(username)@\(address.lowercased()):\(port)" }
     public func validate() throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !name.hasControls, !folder.hasControls, folder.isEmpty || folder.split(separator: "/").joined(separator: "/") == folder else { throw HostError.invalid("Enter a valid display name and folder.") }
+        if let serial { try serial.validate(); guard terminalFontSize.map({ $0.isFinite && (10...24).contains($0) }) ?? true else { throw HostError.invalid("Invalid terminal font size.") }; return }
         guard address.range(of: "^[A-Za-z0-9_:%.][A-Za-z0-9_.:%-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid hostname or IP address: \(address)") }
         guard (1...65535).contains(port) else { throw HostError.invalid("Port must be 1–65535.") }
         guard username.isEmpty || username.range(of: "^[A-Za-z0-9_][A-Za-z0-9_.@-]*$", options: .regularExpression) != nil else { throw HostError.invalid("Invalid SSH username.") }
@@ -38,11 +40,12 @@ public struct Host: Codable, Identifiable, Equatable {
     // Bound to the actual endpoint as well as the stable local host ID. Not a secret.
     public var credentialAccount: String { "\(id.uuidString)|\(fingerprint)" }
     public var passwordPrompt: String? {
-        guard !username.isEmpty, jumpHost.isEmpty, authMode == .password else { return nil }
+        guard serial == nil, !username.isEmpty, jumpHost.isEmpty, authMode == .password else { return nil }
         return "\(username)@\(address)'s password:"
     }
     public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false) throws -> [String] {
         try validate()
+        guard serial == nil else { throw HostError.invalid("Serial profiles do not support SSH or SFTP.") }
         // Arguments go directly to OpenSSH, never through a shell. Keep host-key checks enabled.
         var result = ["-o", "StrictHostKeyChecking=ask", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=15", sftp ? "-P" : "-p", String(port)]
         if authMode == .password {
@@ -92,12 +95,14 @@ public enum Transfer {
         _ = try workspace.validated()
         if format == .json { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; return try e.encode(workspace) }
         if format == .csv {
-            let headers = ["name","address","port","username","folder","identityFile","jumpHost","authentication"]
-            let lines = workspace.hosts.map { h in [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? ""].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",") }
+            let headers = ["name","address","port","username","folder","identityFile","jumpHost","authentication","serialProfile"]
+            let lines = try workspace.hosts.map { h in
+                let serial = try h.serial.map { try JSONEncoder().encode($0).base64EncodedString() } ?? ""
+                return [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? "",serial].map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",") }
             return Data(([headers.joined(separator: ",")] + lines).joined(separator: "\r\n").utf8)
         }
         var used = Set<String>()
-        let blocks = workspace.hosts.map { h -> String in
+        let blocks = workspace.hosts.filter { $0.serial == nil }.map { h -> String in
             var alias = h.name.lowercased().replacingOccurrences(of: "[^a-z0-9_-]", with: "-", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
             if alias.isEmpty { alias = "host" }
             let base = alias; var i = 2
@@ -138,7 +143,12 @@ public enum Transfer {
             guard p.isEmpty || Int(p) != nil else { throw HostError.invalid("Invalid CSV port on row \(index+2).") }
             let auth = d["authentication"] ?? ""
             guard auth.isEmpty || Authentication(rawValue:auth) != nil else { throw HostError.invalid("Invalid authentication mode on CSV row \(index+2).") }
-            return Host(name:d["name"] ?? "",address:d["address"] ?? "",port:Int(p) ?? 22,username:d["username"] ?? "",folder:d["folder"] ?? "",identityFile:d["identityfile"] ?? "",jumpHost:d["jumphost"] ?? "",authentication:Authentication(rawValue:auth))
+            var host = Host(name:d["name"] ?? "",address:d["address"] ?? "",port:Int(p) ?? 22,username:d["username"] ?? "",folder:d["folder"] ?? "",identityFile:d["identityfile"] ?? "",jumpHost:d["jumphost"] ?? "",authentication:Authentication(rawValue:auth))
+            if let value = d["serialprofile"], !value.isEmpty {
+                guard let data = Data(base64Encoded:value) else { throw HostError.invalid("Invalid serial profile in CSV.") }
+                host.serial = try JSONDecoder().decode(SerialProfile.self,from:data)
+            }
+            return host
         }
         return Workspace(hosts: hosts, folders: Array(Set(hosts.map(\.folder).filter { !$0.isEmpty })).sorted())
     }

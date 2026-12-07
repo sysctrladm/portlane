@@ -22,6 +22,9 @@ jobs:
       - name: Test host model, Quick Connect, themes and SFTP protocol
         timeout-minutes: 8
         run: swift test
+      - name: Test serial transport with virtual ports
+        timeout-minutes: 2
+        run: python3 Scripts/test-serial.py
       - name: Test native password helper
         timeout-minutes: 3
         run: |

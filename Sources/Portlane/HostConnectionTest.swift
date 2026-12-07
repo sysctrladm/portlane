@@ -9,14 +9,26 @@ final class HostConnectionTest: ObservableObject {
     enum Result: Equatable { case idle, testing, success, failed(String) }
     @Published private(set) var result: Result = .idle
     private var job: ProbeJob?
+    private var serialTestID: UUID?
     var running: Bool { result == .testing }
 
     func reset() {
         job?.cancel()
+        if running && job != nil { Diagnostics.shared.record(.sshTestCancelled,.debug) }
+        serialTestID=nil
         job = nil
         result = .idle
     }
     func fail(_ detail: String) { reset(); result = .failed(detail) }
+    func startSerial(_ profile: SerialProfile) {
+        reset(); let id=UUID();serialTestID=id;result = .testing
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let outcome:Result
+            do { try profile.testPort();outcome = .success;Diagnostics.shared.record(.serialPortTestPassed) }
+            catch {outcome = .failed(error.localizedDescription);Diagnostics.shared.record(.serialPortTestFailed,.error,code:(error as NSError).code)}
+            DispatchQueue.main.async { [weak self] in guard let self,self.serialTestID==id else{return};self.serialTestID=nil;self.result=outcome }
+        }
+    }
     func start(host: PortlaneCore.Host, password: String?, useSaved: Bool) {
         reset()
         do {
@@ -26,12 +38,14 @@ final class HostConnectionTest: ObservableObject {
             let current = ProbeJob()
             job = current
             result = .testing
+            Diagnostics.shared.record(.sshTestStarted)
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let outcome = current.run(host: host, password: secret, helper: helper)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.job === current else { return }
                     self.job = nil
                     self.result = outcome
+                    if outcome == .success { Diagnostics.shared.record(.sshTestPassed) } else if case .failed = outcome { Diagnostics.shared.record(.sshTestFailed,.error) }
                 }
             }
         } catch { fail(error.localizedDescription) }

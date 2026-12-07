@@ -19,9 +19,11 @@ enum Credentials {
         var q = query(host); q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
+        if status == errSecItemNotFound { Diagnostics.shared.record(.credentialMissing,.debug);return nil }
+        if status != errSecSuccess {Diagnostics.shared.record(.credentialReadFailed,.error,code:Int(status))}
         try check(status)
         guard let data = result as? Data, let value = String(data: data, encoding: .utf8) else { throw HostError.invalid("Could not read saved password.") }
+        Diagnostics.shared.record(.credentialFound,.debug)
         return value
     }
     static func save(_ password: String, for host: PortlaneCore.Host) throws {
@@ -38,7 +40,7 @@ enum Credentials {
         if status != errSecItemNotFound { try check(status) }
     }
     static func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else { throw HostError.invalid("Keychain: \(SecCopyErrorMessageString(status, nil) as String? ?? String(status))") }
+        guard status == errSecSuccess else { Diagnostics.shared.record(.credentialWriteFailed,.error,code:Int(status));throw HostError.invalid("Keychain: \(SecCopyErrorMessageString(status, nil) as String? ?? String(status))") }
     }
 }
 

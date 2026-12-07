@@ -15,8 +15,9 @@ struct PortlaneApp:App {
         Window("Portlane",id:"workspace") { WorkspaceView(state:state).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? IconPreference.defaultIcon.rawValue)} }
             .defaultSize(width:1160,height:800)
             .commands {
-                CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut("t",modifiers:.command);Button("New SSH Host…"){state.editing=PortlaneCore.Host()}.keyboardShortcut("n",modifiers:[.command,.shift])}
+                CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut("t",modifiers:.command);Button("New Connection…"){state.editing=PortlaneCore.Host()}.keyboardShortcut("n",modifiers:[.command,.shift])}
                 CommandMenu("Workspace") {Button("Quick Connect…"){state.quickConnect=true}.keyboardShortcut("k",modifiers:.command);Button(sidebar ? "Hide Sidebar":"Show Sidebar"){sidebar.toggle()}.keyboardShortcut("b",modifiers:.command);Divider();Button("Split Left / Right"){state.split(sideBySide:true)}.keyboardShortcut("d",modifiers:.command);Button("Split Top / Bottom"){state.split(sideBySide:false)}.keyboardShortcut("d",modifiers:[.command,.shift]);Button("Close Terminal Tab"){state.closeSelected()}.keyboardShortcut("w",modifiers:.command).disabled(state.selectedSession == nil)}
+                CommandMenu("Serial") { Button("Send Break"){state.selectedSession?.sendBreak()}.disabled(state.selectedSession?.serialReady != true || state.selectedSession?.ended == true) }
                 CommandMenu("SFTP") {
                     Button("Upload Selected Items…") {
                         if let files = state.selectedSession?.files { NotificationCenter.default.post(name: .portlaneUpload, object: files) }

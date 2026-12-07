@@ -1,6 +1,16 @@
 import Foundation
 import Darwin
+import PortlaneCore
 
+if CommandLine.arguments.dropFirst().first == "--portlane-serial" {
+    signal(SIGPIPE,SIG_IGN)
+    guard CommandLine.arguments.count == 4 else { exit(2) }
+    do {
+        let status = try SerialProfile.runHelper(CommandLine.arguments[2],breakPath:CommandLine.arguments[3])
+        if status != 0 { FileHandle.standardError.write(Data(("\r\nSerial connection ended: " + String(cString:strerror(status)) + "\r\n").utf8)) }
+        exit(status == 0 ? 0 : min(125,status))
+    } catch { FileHandle.standardError.write(Data("Serial configuration failed.\r\n".utf8));exit(2) }
+}
 if ProcessInfo.processInfo.environment["PORTLANE_ASKPASS"] == "1" && CommandLine.arguments.count > 1 {
     // The executable starts on the main thread; AppKit prompts require the main actor.
     let status = MainActor.assumeIsolated { AskPass.run() }

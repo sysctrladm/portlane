@@ -44,7 +44,7 @@ final class FileWorkspace: ObservableObject {
     func loadLocal(_ path:String){do{let expanded=(path as NSString).expandingTildeInPath;let rows=try localRows(expanded);localPath=URL(fileURLWithPath:expanded).standardizedFileURL.path;local=rows;localSelection=[]}catch{failure=error.localizedDescription}}
     private func rows(_ entries:[SFTPEntry])->[FileRow] {entries.map{FileRow(name:$0.name,size:$0.size,directory:$0.directory,regular:$0.regular,symlink:$0.symlink,modified:$0.modified,mode:$0.mode)}.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}}
     func connect(useSaved:Bool=true){
-        guard !busy,!connected else{return};stop();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
+        guard !busy,!connected else{return};Diagnostics.shared.record(.sftpStarted);stop();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
         do {
             var env=ProcessInfo.processInfo.environment
             for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") {env.removeValue(forKey:key)}
@@ -65,20 +65,20 @@ final class FileWorkspace: ObservableObject {
                 let text=String(decoding:data,as:UTF8.self)
                 DispatchQueue.main.async{guard let self,self.generation==current else{return};self.diagnostics=String((self.diagnostics+text).suffix(8000))}
             }
-            proc.terminationHandler={ [weak self] p in DispatchQueue.main.async{guard let self,self.generation==current else{return};self.connected=false;self.busy=false;self.transferring=false;self.status="Disconnected (exit \(p.terminationStatus))";self.broker?.stop();self.broker=nil;if p.terminationStatus != 0 {self.failure=self.diagnostics.isEmpty ? self.status:self.diagnostics}}}
+            proc.terminationHandler={ [weak self] p in DispatchQueue.main.async{guard let self,self.generation==current else{return};Diagnostics.shared.record(.sftpExited,p.terminationStatus == 0 ? .info:.error,code:Int(p.terminationStatus));self.connected=false;self.busy=false;self.transferring=false;self.status="Disconnected (exit \(p.terminationStatus))";self.broker?.stop();self.broker=nil;if p.terminationStatus != 0 {self.failure=self.diagnostics.isEmpty ? self.status:self.diagnostics}}}
             try proc.run()
             let connection=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);client=connection
             queue.async{[weak self] in
-                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.connected=true;self.busy=false;self.status="Connected";self.remoteSelection=[]}}
-                catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;self.stop();self.status="Connection failed";self.failure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
+                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.connected=true;Diagnostics.shared.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
+                catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;self.stop();self.status="Connection failed";Diagnostics.shared.record(.sftpFailed,.error);self.failure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
             }
-        }catch{stop();status="Connection failed";failure=error.localizedDescription}
+        }catch{stop();status="Connection failed";Diagnostics.shared.record(.sftpFailed,.error);failure=error.localizedDescription}
     }
     func stop(){generation=UUID();cancellation.cancel();broker?.stop();broker=nil;stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil;if let p=process,p.isRunning{p.terminate()};process=nil;client=nil;busy=false;connected=false;transferring=false;status="Disconnected"}
     func cancel(){cancellation.cancel();status="Cancelling…"}
     private func perform(_ label:String,transfer:Bool=false,_ operation:@escaping(SFTPClient,UUID)throws->Void){
-        guard let connection=client,connected,!busy else{return};let current=generation;cancellation.reset();busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
-        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {self.status="Connected · Transfer cancelled"}else{self.failure=error.localizedDescription}}}}
+        guard let connection=client,connected,!busy else{return};if transfer{Diagnostics.shared.record(.sftpTransferStarted)};let current=generation;cancellation.reset();busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
+        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{Diagnostics.shared.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {Diagnostics.shared.record(.sftpTransferCancelled,.warning);self.status="Connected · Transfer cancelled"}else{Diagnostics.shared.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);self.failure=error.localizedDescription}}}}
     }
     private func publishRemote(_ client:SFTPClient,path:String,current:UUID)throws{let entries=try client.list(path);DispatchQueue.main.async{guard self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.remoteSelection=[]}}
     func loadRemote(_ path:String){perform("Reading remote directory…"){client,current in let resolved=try client.realpath(path);try self.publishRemote(client,path:resolved,current:current)}}

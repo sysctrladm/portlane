@@ -134,7 +134,7 @@ struct WorkspaceView: View {
         VSplitView {
             VStack(spacing:0) {
                 HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:"Quick Connect (⌘K)",color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help("Settings (⌘,)")}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                HStack(spacing:0){TextField("Filter connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:"New SSH host",color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                HStack(spacing:0){TextField("Filter connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:"New connection",color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
                 if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
                     VStack(spacing:9) {
                         Text("No saved connections").font(.system(size:12,weight:.medium))
@@ -220,7 +220,7 @@ struct WorkspaceView: View {
                     ToolButton(symbol:"plus",title:"New local terminal",color:c.muted){state.open(in:p.id)}
                 }.fixedSize(horizontal:true,vertical:false)
             }.frame(maxWidth:.infinity)
-            if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host {
+            if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host, host.serial == nil {
                 ToolButton(symbol:"folder",title:"Open SFTP file manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
             }
             Menu {
@@ -236,7 +236,7 @@ struct WorkspaceView: View {
             Image(systemName:"terminal").font(.system(size:35,weight:.ultraLight)).foregroundStyle(c.muted)
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
-            HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New SSH Host…"){state.editing=PortlaneCore.Host()};Button("Quick Connect…"){state.quickConnect=true}}.controlSize(.small)
+            HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New Connection…"){state.editing=PortlaneCore.Host()};Button("Quick Connect…"){state.quickConnect=true}}.controlSize(.small)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal)
     }
     var composerView:some View { VStack(spacing:0){Button{state.composerOpen.toggle()}label:{HStack(spacing:7){Image(systemName:state.composerOpen ? "chevron.down":"chevron.up").font(.system(size:10,weight:.semibold));Text("Command Composer").font(.system(size:12,weight:.semibold));Spacer();Text("Review before sending").font(.system(size:10)).foregroundStyle(c.muted)}.padding(.horizontal,12).frame(height:30).contentShape(Rectangle())}.buttonStyle(.plain);if state.composerOpen{TextEditor(text:$state.composer).font(.system(size:13,design:.monospaced)).scrollContentBackground(.hidden).frame(height:100).padding(6).background(c.terminal);HStack{Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted);Spacer();Button("Clear"){state.composer=""};Button("Copy"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(state.composer,forType:.string)};Button("Send to Terminal"){pendingSession=state.selectedSession;pendingCommand=state.composer.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\n",with:"\r")+"\r"}.disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)}.controlSize(.small).padding(8)}}.background(c.panel).overlay(alignment:.top){c.border.frame(height:1)} }
@@ -246,10 +246,20 @@ struct SidebarGlyph: View {
     let symbol: String
     let color: Color
     var body: some View {
-        Image(systemName: symbol).resizable().aspectRatio(contentMode: .fit)
-            .font(.system(size: 14, weight: .regular)).foregroundStyle(color)
-            .frame(width: 15, height: 14).frame(width: 18, height: 18)
-            .accessibilityHidden(true)
+        Group {
+            if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:15,height:14) }
+            else { Image(systemName:symbol).resizable().aspectRatio(contentMode:.fit).font(.system(size:14,weight:.regular)).foregroundStyle(color).frame(width:15,height:14) }
+        }.frame(width:18,height:18).accessibilityHidden(true)
+    }
+}
+// One stable vector console-port mark for all supported macOS versions.
+struct ConsolePortGlyph: Shape {
+    func path(in rect:CGRect)->Path {
+        let sx=rect.width/15, sy=rect.height/14
+        var p=Path();p.addRoundedRect(in:CGRect(x:0.8*sx,y:1.3*sy,width:13.4*sx,height:11.4*sy),cornerSize:CGSize(width:1.8*sx,height:1.8*sy))
+        p.move(to:CGPoint(x:3.6*sx,y:4.0*sy));p.addLine(to:CGPoint(x:11.4*sx,y:4.0*sy));p.addLine(to:CGPoint(x:11.4*sx,y:8.0*sy));p.addLine(to:CGPoint(x:9.5*sx,y:8.0*sy));p.addLine(to:CGPoint(x:9.5*sx,y:10.3*sy));p.addLine(to:CGPoint(x:5.5*sx,y:10.3*sy));p.addLine(to:CGPoint(x:5.5*sx,y:8.0*sy));p.addLine(to:CGPoint(x:3.6*sx,y:8.0*sy));p.closeSubpath()
+        for x in [CGFloat(5.5),7.5,9.5] {p.move(to:CGPoint(x:x*sx,y:4*sy));p.addLine(to:CGPoint(x:x*sx,y:5.6*sy))}
+        return p
     }
 }
 struct FolderRow<Content: View>: View {
@@ -287,10 +297,10 @@ struct FolderRow<Content: View>: View {
 struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
-    private var statusColor:Color {if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.started && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
-    var body:some View{HStack(spacing:8){Color.clear.frame(width:10).accessibilityHidden(true);SidebarGlyph(symbol:"terminal",color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active SSH process or connected SFTP tab.").contextMenu{Button("Connect"){state.open(host)};Button("Open SFTP"){state.open(host,sftp:true)};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
+    private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.started && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
+    var body:some View{HStack(spacing:8){Color.clear.frame(width:10).accessibilityHidden(true);SidebarGlyph(symbol:host.serial == nil ? "terminal":"portlane.console",color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
 }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){Image(systemName:session.isSFTP ? "folder":"terminal").foregroundStyle(session.ended ? c.muted:session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green).font(.system(size:12));Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}} }
+struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? "portlane.console" : session.isSFTP ? "folder":"terminal",color:session.ended ? c.muted : session.isSerial ? (session.serialReady ? c.green:c.amber) : session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome
@@ -298,15 +308,16 @@ struct SessionContent: View {
     private var status: String {
         if let error = session.startupError { return error }
         if session.ended {
+            if session.isSerial && (session.exitCode ?? 0) != 0 { return "Serial connection failed or disconnected. See terminal output." }
             if session.exitCode == 255 { return "SSH connection failed. See terminal output for details." }
             return "Session ended" + (session.exitCode.map{" (exit \($0))"} ?? "")
         }
-        if !session.started { return "Opening session…" }
+        if !session.started || (session.isSerial && !session.serialReady) { return "Opening session…" }
         return "Session running"
     }
     var body: some View {
         VStack(spacing:0) {
-            if !session.started || session.ended {
+            if !session.started || session.ended || (session.isSerial && !session.serialReady) {
             HStack(spacing:7) {
                 if !session.started && !session.ended { ProgressView().controlSize(.mini) }
                 Image(systemName:session.ended ? "info.circle" : "terminal").foregroundStyle(c.muted)
@@ -318,6 +329,13 @@ struct SessionContent: View {
             }.padding(.horizontal,8).padding(.vertical,4).frame(minHeight:24).background(c.panel)
             }
             TerminalSurface(session:session).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+            if let serial=session.host?.serial,session.serialReady && !session.ended {
+                HStack(spacing:8){
+                    SidebarGlyph(symbol:"portlane.console",color:c.green)
+                    Text("Serial · \(serial.baud) · \(serial.bits)\(["N","O","E"][serial.parity])\(serial.stops)").font(.system(size:10)).foregroundStyle(c.muted)
+                    Spacer();Button("Send Break"){session.sendBreak()}.controlSize(.mini)
+                }.padding(.horizontal,8).frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
+            }
         }.background(c.terminal).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
     }
 }

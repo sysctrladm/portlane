@@ -24,6 +24,14 @@ struct HostEditor: View {
         _host = State(initialValue:draft)
         _portText = State(initialValue: String(draft.port))
     }
+    private var connectionType: Binding<String> {
+        Binding(get:{host.serial == nil ? "SSH" : "Serial"},set:{ value in
+            if value == "Serial" { host.serial = SerialDevices.defaults() } else { host.serial = nil }
+        })
+    }
+    private var serialBinding: Binding<SerialProfile> {
+        Binding(get:{host.serial ?? SerialDevices.defaults()},set:{host.serial=$0})
+    }
     private var auth: Binding<Authentication> { Binding(get:{host.authMode},set:{host.authentication=$0}) }
     private var eligible: Bool { host.authMode == .password && !host.username.trimmingCharacters(in:.whitespaces).isEmpty && host.jumpHost.isEmpty }
     private func hasMatchingCredential(_ candidate: PortlaneCore.Host) -> Bool {
@@ -39,6 +47,7 @@ struct HostEditor: View {
     }
     private var canSave: Bool {
         guard !connectionTest.running, let candidate = try? normalized() else { return false }
+        if candidate.serial != nil { return true }
         do {
             try HostDraftValidation.validatePasswordForSave(candidate, password: password, remember: remember,
                 hasMatchingCredential: hasMatchingCredential(candidate))
@@ -73,7 +82,7 @@ struct HostEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(original.name.isEmpty ? "New SSH Host" : "Edit SSH Host")
+            Text(original.name.isEmpty ? (host.serial == nil ? "New SSH Host" : "New Serial Connection") : (host.serial == nil ? "Edit SSH Host" : "Edit Serial Connection"))
                 .font(.title2.weight(.semibold))
                 .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 14)
             ScrollView {
@@ -107,11 +116,20 @@ struct HostEditor: View {
 
     private var editorContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            connectionSection
-            Divider().padding(.vertical, 4)
-            authenticationSection
-            Divider().padding(.vertical, 4)
-            advancedSection
+            if original.name.isEmpty {
+                FormRow("Connection type") { FormChoice(title:"Connection type",selection:connectionType,options:[("SSH","SSH"),("Serial","Serial")]) }
+            }
+            if host.serial != nil {
+                FormRow("Display name") { TextField("Display name",text:$host.name).portlaneField() }
+                SerialParameters(profile:serialBinding)
+                folderRow
+            } else {
+                connectionSection
+                Divider().padding(.vertical, 4)
+                authenticationSection
+                Divider().padding(.vertical, 4)
+                advancedSection
+            }
             Divider().padding(.vertical, 4)
             appearanceSection
         }
@@ -212,9 +230,9 @@ struct HostEditor: View {
 
     private var editorActions: some View {
         HStack {
-            Button("Test Connection", action: testConnection)
+            Button(host.serial == nil ? "Test Connection" : "Test Port", action: testConnection)
                 .disabled(!canTest)
-                .help("Verify SSH authentication without opening a terminal or running a remote command.")
+                .help(host.serial == nil ? "Verify SSH authentication without opening a terminal or running a remote command." : "Check whether the serial device can be opened and configured. This does not test the remote console.")
             testIndicator
             Spacer(minLength: 8)
             Button("Cancel") { connectionTest.reset(); dismiss() }.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 112)).keyboardShortcut(.cancelAction)
@@ -240,13 +258,20 @@ struct HostEditor: View {
         if p.runModal() == .OK, let u=p.url { host.identityFile=u.path }
     }
     private func normalized(forTest: Bool = false) throws -> PortlaneCore.Host {
-        try HostDraftValidation.normalized(host, portText: portText, forTest: forTest)
+        if host.serial != nil {
+            var h=host;h.name=h.name.trimmingCharacters(in:.whitespacesAndNewlines)
+            if forTest && h.name.isEmpty { h.name="Serial test" }
+            h.address="";h.username="";h.identityFile="";h.jumpHost="";h.authentication=nil
+            try h.validate();return h
+        }
+        return try HostDraftValidation.normalized(host, portText: portText, forTest: forTest)
     }
     private func testConnection() {
         guard canTest else { return }
         do {
             message = nil
             let h = try normalized(forTest: true)
+            if let p=h.serial { connectionTest.startSerial(p);return }
             let temporary = h.authMode == .password && !password.isEmpty ? password : nil
             connectionTest.start(host: h, password: temporary, useSaved: remember && hasMatchingCredential(h))
         } catch { connectionTest.fail(error.localizedDescription) }
@@ -255,6 +280,7 @@ struct HostEditor: View {
         guard canSave else { return }
         do {
             let h = try normalized()
+            if h.serial != nil { try save(h);dismiss();return }
             let shouldSave = h.passwordPrompt != nil && remember
             try HostDraftValidation.validatePasswordForSave(h, password: password, remember: remember,
                 hasMatchingCredential: shouldSave && Credentials.exists(h))
@@ -285,11 +311,11 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","network"),("SFTP","folder"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("About","info.circle")]
+    private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","network"),("SFTP","folder"),("Serial","portlane.console"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("Diagnostics","ant"),("About","info.circle")]
     var body:some View {
-        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){Image(systemName:item.1).frame(width:18);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).preferredColorScheme(light ? .light:.dark)
+        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){SidebarGlyph(symbol:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).preferredColorScheme(light ? .light:.dark)
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
-        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match username, address and port. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
+        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
     @ViewBuilder var settingsContent: some View {
         switch section {
@@ -313,6 +339,10 @@ struct SettingsView: View {
                 .onChange(of: dockIcon) { _, value in AppAppearance.applyIcon(value) }
         case "Terminal":
             TerminalPreferences()
+        case "Serial":
+            SerialPreferences()
+        case "Diagnostics":
+            DiagnosticsPreferences()
         case "SFTP":
             FormRow("Local directory") {
                 FormAccessoryField(title: "Local directory", placeholder: "Default local directory", text: $localDirectory) {
@@ -337,14 +367,14 @@ struct SettingsView: View {
             Divider()
             Text("Export hosts").font(.headline)
             FormRow("Scope") { FormChoice(title: "Export scope", selection: $selectedFolder, options: [("All hosts", "All hosts")] + Array(Set(state.workspace.folders + state.workspace.hosts.map(\.folder).filter { !$0.isEmpty })).sorted().map { ($0, $0) }) }
-            HStack { Text("\(exportWorkspace.hosts.count) hosts").foregroundStyle(.secondary); Spacer(); Button("Export…", action: exportHosts) }
-            Text(format == .json ? "JSON preserves folders and connection metadata. Passwords and private key contents are excluded." : "CSV and OpenSSH are interchange formats. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
+            HStack { Text("\(exportWorkspace.hosts.count) connections").foregroundStyle(.secondary); Spacer(); Button("Export…", action: exportHosts) }
+            Text(format == .json ? "JSON preserves folders and SSH/serial profiles. Passwords and private key contents are excluded." : format == .ssh ? "OpenSSH exports SSH hosts only; serial profiles are omitted." : "CSV includes serial profiles. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
             ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.1.9 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.0 · Development preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
-            Text("Native macOS SSH client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
+            Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
         }
     }
@@ -355,6 +385,6 @@ struct SettingsView: View {
         panel.canChooseFiles = false
         if panel.runModal() == .OK, let url = panel.url { localDirectory = url.path }
     }
-    func importHosts(){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let url=p.url{do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<10_000_000 else{throw HostError.invalid("Import file exceeds 10 MB.")};incoming=try Transfer.decode(Data(contentsOf:url),format:format);replace=false;preview=true}catch{notice=error.localizedDescription}}}
-    func exportHosts(){let p=NSSavePanel();p.nameFieldStringValue="portlane-hosts.\(format.ext)";if let type=UTType(filenameExtension:format.ext){p.allowedContentTypes=[type]};if p.runModal() == .OK,let url=p.url{do{try Transfer.encode(exportWorkspace,format:format).write(to:url,options:.atomic)}catch{notice=error.localizedDescription}}}
+    func importHosts(){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let url=p.url{do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<10_000_000 else{throw HostError.invalid("Import file exceeds 10 MB.")};incoming=try Transfer.decode(Data(contentsOf:url),format:format);Diagnostics.shared.record(.importPassed);replace=false;preview=true}catch{Diagnostics.shared.record(.importFailed,.error);notice=error.localizedDescription}}}
+    func exportHosts(){let p=NSSavePanel();p.nameFieldStringValue="portlane-hosts.\(format.ext)";if let type=UTType(filenameExtension:format.ext){p.allowedContentTypes=[type]};if p.runModal() == .OK,let url=p.url{do{try Transfer.encode(exportWorkspace,format:format).write(to:url,options:.atomic);Diagnostics.shared.record(.exportPassed)}catch{Diagnostics.shared.record(.exportFailed,.error);notice=error.localizedDescription}}}
 }

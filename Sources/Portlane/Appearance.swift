@@ -112,8 +112,35 @@ struct TerminalPreferences: View {
         }.font(Font.custom(AppAppearance.font().fontName, size: size)).padding(.horizontal, paddingX).padding(.vertical, paddingY).frame(maxWidth: .infinity, alignment: .leading).background(uiColor(p.background), in: RoundedRectangle(cornerRadius: 6))
     }
 }
-struct QuickConnectView:View {
-    @ObservedObject var state:AppState;@Environment(\.dismiss) private var dismiss;@State private var input="";@State private var save=false;@State private var message:String?;@FocusState private var focus:Bool
-    var body:some View{VStack(alignment:.leading,spacing:14){Label("Quick Connect",systemImage:"terminal").font(.title2.weight(.semibold));TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect);Toggle("Save to workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle());if let message{Text(message).font(.caption).foregroundStyle(.red)};Text("Only SSH destination and port are accepted. Authentication is handled by OpenSSH.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Connect", enabled: !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cancel: { dismiss() }, confirm: connect)}.padding(22).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}}
-    private func connect(){do{let host=try QuickConnect.parse(input);if save{try state.save(host)};state.open(host);dismiss()}catch{message=error.localizedDescription}}
+struct QuickConnectView: View {
+    @ObservedObject var state:AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var input=""
+    @State private var save=false
+    @State private var message:String?
+    @State private var kind="SSH"
+    @State private var serial=SerialDevices.defaults()
+    @FocusState private var focus:Bool
+    private var valid:Bool { kind=="SSH" ? !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty : (try? serial.validate()) != nil }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14){
+            Label("Quick Connect",systemImage:"terminal").font(.title2.weight(.semibold))
+            FormChoice(title:"Connection type",selection:$kind,options:[("SSH","SSH"),("Serial","Serial")])
+            if kind=="SSH" {
+                TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect)
+                Text("Only SSH destination and port are accepted. Authentication is handled by OpenSSH.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ScrollView { SerialParameters(profile:$serial).padding(.trailing,5) }.frame(height:310)
+            }
+            Toggle("Save to workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle())
+            if let message {Text(message).font(.caption).foregroundStyle(.red)}
+            PortlaneDialogActions(confirmTitle:"Connect",enabled:valid,cancel:{dismiss()},confirm:connect)
+        }.padding(22).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}
+    }
+    private func connect(){do{
+        let host:PortlaneCore.Host
+        if kind=="Serial" {try serial.validate();var h=PortlaneCore.Host(name:URL(fileURLWithPath:serial.device).lastPathComponent);h.serial=serial;host=h}
+        else {host=try QuickConnect.parse(input)}
+        if save{try state.save(host)};state.open(host);dismiss()
+    }catch{message=error.localizedDescription}}
 }

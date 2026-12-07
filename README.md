@@ -1,20 +1,28 @@
-# Portlane 0.1.9 — Graphite & Mint
+# Portlane 0.2.0 — Graphite & Mint
 
-Native macOS SSH and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
+Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
 ## Build and update
 
-The GitHub Actions workflow builds on macOS, runs Swift tests and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
+The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.1.9-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.0-update.zip
 git status
 git add .
-git commit -m "Portlane v0.1.9 - dropdown rendering, folder icon and host validation"
+git commit -m "Portlane v0.2.0 - serial console and diagnostics"
 git push origin main
 ```
 
 Open the Actions tab and download the `Portlane-macOS` artifact after the build passes. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
+
+## Serial console (v0.2.0)
+
+Use New Connection → Serial or Command-K → Serial. Choose a detected macOS callout port (`/dev/cu.*`), configure it and connect, or save it in the workspace. Settings → Serial sets defaults. Defaults are 9600 baud, 8N1, no flow control, CR, no local echo. Standard and custom baud rates 300–921600, parity, data/stop bits, RTS/CTS, XON/XOFF, UTF-8/ASCII, DTR/RTS and line ending are supported by the transport subject to driver support. ASCII mode replaces non-ASCII bytes with `?`. Test Port verifies opening/configuring the local device; it does not authenticate to or test the remote equipment. Opening a port or adjusting DTR/RTS can reset certain attached equipment; check device documentation before testing or sending break. Serial uses a native C/POSIX `termios` transport through the existing SwiftTerm PTY, not an external application. IOKit discovery has a BSD path fallback; adapter drivers may still be required. No extra software is bundled for serial. A device can only be opened once within Portlane; distinct devices can share the workspace and split panes. A new split from a serial tab starts a local shell to avoid reopening the same device. Serial supports Send Break from the tab menu or status row. SFTP is SSH-only. JSON preserves complete profiles, CSV stores serial options as base64-encoded JSON in an optional `serialProfile` column, and OpenSSH omits serial profiles. SSH hosts and UUIDs remain backward compatible.
+
+## Diagnostics (v0.2.0)
+
+Settings → Diagnostics: turn on logging, select a level (Debug recommended), reproduce the issue, open View Logs / Export, inspect or filter the latest 2,000 structured events and export a ZIP. The report contains only the visible filtered snapshot, plus system version, architecture and app version. No credentials, endpoint names, IPs, usernames, file paths, command/terminal content, raw stderr or arbitrary error strings are collected. This means detailed SSH failure causes may still require a manually redacted terminal error. Error codes and fixed event categories are included where available. Logs are local, disabled by default, pruned on startup and reads/writes, rotated by day/size, retained for seven days with a 50 MB cap. Clear Logs explicitly deletes the retained records. There is no network upload. The local diagnostic viewer refreshes every two seconds. System dialogs retain native appearance.
 
 ## Workspace
 
