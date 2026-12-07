@@ -4,40 +4,105 @@ import Foundation
 import Darwin
 import PortlaneCore
 
+struct SavedCredential: Identifiable {
+    let account: String
+    let label: String
+    let services: Set<String>
+    var id: String { account }
+}
+
 enum Credentials {
-    static let service = "com.portlane.client.ssh-password"
-    static func query(_ host: PortlaneCore.Host) -> [String: Any] {
+    static let service = "Portlane - Terminal Credentials"
+    static let legacyService = "com.portlane.client.ssh-password"
+    static let services = [service, legacyService]
+    static func query(_ account: String, service: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-         kSecAttrAccount as String: host.credentialAccount]
+         kSecAttrAccount as String: account]
+    }
+    private static func status(_ account: String, service: String) -> OSStatus {
+        var q = query(account, service: service)
+        q[kSecReturnAttributes as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &result)
     }
     static func exists(_ host: PortlaneCore.Host) -> Bool {
-        var q = query(host); q[kSecReturnAttributes as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess
+        host.serial == nil && services.contains { status(host.credentialAccount, service: $0) == errSecSuccess }
     }
-    static func password(for host: PortlaneCore.Host) throws -> String? {
-        var q = query(host); q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
+    // If access is denied, still offer deletion rather than hiding the option.
+    static func mayHaveCredential(_ host: PortlaneCore.Host) -> Bool {
+        host.serial == nil && services.contains { status(host.credentialAccount, service: $0) != errSecItemNotFound }
+    }
+    private static func read(_ account: String, service: String) throws -> String? {
+        var q = query(account, service: service)
+        q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &result)
-        if status == errSecItemNotFound { Diagnostics.shared.record(.credentialMissing,.debug);return nil }
-        if status != errSecSuccess {Diagnostics.shared.record(.credentialReadFailed,.error,code:Int(status))}
+        if status == errSecItemNotFound { return nil }
+        if status != errSecSuccess { Diagnostics.shared.record(.credentialReadFailed,.error,code:Int(status)) }
         try check(status)
         guard let data = result as? Data, let value = String(data: data, encoding: .utf8) else { throw HostError.invalid("Could not read saved password.") }
-        Diagnostics.shared.record(.credentialFound,.debug)
         return value
     }
-    static func save(_ password: String, for host: PortlaneCore.Host) throws {
-        guard !password.isEmpty, password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Enter a nonempty password without line breaks.") }
-        let q = query(host); let data = Data(password.utf8)
-        let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = q; item[kSecValueData as String] = data; item[kSecAttrLabel as String] = "Portlane: \(host.name)"
-            try check(SecItemAdd(item as CFDictionary, nil))
-        } else { try check(status) }
+    static func password(for host: PortlaneCore.Host) throws -> String? {
+        guard host.serial == nil else { return nil }
+        let account = host.credentialAccount
+        let value = try CredentialMigration.read(current: { try read(account, service: service) },
+            legacy: { try read(account, service: legacyService) }, create: { password in
+                // Add only: never overwrite a current entry created concurrently.
+                try add(password, for: host)
+            }, removeLegacy: { try remove(account, service: legacyService) },
+            migrationFailed: { _ in Diagnostics.shared.record(.credentialWriteFailed,.warning) })
+        Diagnostics.shared.record(value == nil ? .credentialMissing : .credentialFound,.debug)
+        return value
     }
-    static func remove(_ host: PortlaneCore.Host) throws {
-        let status = SecItemDelete(query(host) as CFDictionary)
+    private static func label(_ host: PortlaneCore.Host) -> String { "\(service): \(host.name)" }
+    private static func add(_ password: String, for host: PortlaneCore.Host) throws {
+        var item = query(host.credentialAccount, service: service)
+        item[kSecValueData as String] = Data(password.utf8)
+        item[kSecAttrLabel as String] = label(host)
+        try check(SecItemAdd(item as CFDictionary, nil))
+    }
+    static func save(_ password: String, for host: PortlaneCore.Host) throws {
+        guard host.serial == nil, !password.isEmpty, password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Enter a nonempty password without line breaks.") }
+        let q = query(host.credentialAccount, service: service)
+        let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: Data(password.utf8), kSecAttrLabel as String: label(host)] as CFDictionary)
+        if status == errSecItemNotFound { try add(password, for: host) } else { try check(status) }
+        // Retire any legacy duplicate only after the current value is verified.
+        do {
+            if try read(host.credentialAccount, service: service) == password { try remove(host.credentialAccount, service: legacyService) }
+        } catch { Diagnostics.shared.record(.credentialWriteFailed,.warning) }
+    }
+    private static func remove(_ account: String, service: String) throws {
+        let status = SecItemDelete(query(account, service: service) as CFDictionary)
         if status != errSecItemNotFound { try check(status) }
+    }
+    static func removeAccount(_ account: String) throws {
+        var failure: Error?
+        // Legacy first, so a failed cleanup cannot resurrect an obsolete password.
+        for name in [legacyService, service] {
+            do { try remove(account, service: name) } catch { failure = failure ?? error; break }
+        }
+        if let failure { throw failure }
+    }
+    static func remove(_ host: PortlaneCore.Host) throws { try removeAccount(host.credentialAccount) }
+    static func list() throws -> [SavedCredential] {
+        var entries: [String: SavedCredential] = [:]
+        for name in services {
+            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name,
+                                   kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(q as CFDictionary, &result)
+            if status == errSecItemNotFound { continue }
+            try check(status)
+            guard let items = result as? [[String: Any]] else { throw HostError.invalid("Could not read credential metadata.") }
+            for item in items {
+                guard let account = item[kSecAttrAccount as String] as? String else { continue }
+                let old = entries[account]
+                let label = old?.label ?? (item[kSecAttrLabel as String] as? String ?? "Saved Credential")
+                entries[account] = SavedCredential(account: account, label: label, services: (old?.services ?? []).union([name]))
+            }
+        }
+        return entries.values.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
     static func check(_ status: OSStatus) throws {
         guard status == errSecSuccess else { Diagnostics.shared.record(.credentialWriteFailed,.error,code:Int(status));throw HostError.invalid("Keychain: \(SecCopyErrorMessageString(status, nil) as String? ?? String(status))") }

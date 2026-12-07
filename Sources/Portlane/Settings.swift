@@ -121,10 +121,10 @@ struct HostEditor: View {
     private var editorContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             if original.name.isEmpty {
-                FormRow("Connection type") { FormChoice(title:"Connection type",selection:connectionType,options:[("SSH","SSH"),("Serial","Serial")]) }
+                FormRow("Connection Type") { FormChoice(title:"Connection Type",selection:connectionType,options:[("SSH","SSH"),("Serial","Serial")]) }
             }
             if host.serial != nil {
-                FormRow("Display name") { TextField("Display name",text:$host.name).portlaneField() }
+                FormRow("Display Name") { TextField("Display Name",text:$host.name).portlaneField() }
                 SerialParameters(profile:serialBinding)
                 folderRow
             } else {
@@ -142,7 +142,7 @@ struct HostEditor: View {
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Connection").font(.headline)
-            FormRow("Display name") { TextField("Display name", text: $host.name).portlaneField() }
+            FormRow("Display Name") { TextField("Display Name", text: $host.name).portlaneField() }
             FormRow("Hostname / IP") { TextField("Hostname / IP", text: $host.address).portlaneField() }
             portRow
             FormRow("Username") { TextField("Username", text: $host.username).portlaneField() }
@@ -171,7 +171,7 @@ struct HostEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Authentication").font(.headline)
             FormRow("Method") {
-                FormChoice<Authentication>(title: "Authentication method", selection: auth, options: authenticationOptions)
+                FormChoice<Authentication>(title: "Authentication Method", selection: auth, options: authenticationOptions)
             }
             if host.authMode == .password {
                 passwordFields
@@ -190,7 +190,7 @@ struct HostEditor: View {
                 SecureField(canKeep ? "Saved; enter to replace" : "Password", text: $password)
                     .portlaneField().accessibilityLabel("Password")
             }
-            Toggle("Save password in macOS Keychain", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
+            Toggle("Save Password In macOS Keychain", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
             Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -198,9 +198,9 @@ struct HostEditor: View {
 
     private var identityFields: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FormRow("Identity file") {
-                FormAccessoryField(title: "Identity file", placeholder: "Private key path", text: $host.identityFile) {
-                    FormBrowseButton(title: "Choose private key file", symbol: "doc", action: chooseKey)
+            FormRow("Identity File") {
+                FormAccessoryField(title: "Identity File", placeholder: "Private Key Path", text: $host.identityFile) {
+                    FormBrowseButton(title: "Choose Private Key File", symbol: "doc", action: chooseKey)
                 }
             }
             Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.")
@@ -211,23 +211,23 @@ struct HostEditor: View {
     private var advancedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Advanced").font(.headline)
-            FormRow("Jump host") {
-                TextField("Optional", text: $host.jumpHost).portlaneField().accessibilityLabel("Jump host")
+            FormRow("Jump Host") {
+                TextField("Optional", text: $host.jumpHost).portlaneField().accessibilityLabel("Jump Host")
             }
         }
     }
 
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Terminal appearance").font(.headline)
+            Text("Terminal Appearance").font(.headline)
             FormRow("Theme") {
-                FormChoice<String>(title: "Host theme", selection: themeSelection, options: themeOptions)
+                FormChoice<String>(title: "Host Theme", selection: themeSelection, options: themeOptions)
             }
             FormRow("Font") {
-                FormChoice<String>(title: "Host font", selection: fontSelection, options: fontOptions)
+                FormChoice<String>(title: "Host Font", selection: fontSelection, options: fontOptions)
             }
-            FormRow("Font size") {
-                FormChoice<Double>(title: "Host font size", selection: fontSizeSelection, options: fontSizeOptions)
+            FormRow("Font Size") {
+                FormChoice<Double>(title: "Host Font Size", selection: fontSizeSelection, options: fontSizeOptions)
             }
         }
     }
@@ -320,6 +320,8 @@ struct SettingsView: View {
     @AppStorage("allowAgentForwarding") private var agentForwarding=false
     @AppStorage("allowX11Forwarding") private var x11Forwarding=false
     @AppStorage("allowConfiguredForwarding") private var configuredForwarding=false
+    @AppStorage("deleteHostCredentials") private var deleteHostCredentials = true
+    @State private var managingCredentials = false
     @State private var restoreTarget:String?
     @State private var section = "General"
     @State private var format = HostFormat.json
@@ -335,32 +337,33 @@ struct SettingsView: View {
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
         .sheet(isPresented:Binding(get:{restoreTarget != nil},set:{if !$0 {restoreTarget=nil}})){
             if let target=restoreTarget {
-                PortlaneConfirmationDialog(title:"Restore previous backup?",message:"Replace saved \(target) with the previous local snapshot? The current file is preserved separately. Active sessions and Keychain entries are not changed.",confirmTitle:"Restore",destructive:true,cancel:{restoreTarget=nil},confirm:{
+                PortlaneConfirmationDialog(title:"Restore Previous Backup?",message:"Replace saved \(target) with the previous local snapshot? The current file is preserved separately. Active sessions and Keychain entries are not changed.",confirmTitle:"Restore",destructive:true,cancel:{restoreTarget=nil},confirm:{
                     restoreTarget=nil
                     do {try state.restorePrevious(scripts:target=="scripts");notice="Backup restored. Saved passwords are not included in backups."} catch {notice=error.localizedDescription}
                 })
             }
         }
-        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace existing matching connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
+        .sheet(isPresented: $managingCredentials) { SavedCredentialsView(state: state) }
+        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
     @ViewBuilder var settingsContent: some View {
         switch section {
         case "General":
-            Toggle("Show sidebar", isOn: $sidebar).toggleStyle(PortlaneCheckboxStyle())
-            FormRow("Workspace sorting") {
-                FormChoice(title: "Workspace sorting", selection: $state.sortMode, options: ["Name (A–Z)", "Name (Z–A)", "Date added (newest)", "Date added (oldest)", "Recently opened", "Manual"].map { ($0, $0) })
+            Toggle("Show Sidebar", isOn: $sidebar).toggleStyle(PortlaneCheckboxStyle())
+            FormRow("Workspace Sorting") {
+                FormChoice(title: "Workspace Sorting", selection: $state.sortMode, options: ["Name (A–Z)", "Name (Z–A)", "Date added (newest)", "Date added (oldest)", "Recently opened", "Manual"].map { ($0, $0.replacingOccurrences(of: "Date added", with: "Date Added").replacingOccurrences(of: "Recently opened", with: "Recently Opened").replacingOccurrences(of: "(newest)", with: "(Newest)").replacingOccurrences(of: "(oldest)", with: "(Oldest)")) })
             }
-            FormRow("Sidebar width") { FormPointSlider(title: "Sidebar width", value: $width, range: 175...420) }
+            FormRow("Sidebar Width") { FormPointSlider(title: "Sidebar Width", value: $width, range: 175...420) }
             Divider()
-            Text("Local workspace").font(.headline)
+            Text("Local Workspace").font(.headline)
             Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)
             Button("Open Data Folder") { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Portlane")) }
         case "Appearance":
             Text("Graphite & Mint").font(.headline)
             Text("Neutral graphite surfaces, muted sage folders and a restrained accent.").font(.callout).foregroundStyle(.secondary)
-            FormRow("Interface theme") { FormThemeSwitch(light: $light) }
-            FormRow("Accent color") { FormChoice(title: "Accent color", selection: $accent, options: AppAppearance.accents.map { ($0.1, $0.0) }, swatch: { uiColor($0) }) }
-            FormRow("Dock icon") { FormChoice(title: "Dock icon", selection: $dockIcon, options: AppAppearance.icons.map { ($0.0, $0.0) }) }
+            FormRow("Interface Theme") { FormThemeSwitch(light: $light) }
+            FormRow("Accent Color") { FormChoice(title: "Accent Color", selection: $accent, options: AppAppearance.accents.map { ($0.1, $0.0) }, swatch: { uiColor($0) }) }
+            FormRow("Dock Icon") { FormChoice(title: "Dock Icon", selection: $dockIcon, options: AppAppearance.icons.map { ($0.0, $0.0) }) }
             Text("The Finder icon remains Onyx. The Dock icon changes immediately.").font(.caption).foregroundStyle(.secondary)
                 .onChange(of: dockIcon) { _, value in AppAppearance.applyIcon(value) }
         case "Terminal":
@@ -370,56 +373,63 @@ struct SettingsView: View {
         case "Diagnostics":
             DiagnosticsPreferences()
         case "Security":
-            Text("SSH security").font(.headline)
+            Text("SSH Security").font(.headline)
             Text("Host-key verification is required. Forwarding is disabled unless explicitly enabled for SSH terminal sessions.").foregroundStyle(.secondary)
-            Toggle("Allow SSH agent forwarding",isOn:$agentForwarding).toggleStyle(PortlaneCheckboxStyle())
-            Toggle("Allow X11 forwarding",isOn:$x11Forwarding).toggleStyle(PortlaneCheckboxStyle())
-            Toggle("Allow forwarding configured in SSH config",isOn:$configuredForwarding).toggleStyle(PortlaneCheckboxStyle())
-            Toggle("Confirm multiline terminal paste",isOn:$confirmMultilinePaste).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Allow SSH Agent Forwarding",isOn:$agentForwarding).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Allow X11 Forwarding",isOn:$x11Forwarding).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Allow Forwarding Configured In SSH Config",isOn:$configuredForwarding).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Confirm Multiline Terminal Paste",isOn:$confirmMultilinePaste).toggleStyle(PortlaneCheckboxStyle())
             Text("Only enable forwarding for connections you trust. Tests and SFTP remain restricted.").font(.caption).foregroundStyle(.secondary)
             Divider()
-            Text("Local recovery").font(.headline)
+            Text("Credential Management").font(.headline)
+            Toggle("Remove Saved Credentials When Deleting Hosts", isOn: $deleteHostCredentials).toggleStyle(PortlaneCheckboxStyle())
+            Text("Sets the default selection in host and folder deletion dialogs.").font(.caption).foregroundStyle(.secondary)
+            FormRow("Credential Storage") { Text("macOS Keychain").foregroundStyle(.secondary) }
+            FormRow("Service Name") { Text(Credentials.service).textSelection(.enabled).foregroundStyle(.secondary) }
+            Button("Manage Saved Credentials…") { managingCredentials = true }
+            Divider()
+            Text("Local Recovery").font(.headline)
             Text("Portlane keeps one previous validated snapshot of saved hosts and scripts. Backups do not include Keychain passwords.").foregroundStyle(.secondary)
             Button("Restore Workspace Backup…"){restoreTarget="hosts"}.disabled(!state.hasWorkspaceBackup)
             Button("Restore Script Backup…"){restoreTarget="scripts"}.disabled(!state.hasScriptBackup)
         case "SFTP":
-            FormRow("Local directory") {
-                FormAccessoryField(title: "Local directory", placeholder: "Default local directory", text: $localDirectory) {
-                    FormBrowseButton(title: "Choose local directory", action: chooseLocalDirectory)
+            FormRow("Local Directory") {
+                FormAccessoryField(title: "Local Directory", placeholder: "Default Local Directory", text: $localDirectory) {
+                    FormBrowseButton(title: "Choose Local Directory", action: chooseLocalDirectory)
                 }
             }
-            Toggle("Show hidden files", isOn: $sftpHidden).toggleStyle(PortlaneCheckboxStyle())
-            FormRow("Download limit") {FormChoice(title:"Download limit per file",selection:$sftpMaxDownloadGiB,options:[1,10,50,100,500,1024].map{($0,"\($0) GiB per file")})}
+            Toggle("Show Hidden Files", isOn: $sftpHidden).toggleStyle(PortlaneCheckboxStyle())
+            FormRow("Download Limit") {FormChoice(title:"Download Limit Per File",selection:$sftpMaxDownloadGiB,options:[1,10,50,100,500,1024].map{($0,"\($0) GiB per file")})}
             Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
         case "Connections":
             Text("System OpenSSH").font(.headline)
             Text("Portlane uses /usr/bin/ssh for terminal and SFTP subsystem sessions. Host keys must be verified at first connection. Passwords may be saved in macOS Keychain for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary)
             Divider()
-            Text("SSH configuration").font(.headline)
+            Text("SSH Configuration").font(.headline)
             Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Forwarding is disabled by default; enable it in Security only when needed. Only trust configurations you control.").foregroundStyle(.secondary)
         case "Import & Export":
             if format == .csv {
-                Toggle("Spreadsheet-safe CSV export",isOn:$spreadsheetSafe).toggleStyle(PortlaneCheckboxStyle())
+                Toggle("Spreadsheet-Safe CSV Export",isOn:$spreadsheetSafe).toggleStyle(PortlaneCheckboxStyle())
                 Text("Spreadsheet-safe mode prefixes formula-like cells with an apostrophe. Use JSON for lossless backups; do not open untrusted raw CSV in a spreadsheet.").font(.caption).foregroundStyle(.secondary)
             }
             Text("Transfer or back up your saved connections.").foregroundStyle(.secondary)
             FormRow("Format") { FormChoice(title: "Format", selection: $format, options: HostFormat.allCases.map { ($0, $0.rawValue) }) }
             Divider()
-            Text("Import hosts").font(.headline)
-            HStack { VStack(alignment: .leading, spacing: 4) { Text("Import from a file"); Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Choose File…", action: importHosts) }
+            Text("Import Hosts").font(.headline)
+            HStack { VStack(alignment: .leading, spacing: 4) { Text("Import From a File"); Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Choose File…", action: importHosts) }
             if format == .ssh { Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary) }
             Divider()
-            Text("Export hosts").font(.headline)
-            FormRow("Scope") { FormChoice(title: "Export scope", selection: $selectedFolder, options: [("All hosts", "All hosts")] + Array(Set(state.workspace.folders + state.workspace.hosts.map(\.folder).filter { !$0.isEmpty })).sorted().map { ($0, $0) }) }
+            Text("Export Hosts").font(.headline)
+            FormRow("Scope") { FormChoice(title: "Export Scope", selection: $selectedFolder, options: [("All hosts", "All Hosts")] + Array(Set(state.workspace.folders + state.workspace.hosts.map(\.folder).filter { !$0.isEmpty })).sorted().map { ($0, $0) }) }
             HStack { Text("\(exportWorkspace.hosts.count) connections").foregroundStyle(.secondary); Spacer(); Button("Export…", action: exportHosts) }
             Text(format == .json ? "JSON preserves folders and SSH/serial profiles. Passwords and private key contents are excluded." : format == .ssh ? "OpenSSH exports SSH hosts only; serial profiles are omitted." : "CSV includes serial profiles. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
-            ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / hide sidebar", "⌘ B"), ("New local terminal", "⌘ T"), ("Close terminal tab", "⌘ W"), ("Split left / right", "⌘ D"), ("Split top / bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
+            ForEach([("Quick Connect", "⌘ K"), ("SFTP Upload", "⌘ ⇧ U"), ("SFTP Download", "⌘ ⇧ J"), ("Show / Hide Sidebar", "⌘ B"), ("New Local Terminal", "⌘ T"), ("Close Terminal Tab", "⌘ W"), ("Split Left / Right", "⌘ D"), ("Split Top / Bottom", "⌘ ⇧ D"), ("Settings", "⌘ ,")], id: \.0) { item in HStack { Text(item.0); Spacer(); Text(item.1).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary) }; Divider() }
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.3 · Development preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.4 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
-            Link("SwiftTerm project and license", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
+            Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
         }
     }
     var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }

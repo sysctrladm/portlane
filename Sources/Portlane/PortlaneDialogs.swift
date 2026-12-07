@@ -42,8 +42,8 @@ struct PortlaneNewFolderDialog: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("New Folder").font(.title2.weight(.semibold))
-            TextField("Folder or nested/path", text: $name).portlaneField()
-                .focused($focused).accessibilityLabel("Folder name").onSubmit(submit)
+            TextField("Folder or Nested/Path", text: $name).portlaneField()
+                .focused($focused).accessibilityLabel("Folder Name").onSubmit(submit)
             if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             PortlaneDialogActions(confirmTitle: "Create", enabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 cancel: { dismiss() }, confirm: submit)
@@ -92,11 +92,39 @@ struct PortlaneNoticeDialog: View {
     }
 }
 
+struct PortlaneDeleteHostDialog: View {
+    let host: PortlaneCore.Host
+    let cancel: () -> Void
+    let confirm: (Bool) -> Void
+    @AppStorage("deleteHostCredentials") private var defaultRemove = true
+    @State private var remove = true
+    @State private var hasCredential = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Delete Host?").font(.title2.weight(.semibold))
+            Text("Remove \(host.name) from the workspace? Associated active sessions will close.").fixedSize(horizontal: false, vertical: true)
+            if hasCredential {
+                Toggle("Remove Saved Credentials From Keychain", isOn: $remove).toggleStyle(PortlaneCheckboxStyle())
+                Text(remove ? "The saved password will be permanently removed." : "The saved password will remain in Keychain.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            PortlaneDialogActions(confirmTitle: "Delete", destructive: true, defaultAction: false, cancel: cancel,
+                                  confirm: { confirm(hasCredential && remove) })
+        }.padding(22).frame(width: 460)
+            .onAppear { remove = defaultRemove; hasCredential = Credentials.mayHaveCredential(host) }
+            .onExitCommand(perform: cancel)
+    }
+}
+
 struct PortlaneDeleteFolderDialog: View {
     let path: String
     let workspace: Workspace
     let cancel: () -> Void
-    let confirm: (FolderDeletionMode) -> Void
+    let confirm: (FolderDeletionMode, Bool) -> Void
+    @AppStorage("deleteHostCredentials") private var defaultRemove = true
+    @State private var remove = true
+    @State private var hasCredential = false
     @State private var mode: FolderDeletionMode = .deleteContents
 
     private var plan: FolderDeletionPlan? {
@@ -109,11 +137,15 @@ struct PortlaneDeleteFolderDialog: View {
                 Text("“\(path)” contains \(plan.containedHosts.count) host(s) and \(plan.subfolderCount) subfolder(s).")
                     .fixedSize(horizontal: false, vertical: true)
                 if !plan.containedHosts.isEmpty || plan.subfolderCount > 0 {
-                    Picker("Deletion options", selection: $mode) {
-                        Text("Delete folder and all contents").tag(FolderDeletionMode.deleteContents)
-                        Text("Delete folder only and keep hosts").tag(FolderDeletionMode.keepHosts)
+                    Picker("Deletion Options", selection: $mode) {
+                        Text("Delete Folder and All Contents").tag(FolderDeletionMode.deleteContents)
+                        Text("Delete Folder Only and Keep Hosts").tag(FolderDeletionMode.keepHosts)
                     }
                     .pickerStyle(.radioGroup).labelsHidden()
+                }
+                if hasCredential {
+                    Toggle("Remove Saved Credentials From Keychain", isOn: Binding(get: { mode == .deleteContents && remove }, set: { remove = $0 }))
+                        .toggleStyle(PortlaneCheckboxStyle()).disabled(mode == .keepHosts)
                 }
                 Text(detail(plan))
                     .font(.caption)
@@ -124,15 +156,19 @@ struct PortlaneDeleteFolderDialog: View {
             }
             Divider()
             PortlaneDialogActions(confirmTitle: "Delete", destructive: true, enabled: plan != nil,
-                defaultAction: false, cancel: cancel, confirm: { if plan != nil { confirm(mode) } })
+                defaultAction: false, cancel: cancel, confirm: { if plan != nil { confirm(mode, mode == .deleteContents && hasCredential && remove) } })
         }
         .padding(22).frame(width: 460)
+        .onAppear {
+            remove = defaultRemove
+            hasCredential = ((try? FolderDeletionPlan(path: path, mode: .deleteContents, from: workspace))?.credentialHosts ?? []).contains { Credentials.mayHaveCredential($0) }
+        }
         .onExitCommand(perform: cancel)
     }
     private func detail(_ plan: FolderDeletionPlan) -> String {
         if plan.containedHosts.isEmpty && plan.subfolderCount == 0 { return "The empty folder will be removed." }
         if mode == .deleteContents {
-            return "All contained hosts and subfolders will be permanently removed. Their SSH, SFTP and serial sessions will close, and their saved passwords will be removed from Keychain."
+            return "All contained hosts and subfolders will be permanently removed. Their SSH, SFTP and serial sessions will close." + (hasCredential ? (remove ? " Saved passwords will be removed from Keychain." : " Saved passwords will be retained in Keychain.") : "")
         }
         let destination = plan.parent.isEmpty ? "the workspace root" : "“\(plan.parent)”"
         return "The folder and its subfolders will be removed. All contained hosts will move to \(destination), retaining their passwords and active sessions."

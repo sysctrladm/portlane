@@ -71,7 +71,7 @@ struct WorkspaceView: View {
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack(spacing:6) {
-                ToolButton(symbol:"sidebar.left",title:sidebar ? "Hide sidebar (⌘B)":"Show sidebar (⌘B)",color:c.muted){sidebar.toggle()}
+                ToolButton(symbol:"sidebar.left",title:sidebar ? "Hide Sidebar (⌘B)":"Show Sidebar (⌘B)",color:c.muted){sidebar.toggle()}
                 Text("⌘B").font(.system(size:10)).foregroundStyle(c.muted)
                 Spacer()
                 Text("\(state.panes.flatMap(\.sessions).count) sessions").font(.system(size:10)).foregroundStyle(c.muted)
@@ -92,18 +92,17 @@ struct WorkspaceView: View {
         workspaceSheets
             .sheet(isPresented: Binding(get: { confirmHost != nil }, set: { if !$0 { confirmHost = nil } })) {
                 if let h = confirmHost {
-                    PortlaneConfirmationDialog(title: "Delete Host?", message: "Remove \(h.name) from the workspace? Associated active sessions will close. Saved credentials will be removed.",
-                        confirmTitle: "Delete", destructive: true, cancel: { confirmHost = nil }, confirm: {
-                            confirmHost = nil; state.delete(h)
+                    PortlaneDeleteHostDialog(host: h, cancel: { confirmHost = nil }, confirm: { remove in
+                            confirmHost = nil; state.delete(h, deleteCredentials: remove)
                         })
                 }
             }
             .sheet(isPresented: Binding(get: { confirmFolder != nil }, set: { if !$0 { confirmFolder = nil } })) {
                 if let f = confirmFolder {
                     PortlaneDeleteFolderDialog(path: f, workspace: state.workspace,
-                        cancel: { confirmFolder = nil }, confirm: { mode in
+                        cancel: { confirmFolder = nil }, confirm: { mode, remove in
                             confirmFolder = nil
-                            state.deleteFolder(f, mode: mode)
+                            state.deleteFolder(f, mode: mode, deleteCredentials: remove)
                         })
                 }
             }
@@ -135,10 +134,10 @@ struct WorkspaceView: View {
         VSplitView {
             VStack(spacing:0) {
                 HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:"Quick Connect (⌘K)",color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help("Settings (⌘,)")}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                HStack(spacing:0){TextField("Filter connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:"New connection",color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                HStack(spacing:0){TextField("Filter Connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:"New connection",color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
                 if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
                     VStack(spacing:9) {
-                        Text("No saved connections").font(.system(size:12,weight:.medium))
+                        Text("No Saved Connections").font(.system(size:12,weight:.medium))
                         Text("Add a host or import existing connections in Settings.").font(.system(size:11)).foregroundStyle(c.muted).fixedSize(horizontal:false,vertical:true)
                         Button("Add Host…"){state.editing=PortlaneCore.Host()}.controlSize(.small)
                     }.multilineTextAlignment(.center).padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -150,12 +149,12 @@ struct WorkspaceView: View {
                 }
             }.frame(minHeight:170)
             VStack(spacing:0){HStack{Text("Scripts").font(.system(size:12,weight:.medium)).foregroundStyle(c.muted).padding(.leading,12);Spacer();ToolButton(symbol:"plus",title:"New script",color:c.muted){state.newSnippet=true}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                ScrollView{LazyVStack(alignment:.leading,spacing:0){if state.snippets.isEmpty{Text("Reusable commands and scripts").font(.system(size:11)).foregroundStyle(c.muted).padding(12)};ForEach(state.snippets){s in HStack(spacing:8){SidebarGlyph(symbol:"doc.text",color:c.green);Text(s.name).lineLimit(1);Spacer();ToolButton(symbol:"arrow.up.doc",title:"Open in composer",color:c.muted){state.composer=s.text;state.composerOpen=true}}.font(.system(size:12)).padding(.leading,12).frame(height:28).contextMenu{Button("Open in Composer"){state.composer=s.text;state.composerOpen=true};Button("Delete",role:.destructive){confirmSnippet=s}}}}}
+                ScrollView{LazyVStack(alignment:.leading,spacing:0){if state.snippets.isEmpty{Text("Reusable Commands and Scripts").font(.system(size:11)).foregroundStyle(c.muted).padding(12)};ForEach(state.snippets){s in HStack(spacing:8){SidebarGlyph(symbol:"doc.text",color:c.green);Text(s.name).lineLimit(1);Spacer();ToolButton(symbol:"arrow.up.doc",title:"Open in composer",color:c.muted){state.composer=s.text;state.composerOpen=true}}.font(.system(size:12)).padding(.leading,12).frame(height:28).contextMenu{Button("Open In Composer"){state.composer=s.text;state.composerOpen=true};Button("Delete",role:.destructive){confirmSnippet=s}}}}}
             }.frame(minHeight:90,idealHeight:180)
         }.background(c.panel)
     }
     private var sortMenu:some View {
-        Menu { Picker("Sort folders and hosts",selection:$state.sortMode){ForEach(["Name (A–Z)","Name (Z–A)","Date added (newest)","Date added (oldest)","Recently opened","Manual"],id:\.self){Text($0).tag($0)}} } label:{Image(systemName:"arrow.up.arrow.down").font(.system(size:12)).foregroundStyle(c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort folders and hosts")
+        Menu { Picker("Sort Folders and Hosts",selection:$state.sortMode){ForEach(["Name (A–Z)","Name (Z–A)","Date added (newest)","Date added (oldest)","Recently opened","Manual"],id:\.self){Text($0.replacingOccurrences(of: "Date added", with: "Date Added").replacingOccurrences(of: "Recently opened", with: "Recently Opened").replacingOccurrences(of: "(newest)", with: "(Newest)").replacingOccurrences(of: "(oldest)", with: "(Oldest)")).tag($0)}} } label:{Image(systemName:"arrow.up.arrow.down").font(.system(size:12)).foregroundStyle(c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort Folders and Hosts")
     }
     var filteredHosts:[PortlaneCore.Host] {
         let hosts=state.workspace.hosts.filter{state.search.isEmpty || [$0.name,$0.address,$0.username,$0.folder].contains{$0.localizedCaseInsensitiveContains(state.search)}}
@@ -218,7 +217,7 @@ struct WorkspaceView: View {
                         SessionTab(session:s,selected:p.selected==s.id,c:c,select:{state.select(s,in:p.id)},close:{state.close(s,in:p.id)})
                             .fixedSize(horizontal:true,vertical:false)
                     }
-                    ToolButton(symbol:"plus",title:"New local terminal",color:c.muted){state.open(in:p.id)}
+                    ToolButton(symbol:"plus",title:"New Local Terminal",color:c.muted){state.open(in:p.id)}
                 }.fixedSize(horizontal:true,vertical:false)
             }.frame(maxWidth:.infinity)
             if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host, host.serial == nil {
@@ -240,7 +239,7 @@ struct WorkspaceView: View {
             HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New Connection…"){state.editing=PortlaneCore.Host()};Button("Quick Connect…"){state.quickConnect=true}}.controlSize(.small)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal)
     }
-    var composerView:some View { VStack(spacing:0){Button{state.composerOpen.toggle()}label:{HStack(spacing:7){Image(systemName:state.composerOpen ? "chevron.down":"chevron.up").font(.system(size:10,weight:.semibold));Text("Command Composer").font(.system(size:12,weight:.semibold));Spacer();Text("Review before sending").font(.system(size:10)).foregroundStyle(c.muted)}.padding(.horizontal,12).frame(height:30).contentShape(Rectangle())}.buttonStyle(.plain);if state.composerOpen{TextEditor(text:$state.composer).font(.system(size:13,design:.monospaced)).scrollContentBackground(.hidden).frame(height:100).padding(6).background(c.terminal);HStack{Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted);Spacer();Button("Clear"){state.composer=""};Button("Copy"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(state.composer,forType:.string)};Button("Send to Terminal"){pendingSession=state.selectedSession;pendingCommand=state.composer.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\n",with:"\r")+"\r"}.disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)}.controlSize(.small).padding(8)}}.background(c.panel).overlay(alignment:.top){c.border.frame(height:1)} }
+    var composerView:some View { VStack(spacing:0){Button{state.composerOpen.toggle()}label:{HStack(spacing:7){Image(systemName:state.composerOpen ? "chevron.down":"chevron.up").font(.system(size:10,weight:.semibold));Text("Command Composer").font(.system(size:12,weight:.semibold));Spacer();Text("Review Before Sending").font(.system(size:10)).foregroundStyle(c.muted)}.padding(.horizontal,12).frame(height:30).contentShape(Rectangle())}.buttonStyle(.plain);if state.composerOpen{TextEditor(text:$state.composer).font(.system(size:13,design:.monospaced)).scrollContentBackground(.hidden).frame(height:100).padding(6).background(c.terminal);HStack{Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted);Spacer();Button("Clear"){state.composer=""};Button("Copy"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(state.composer,forType:.string)};Button("Send To Terminal"){pendingSession=state.selectedSession;pendingCommand=state.composer.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\n",with:"\r")+"\r"}.disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)}.controlSize(.small).padding(8)}}.background(c.panel).overlay(alignment:.top){c.border.frame(height:1)} }
 }
 /// SF Symbols share an optical bounding box, weight and row alignment.
 struct SidebarGlyph: View {

@@ -41,7 +41,7 @@ struct SerialDeviceChoice: View {
         return [("","Select serial device")] + entries.map{ path in (path,devices[path].map{ name in "\(name) — \(path)" } ?? (path+" (not detected)"))}
     }
     var body:some View {
-        FormChoice(title:"Serial device",selection:$device,options:options)
+        FormChoice(title:"Serial Device",selection:$device,options:options)
             .onAppear{refresh()}.onReceive(timer){_ in refresh()}
     }
     private func refresh(){devices=SerialDevices.catalog()}
@@ -57,18 +57,18 @@ struct SerialParameters: View {
     private let signals:[(Int,String)]=[(0,"Driver default"),(1,"Assert"),(2,"Clear")]
     var body:some View {
         VStack(alignment:.leading,spacing:10){
-            if includeDevice {FormRow("Serial device"){SerialDeviceChoice(device:$profile.device)}}
-            FormRow("Baud rate"){FormChoice(title:"Baud rate",selection:$profile.baud,options:rates)}
-            FormRow("Custom baud"){TextField("300–921600",text:Binding(get:{customBaudText},set:{text in customBaudText=text;profile.baud=Int(text) ?? 0})).portlaneField()}
-            FormRow("Data bits"){FormChoice(title:"Data bits",selection:$profile.bits,options:(5...8).map{($0,String($0))})}
+            if includeDevice {FormRow("Serial Device"){SerialDeviceChoice(device:$profile.device)}}
+            FormRow("Baud Rate"){FormChoice(title:"Baud Rate",selection:$profile.baud,options:rates)}
+            FormRow("Custom Baud"){TextField("300–921600",text:Binding(get:{customBaudText},set:{text in customBaudText=text;profile.baud=Int(text) ?? 0})).portlaneField()}
+            FormRow("Data Bits"){FormChoice(title:"Data Bits",selection:$profile.bits,options:(5...8).map{($0,String($0))})}
             FormRow("Parity"){FormChoice(title:"Parity",selection:$profile.parity,options:[(0,"None"),(1,"Odd"),(2,"Even")])}
-            FormRow("Stop bits"){FormChoice(title:"Stop bits",selection:$profile.stops,options:[(1,"1"),(2,"2")])}
-            FormRow("Flow control"){FormChoice(title:"Flow control",selection:$profile.flow,options:[(0,"None"),(1,"RTS/CTS"),(2,"XON/XOFF")])}
+            FormRow("Stop Bits"){FormChoice(title:"Stop Bits",selection:$profile.stops,options:[(1,"1"),(2,"2")])}
+            FormRow("Flow Control"){FormChoice(title:"Flow Control",selection:$profile.flow,options:[(0,"None"),(1,"RTS/CTS"),(2,"XON/XOFF")])}
             FormRow("Encoding"){FormChoice(title:"Encoding",selection:encoding,options:[(0,"UTF-8"),(1,"ASCII")])}
             FormRow("DTR"){FormChoice(title:"DTR",selection:dtr,options:signals)}
             FormRow("RTS"){FormChoice(title:"RTS",selection:rts,options:signals)}.disabled(profile.flow==1)
-            FormRow("Line ending"){FormChoice(title:"Line ending",selection:$profile.ending,options:[(0,"CR"),(1,"LF"),(2,"CRLF")])}
-            Toggle("Local echo",isOn:$profile.echo).toggleStyle(PortlaneCheckboxStyle())
+            FormRow("Line Ending"){FormChoice(title:"Line Ending",selection:$profile.ending,options:[(0,"CR"),(1,"LF"),(2,"CRLF")])}
+            Toggle("Local Echo",isOn:$profile.echo).toggleStyle(PortlaneCheckboxStyle())
         }.onAppear{customBaudText=String(profile.baud)}.onChange(of:profile.baud){_,baud in if Int(customBaudText) != baud && baud != 0 {customBaudText=String(baud)}}.onChange(of:profile.flow){_,flow in if flow==1 {profile.rts=0}}
     }
 }
@@ -80,7 +80,7 @@ struct SerialPreferences: View {
         VStack(alignment:.leading,spacing:12){
             Text("Defaults for new serial connections. Portlane uses macOS callout devices.").foregroundStyle(.secondary)
             SerialParameters(profile:$profile,includeDevice:false)
-            Divider(); Text("Detected devices").font(.headline)
+            Divider(); Text("Detected Devices").font(.headline)
             if devices.isEmpty {Text("No serial devices detected.").foregroundStyle(.secondary)}
             ForEach(devices,id:\.self){Text($0).font(.system(.caption,design:.monospaced))}
             Button("Refresh Devices"){devices=SerialDevices.available()}

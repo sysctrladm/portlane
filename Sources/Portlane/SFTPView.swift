@@ -127,7 +127,7 @@ struct SFTPWorkspaceView:View {
     @State private var localDraft="";@State private var remoteDraft=""
     var body:some View {
         VStack(spacing:0){
-            HStack(spacing:8){Image(systemName:"folder").foregroundStyle(model.connected ? c.green:c.muted);Text(model.host.name).font(.system(size:12,weight:.medium));Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1);Spacer();Toggle("Hidden files",isOn:$hidden).toggleStyle(PortlaneCheckboxStyle()).font(.caption);if model.busy && !model.connected{Button("Cancel"){model.stop()}}else if !model.connected{Button("Connect"){model.connect()};Button("Manual login"){model.connect(useSaved:false)}}else{Button("Disconnect"){model.stop()}}}.padding(.horizontal,9).frame(height:38).background(c.panel)
+            HStack(spacing:8){Image(systemName:"folder").foregroundStyle(model.connected ? c.green:c.muted);Text(model.host.name).font(.system(size:12,weight:.medium));Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1);Spacer();Toggle("Hidden Files",isOn:$hidden).toggleStyle(PortlaneCheckboxStyle()).font(.caption);if model.busy && !model.connected{Button("Cancel"){model.stop()}}else if !model.connected{Button("Connect"){model.connect()};Button("Manual Login"){model.connect(useSaved:false)}}else{Button("Disconnect"){model.stop()}}}.padding(.horizontal,9).frame(height:38).background(c.panel)
             Divider()
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
             if model.transferring {
@@ -158,7 +158,7 @@ struct SFTPWorkspaceView:View {
             HStack(alignment: .center, spacing: 8) {
                 ProgressView(value: model.progress)
                     .progressViewStyle(.linear).tint(c.green)
-                    .accessibilityLabel("Transfer progress")
+                    .accessibilityLabel("Transfer Progress")
                     .frame(maxWidth: .infinity)
                 ToolButton(symbol: "xmark.circle", title: "Cancel transfer", color: c.muted) { model.cancel() }
                     .disabled(model.status == "Cancelling…")

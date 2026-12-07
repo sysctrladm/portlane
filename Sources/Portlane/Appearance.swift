@@ -86,14 +86,14 @@ struct TerminalPreferences: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             FormRow("Font") { FormChoice(title: "Font", selection: $font, options: AppAppearance.fonts.map { ($0, $0) }) }
-            FormRow("Font size") { FormPointSlider(title: "Font size", value: $size, range: 10...24) }
-            FormRow("Terminal theme") { FormChoice(title: "Terminal theme", selection: $theme, options: [("Follow Interface", "Follow Interface")] + TerminalPalette.all.map { ($0.name, $0.name) } + [("Custom", "Custom")]) }
-            FormRow("Horizontal padding") { FormPointSlider(title: "Horizontal padding", value: $paddingX, range: 0...24) }
-            FormRow("Vertical padding") { FormPointSlider(title: "Vertical padding", value: $paddingY, range: 0...24) }
+            FormRow("Font Size") { FormPointSlider(title: "Font Size", value: $size, range: 10...24) }
+            FormRow("Terminal Theme") { FormChoice(title: "Terminal Theme", selection: $theme, options: [("Follow Interface", "Follow Interface")] + TerminalPalette.all.map { ($0.name, $0.name) } + [("Custom", "Custom")]) }
+            FormRow("Horizontal Padding") { FormPointSlider(title: "Horizontal Padding", value: $paddingX, range: 0...24) }
+            FormRow("Vertical Padding") { FormPointSlider(title: "Vertical Padding", value: $paddingY, range: 0...24) }
             if theme == "Custom" {
                 FormRow("Background") { TextField("RRGGBB", text: $bg).portlaneField().accessibilityLabel("Background") }
                 FormRow("Foreground") { TextField("RRGGBB", text: $fg).portlaneField().accessibilityLabel("Foreground") }
-                FormRow("ANSI colors") { TextField("16 hex colors", text: $ansi).portlaneField().accessibilityLabel("ANSI colors") }
+                FormRow("ANSI Colors") { TextField("16 hex colors", text: $ansi).portlaneField().accessibilityLabel("ANSI Colors") }
                 Text("Enter six-digit hex values without #. Invalid values use the default palette.").font(.caption).foregroundStyle(.secondary)
             }
             preview
@@ -125,14 +125,14 @@ struct QuickConnectView: View {
     var body:some View {
         VStack(alignment:.leading,spacing:14){
             Label("Quick Connect",systemImage:"terminal").font(.title2.weight(.semibold))
-            FormChoice(title:"Connection type",selection:$kind,options:[("SSH","SSH"),("Serial","Serial")])
+            FormChoice(title:"Connection Type",selection:$kind,options:[("SSH","SSH"),("Serial","Serial")])
             if kind=="SSH" {
                 TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect)
                 Text("Only SSH destination and port are accepted. Authentication is handled by OpenSSH.").font(.caption).foregroundStyle(.secondary)
             } else {
                 ScrollView { SerialParameters(profile:$serial).padding(.trailing,5) }.frame(height:310)
             }
-            Toggle("Save to workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Save to Workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle())
             if let message {Text(message).font(.caption).foregroundStyle(.red)}
             PortlaneDialogActions(confirmTitle:"Connect",enabled:valid,cancel:{dismiss()},confirm:connect)
         }.padding(22).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}

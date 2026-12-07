@@ -34,7 +34,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.3", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
+        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.4", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
         try encoder.encode(system).write(to:directory.appendingPathComponent("system-info.json"))
         try Data("Portlane diagnostic report. \(records.count) structured events. No credentials, endpoints, terminal output, commands or file names are collected.\n".utf8).write(to:directory.appendingPathComponent("report-summary.txt"))
         let temporary = directory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString+".zip")
@@ -54,9 +54,9 @@ struct DiagnosticsPreferences: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("Record structured troubleshooting events locally. No automatic uploads.").foregroundStyle(.secondary)
-            Toggle("Enable diagnostic logging",isOn:$enabled).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Enable Diagnostic Logging",isOn:$enabled).toggleStyle(PortlaneCheckboxStyle())
                 .onChange(of:enabled){_,value in if value { Diagnostics.shared.record(.loggingEnabled) }}
-            FormRow("Log level") { FormChoice(title:"Log level",selection:$level,options:LogLevel.allCases.map{($0.rawValue,$0.title)}) }.disabled(!enabled)
+            FormRow("Log Level") { FormChoice(title:"Log Level",selection:$level,options:LogLevel.allCases.map{($0.rawValue,$0.title)}) }.disabled(!enabled)
             Text("Retention: 7 days · Maximum storage: 50 MB").font(.caption).foregroundStyle(.secondary)
             Text("Passwords, private keys, terminal input/output, hostnames, usernames and file paths are never recorded.").font(.caption).foregroundStyle(.secondary)
             HStack { Button("View Logs / Export…"){showing=true};Button("Clear Logs…"){clearing=true} }
@@ -79,8 +79,8 @@ struct DiagnosticLogViewer: View {
     var body:some View {
         VStack(alignment:.leading,spacing:12){
             Text("Portlane Diagnostics").font(.title2.weight(.semibold))
-            TextField("Filter logs…",text:$filter).portlaneField()
-            HStack { FormChoice(title:"Component",selection:$component,options:(["All components","Application","SSH","Serial","SFTP","Keychain","Terminal","Workspace"]).map{($0,$0)});FormChoice(title:"Severity",selection:$severity,options:(["All levels"]+LogLevel.allCases.map(\.title)).map{($0,$0)}) }
+            TextField("Filter Logs…",text:$filter).portlaneField()
+            HStack { FormChoice(title:"Component",selection:$component,options:(["All components","Application","SSH","Serial","SFTP","Keychain","Terminal","Workspace"]).map{($0,$0 == "All components" ? "All Components" : $0)});FormChoice(title:"Severity",selection:$severity,options:(["All levels"]+LogLevel.allCases.map(\.title)).map{($0,$0 == "All levels" ? "All Levels" : $0)}) }
             ScrollView { LazyVStack(alignment:.leading,spacing:4){ForEach(Array(filtered.enumerated()),id:\.offset){_,r in Text(Diagnostics.line(r)).font(.system(size:11,design:.monospaced)).textSelection(.enabled).foregroundStyle(r.level == .error ? Color.red : .primary).frame(maxWidth:.infinity,alignment:.leading)}}.padding(8)}.background(Color.primary.opacity(0.04))
             Text("\(filtered.count) events · Most recent 2,000 records. Export contains exactly the filtered preview.").font(.caption).foregroundStyle(.secondary)
             if Diagnostics.shared.failed { Text("A diagnostic write failed; verify local storage permissions.").foregroundStyle(.red).font(.caption) }

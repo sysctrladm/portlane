@@ -51,13 +51,13 @@ public struct FolderDeletionPlan {
     /// Commit before any irreversible side effect. Attempt every credential cleanup even
     /// if one fails, and report failures without pretending the workspace was rolled back.
     @discardableResult
-    public func apply(persist: (Workspace) throws -> Void,
+    public func apply(deleteCredentials: Bool = true, persist: (Workspace) throws -> Void,
                       disconnect: (Set<UUID>) -> Void,
                       removeCredential: (Host) throws -> Void) throws -> [Error] {
         try persist(workspace)
         if !removedHostIDs.isEmpty { disconnect(removedHostIDs) }
         var errors: [Error] = []
-        for host in credentialHosts {
+        for host in deleteCredentials ? credentialHosts : [] {
             do { try removeCredential(host) } catch { errors.append(error) }
         }
         return errors

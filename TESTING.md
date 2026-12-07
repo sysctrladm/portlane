@@ -103,3 +103,12 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Stall an SFTP server, cancel, reconnect, and verify partial-file warnings and download limits.
 - Disconnect/reconnect a physical serial adapter and verify Test Port warning.
 - Test multiline clipboard paste confirmation and restore a validated workspace backup.
+
+## v0.2.4 manual acceptance (macOS)
+
+- Save an SSH password in v0.2.3, upgrade, connect, and verify the new Keychain service and label. If authorization is denied, ensure the original item remains. Verify the new entry is used on subsequent connections.
+- Delete an SSH host with the credential checkbox on, then with it off. Check Keychain Access for both service names. Repeat for a nested folder; keeping hosts must never delete credentials. Serial-only folders must not offer credential removal.
+- Open Security > Manage Saved Credentials. Verify search, refresh, current and legacy entries, in-use/unused classification, cancellation, individual deletion, and bulk unused deletion. Ensure no unrelated Keychain entries are affected and no passwords are displayed. If workspace loading fails, removal must be disabled.
+- Verify that a retained credential is shown as unused. Re-creating a host with a new UUID does not automatically reuse that credential; restoring the original profile may reuse it.
+- Review Title Case labels in light and dark mode, verify existing sorting preferences, and confirm Onyx remains the default bundle and Dock icon.
+- Linux tests exercise migration with injected stores, not actual macOS Security framework calls. Native SwiftUI compilation and Keychain integration require the macOS runner and manual acceptance.

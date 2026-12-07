@@ -134,6 +134,7 @@ final class AppState: ObservableObject {
     @Published var composerOpen = false
     private let directory = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane",isDirectory:true)
     private var loadFailed = false
+    var workspaceAvailableForCredentialManagement: Bool { !loadFailed }
     private var snippetsLoadFailed = false
     init() {
         activePane = panes[0].id
@@ -170,15 +171,21 @@ final class AppState: ObservableObject {
         if !host.folder.isEmpty && !w.folders.contains(host.folder) { w.folders.append(host.folder) }
         try persistChecked(w)
     }
-    func delete(_ host: PortlaneCore.Host) {
-        do { var w = workspace; w.hosts.removeAll{$0.id == host.id}; try persistChecked(w); closeSessions(for: [host.id]); if host.serial == nil {try Credentials.remove(host)} }
-        catch { self.error = error.localizedDescription }
+    func delete(_ host: PortlaneCore.Host, deleteCredentials: Bool) {
+        do {
+            var w = workspace; w.hosts.removeAll{$0.id == host.id}; try persistChecked(w)
+            closeSessions(for: [host.id])
+            if deleteCredentials && host.serial == nil && !w.hosts.contains(where: { $0.serial == nil && $0.credentialAccount == host.credentialAccount }) {
+                do { try Credentials.remove(host) }
+                catch { self.error = "Host deleted, but the saved credential could not be removed. Check Keychain Access.\n\(error.localizedDescription)" }
+            }
+        } catch { self.error = error.localizedDescription }
     }
     func addFolder(_ name: String) throws { try persistChecked(FolderPaths.adding(name, to: workspace)) }
-    func deleteFolder(_ path: String, mode: FolderDeletionMode) {
+    func deleteFolder(_ path: String, mode: FolderDeletionMode, deleteCredentials: Bool) {
         do {
             let plan = try FolderDeletionPlan(path: path, mode: mode, from: workspace)
-            let failures = try plan.apply(persist: { try self.persistChecked($0) },
+            let failures = try plan.apply(deleteCredentials: deleteCredentials, persist: { try self.persistChecked($0) },
                 disconnect: { self.closeSessions(for: $0) },
                 removeCredential: { try Credentials.remove($0) })
             if !failures.isEmpty {
