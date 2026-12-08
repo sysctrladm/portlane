@@ -31,24 +31,27 @@ final class HostConnectionTest: ObservableObject {
     }
     func start(host: PortlaneCore.Host, password: String?, useSaved: Bool) {
         reset()
-        do {
-            // Read the vault on the UI thread; no credential is saved by a test.
-            let secret = try password ?? (useSaved && host.passwordPrompt != nil ? Credentials.password(for: host) : nil)
-            guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
-            let current = ProbeJob()
-            job = current
-            result = .testing
-            Diagnostics.shared.record(.sshTestStarted)
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let outcome = current.run(host: host, password: secret, helper: helper)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.job === current else { return }
-                    self.job = nil
-                    self.result = outcome
-                    if outcome == .success { Diagnostics.shared.record(.sshTestPassed) } else if case .failed = outcome { Diagnostics.shared.record(.sshTestFailed,.error) }
-                }
+        let current=ProbeJob();job=current;result = .testing
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let standard=useSaved && password == nil && Credentials.standardDirectTrust(host)
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.job === current else{return}
+                do {
+                    let secret=try password ?? (useSaved && host.passwordPrompt != nil ? Credentials.password(for:host,standardTrust:standard):nil)
+                    guard self.job === current else{return}
+                    guard let helper=Bundle.main.executableURL?.path else {throw HostError.invalid("Missing SSH authentication helper.")}
+                    Diagnostics.shared.record(.sshTestStarted)
+                    DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                        let outcome=current.run(host:host,password:secret,helper:helper)
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self,self.job === current else{return}
+                            self.job=nil;self.result=outcome
+                            if outcome == .success {Diagnostics.shared.record(.sshTestPassed)} else if case .failed = outcome {Diagnostics.shared.record(.sshTestFailed,.error)}
+                        }
+                    }
+                } catch {if self.job === current {self.fail(error.localizedDescription)}}
             }
-        } catch { fail(error.localizedDescription) }
+        }
     }
     deinit { job?.cancel() }
 }

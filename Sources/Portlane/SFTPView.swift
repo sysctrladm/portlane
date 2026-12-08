@@ -55,20 +55,47 @@ final class FileWorkspace: ObservableObject {
     private func rows(_ entries:[SFTPEntry])->[FileRow] {entries.map{FileRow(name:$0.name,size:$0.size,directory:$0.directory,regular:$0.regular,symlink:$0.symlink,modified:$0.modified,mode:$0.mode)}.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}}
     func connect(useSaved:Bool=true){
         guard !busy,!connected else{return};unlockCancelled=false;stop();if retiringProcess?.isRunning == true {failure="The previous SFTP connection is closing. Try reconnecting again.";return};retiringProcess=nil;Diagnostics.shared.record(.sftpStarted);cancellation=TransferCancellation();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
+        let host=self.host
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let standard=Credentials.standardDirectTrust(host)
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.generation==current else{return}
+                self.startConnection(useSaved:useSaved,current:current,standard:standard)
+            }
+        }
+    }
+    private func startConnection(useSaved:Bool,current:UUID,standard:Bool) {
         do {
             var env=ProcessInfo.processInfo.environment
             for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") {env.removeValue(forKey:key)}
             env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
             guard let helper=Bundle.main.executableURL?.path else{throw HostError.invalid("Missing SSH authentication helper.")}
             env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1"
-            if let b=try Credentials.broker(for:host,useSaved:useSaved){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
+            if let b=try Credentials.broker(for:host,useSaved:useSaved,standardTrust:standard){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
             guard generation==current else{return}
             var args=try host.arguments(savedPassword:broker != nil,test:true)
             args.removeLast() // remove test command
             if let i=args.firstIndex(of:"--") {args.insert(contentsOf:["-s","-o","ControlMaster=no","-o","ControlPath=none","-o","ClearAllForwardings=yes","-o","PermitLocalCommand=no"],at:i)}
             args.append("sftp")
+            let base=broker?.arguments(args,helper:helper) ?? args,host=self.host,environment=env
+            let credentialEpoch=broker == nil ? nil : LocalVault.shared.epoch
+            let credentialRevision=Credentials.revision(for:host)
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                let configured=HostKeyVerification.arguments(base,helper:helper,host:host)
+                let trustStillStandard=credentialEpoch == nil || Credentials.standardDirectTrust(host)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,self.generation==current else{return}
+                    if let credentialEpoch,(credentialEpoch != LocalVault.shared.epoch || !Credentials.isCurrent(host,revision:credentialRevision)) {self.stop();self.unlockCancelled=true;self.status="Connection Cancelled";return}
+                    if credentialEpoch != nil && (!trustStillStandard || !configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})) {self.stop();self.failure="SSH trust configuration changed. Reconnect and retry.";return}
+                    self.launchConnection(arguments:configured,env:environment,current:current)
+                }
+            }
+        }catch{stop();if (error as? VaultUnlockError) == .cancelled {unlockCancelled=true;status="Connection Cancelled"}else{status="Connection Failed";Diagnostics.shared.record(.sftpFailed,.error);failure=error.localizedDescription}}
+    }
+    private func launchConnection(arguments:[String],env:[String:String],current:UUID) {
+        do {
             let proc=Process(),inPipe=Pipe(),outPipe=Pipe(),errPipe=Pipe()
-            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=HostKeyVerification.arguments(broker?.arguments(args,helper:helper) ?? args,helper:helper,host:host);proc.environment=env
+            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=arguments;proc.environment=env
             proc.standardInput=inPipe;proc.standardOutput=outPipe;proc.standardError=errPipe
             stderrPipe=errPipe;process=proc
             errPipe.fileHandleForReading.readabilityHandler={ [weak self] handle in

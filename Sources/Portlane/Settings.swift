@@ -280,7 +280,6 @@ struct HostEditor: View {
             let stagePassword = h.rememberPassword == true && !password.isEmpty
             if stagePassword && !PendingHostPasswords.valid(password) {throw HostError.invalid("Passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.")}
             let retire = !original.name.isEmpty && original.serial == nil && (original.credentialAccount != h.credentialAccount || h.rememberPassword == false)
-            if retire {try Credentials.prepareRemoval([original])}
             try save(h)
             if retire {do{try Credentials.remove(original)}catch{message="Host saved, but obsolete vault credential cleanup failed. \(error.localizedDescription)";return}}
             if stagePassword {try Credentials.stage(password,for:h)}
@@ -446,7 +445,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.20 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.21 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

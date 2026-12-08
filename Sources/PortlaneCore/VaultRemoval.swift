@@ -11,7 +11,7 @@ import Glibc
 public enum VaultRemoval {
     public static func removeFiles(in directory: URL, authorize: () throws -> Void) throws {
         try authorize()
-        let names = ["credentials.previous.vault", "credentials.before-restore.vault", "credentials.vault"]
+        let names = [DeferredCredentialCleanup.name, VaultJournal.markerName, "credentials.previous.vault", "credentials.before-restore.vault", "credentials.vault"]
         for (index, name) in names.enumerated() {
             let path = directory.appendingPathComponent(name).path
             if unlink(path) != 0 {

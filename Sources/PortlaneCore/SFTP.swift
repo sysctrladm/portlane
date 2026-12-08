@@ -132,14 +132,63 @@ public final class SFTPClient {
     }
     public func upload(_ directory:TransferDirectory,name:String,to remote:String,cancel:()->Bool,progress:(UInt64)->Void) throws {
         let file=try directory.openFile(name);defer{try? file.close()}
-        // WRITE | CREAT | EXCL: never silently replace a remote file.
-        let h=try handle(3){$0.string(remote);$0.u32(0x2|0x8|0x20);$0.u32(0)};var complete=false
-        // SFTP v3 cannot unlink by handle. Do not delete a potentially replaced
-        // remote pathname on failure; report the possibility of a partial file.
-        defer{if !complete {try? close(h)}}
-        var offset:UInt64=0
-        while let chunk=try file.read(upToCount:32768),!chunk.isEmpty {if cancel(){throw SFTPError.cancelled};try status(6){$0.blob(h);$0.u64(offset);$0.blob(chunk)};offset += UInt64(chunk.count);progress(offset)}
-        try close(h);complete=true
+        var local=statSnapshot(file.fileDescriptor)
+        guard let initial=local else {throw SFTPError.protocolError("Cannot verify local upload source.")}
+        if cancel(){throw SFTPError.cancelled}
+        // Never publish an incomplete file under its final name. A random
+        // same-directory staging name is opened exclusively; standard v3
+        // rename must reject an existing destination (not posix-rename).
+        let parent=(remote as NSString).deletingLastPathComponent
+        let destination=(remote as NSString).lastPathComponent
+        try TransferDirectory.validate(destination)
+        let root=parent.isEmpty ? "." : parent
+        guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed or is a symbolic link.")}
+        do { _ = try stat(remote);throw SFTPError.protocolError("Remote destination already exists.") }
+        catch SFTPError.status(let code,_) where code==2 { /* absent */ }
+        if cancel(){throw SFTPError.cancelled}
+        let temporary=try Self.child(root,".portlane-\(UUID().uuidString).part")
+        let h=try handle(3){$0.string(temporary);$0.u32(0x2|0x8|0x20);$0.u32(0)}
+        var closed=false
+        defer{if !closed {try? close(h)}}
+        do {
+            var offset:UInt64=0
+            while true {
+                if cancel(){throw SFTPError.cancelled}
+                guard let chunk=try file.read(upToCount:32768),!chunk.isEmpty else{break}
+                guard offset<=initial.size,UInt64(chunk.count)<=initial.size-offset else{throw SFTPError.protocolError("Local source grew during upload.")}
+                try status(6){$0.blob(h);$0.u64(offset);$0.blob(chunk)};offset += UInt64(chunk.count);progress(offset)
+            }
+            local=statSnapshot(file.fileDescriptor)
+            guard local==initial,offset==initial.size else{throw SFTPError.protocolError("Local source changed during upload.")}
+            var (type,attributes)=try request(8){$0.blob(h)};try check(type,&attributes,105)
+            let written=try attributes.attrs(destination)
+            guard written.regular,written.size==offset else{throw SFTPError.protocolError("Remote upload size or type could not be verified.")}
+            try close(h);closed=true
+            if cancel(){throw SFTPError.cancelled}
+            let staged=try stat(temporary)
+            guard staged.regular,staged.size==written.size,staged.modified==written.modified else{throw SFTPError.protocolError("Remote staging file changed before publication.")}
+            guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed before publication.")}
+            if cancel(){throw SFTPError.cancelled}
+            try rename(temporary,to:remote)
+        } catch {
+            // Never unlink a remote pathname after failure; v3 has no unlink
+            // by handle. Even rename has a residual source-name race.
+            throw SFTPError.protocolError("Upload not confirmed: \(error.localizedDescription) Check for the partial file \(temporary) (enable Hidden Files) before retrying.")
+        }
+    }
+    private struct LocalSnapshot:Equatable {let size:UInt64;let seconds:Int64;let nanos:Int64;let changedSeconds:Int64;let changedNanos:Int64}
+    private func statSnapshot(_ fd:Int32)->LocalSnapshot? {
+        #if canImport(Darwin)
+        var info=Darwin.stat()
+        #else
+        var info=Glibc.stat()
+        #endif
+        guard fstat(fd,&info)==0,(info.st_mode&S_IFMT)==S_IFREG,info.st_size>=0 else{return nil}
+        #if canImport(Darwin)
+        return LocalSnapshot(size:UInt64(info.st_size),seconds:Int64(info.st_mtimespec.tv_sec),nanos:Int64(info.st_mtimespec.tv_nsec),changedSeconds:Int64(info.st_ctimespec.tv_sec),changedNanos:Int64(info.st_ctimespec.tv_nsec))
+        #else
+        return LocalSnapshot(size:UInt64(info.st_size),seconds:Int64(info.st_mtim.tv_sec),nanos:Int64(info.st_mtim.tv_nsec),changedSeconds:Int64(info.st_ctim.tv_sec),changedNanos:Int64(info.st_ctim.tv_nsec))
+        #endif
     }
     public func download(_ remote:String,to local:URL,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
         try download(remote,to:TransferDirectory(root:local.deletingLastPathComponent()),name:local.lastPathComponent,maxBytes:maxBytes,expectedSize:expectedSize,cancel:cancel,progress:progress)

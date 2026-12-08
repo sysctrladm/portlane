@@ -80,11 +80,26 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             do {try startSerial(profile,env:env)} catch {cleanSerial();startupError=error.localizedDescription;ended=true;Diagnostics.shared.record(.serialStartFailed,.error)}
         } else if let host {
             Diagnostics.shared.record(.sshStarted)
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                let standard=Credentials.standardDirectTrust(host)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,!self.ended else{return}
+                    self.startSSH(host,env:env,standard:standard)
+                }
+            }
+        } else {
+            Diagnostics.shared.record(.localStarted,.debug)
+            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+            processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+        }
+    }
+    private func startSSH(_ host:PortlaneCore.Host,env initial:[String:String],standard:Bool) {
+        var env=initial
             do {
                 env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
                 guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
                 env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"
-                if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword) {
+                if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword,standardTrust:standard) {
                     guard !ended else {newBroker.stop();return}
                     newBroker.environment(&env,helper:helper);broker=newBroker
                 }
@@ -94,16 +109,29 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                     allowAgentForwarding:defaults.bool(forKey:"allowAgentForwarding"),
                     allowX11Forwarding:defaults.bool(forKey:"allowX11Forwarding"),
                     allowConfiguredForwarding:defaults.bool(forKey:"allowConfiguredForwarding"))
-                processLaunched = true;terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:HostKeyVerification.arguments(broker?.arguments(args,helper:helper) ?? args,helper:helper,host:host),environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+                let base=broker?.arguments(args,helper:helper) ?? args
+                let environment=env.map { "\($0.key)=\($0.value)" }
+                let credentialEpoch=broker == nil ? nil : LocalVault.shared.epoch
+                let credentialRevision=Credentials.revision(for:host)
+                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                    let configured=HostKeyVerification.arguments(base,helper:helper,host:host)
+                    let trustStillStandard=credentialEpoch == nil || Credentials.standardDirectTrust(host)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self,!self.ended else{return}
+                        if let credentialEpoch, (credentialEpoch != LocalVault.shared.epoch || !Credentials.isCurrent(host,revision:credentialRevision)) {
+                            self.broker?.stop();self.broker=nil;self.cancelled=true;self.ended=true;return
+                        }
+                        // Never launch an isolated password transport without its verified trust hook.
+                        if credentialEpoch != nil && (!trustStillStandard || !configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})) {
+                            self.broker?.stop();self.broker=nil;self.startupError="SSH trust configuration changed. Reconnect and retry.";self.ended=true;return
+                        }
+                        self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:configured,environment:environment,currentDirectory:NSHomeDirectory())
+                    }
+                }
             } catch {
                 broker?.stop(); broker = nil
                 if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;Diagnostics.shared.record(.sshStartFailed,.error)}; ended = true
             }
-        } else {
-            Diagnostics.shared.record(.localStarted,.debug)
-            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-            processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
-        }
     }
     func stop() { files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminal.terminate() }; ended = true; cleanSerial() }
     func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
@@ -150,7 +178,7 @@ final class AppState: ObservableObject {
             let url = directory.appendingPathComponent("hosts.json")
             if FileManager.default.fileExists(atPath:url.path) { workspace = try Transfer.decode(Data(contentsOf:url),format:.json) }; Diagnostics.shared.record(.workspaceLoaded,.debug)
         } catch { Diagnostics.shared.record(.workspaceLoadFailed,.error); loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
-        Credentials.synchronize(workspace)
+        if !loadFailed {Credentials.synchronize(workspace)}
         if !loadFailed {recordAddedOrder(workspace)}
         do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
     }
@@ -200,7 +228,6 @@ final class AppState: ObservableObject {
     }
     func delete(_ host: PortlaneCore.Host, deleteCredentials: Bool) {
         do {
-            if deleteCredentials {try Credentials.prepareRemoval([host])}
             var w = workspace; w.hosts.removeAll{$0.id == host.id}; try persistChecked(w)
             closeSessions(for: [host.id])
             if deleteCredentials && host.serial == nil && !w.hosts.contains(where: { $0.serial == nil && $0.credentialAccount == host.credentialAccount }) {
@@ -213,7 +240,6 @@ final class AppState: ObservableObject {
     func deleteFolder(_ path: String, mode: FolderDeletionMode, deleteCredentials: Bool) {
         do {
             let plan = try FolderDeletionPlan(path: path, mode: mode, from: workspace)
-            if deleteCredentials && mode == .deleteContents {try Credentials.prepareRemoval(plan.credentialHosts)}
             let failures = try plan.apply(deleteCredentials: deleteCredentials, persist: { try self.persistChecked($0) },
                 disconnect: { self.closeSessions(for: $0) },
                 removeCredential: { try Credentials.remove($0) })

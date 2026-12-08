@@ -57,9 +57,29 @@ final class NewFeaturesTests:XCTestCase {
         try withClient(responses){client,folder in let output=folder.appendingPathComponent("download");let previous=Data("existing".utf8);try previous.write(to:output);XCTAssertThrowsError(try client.download("/remote",to:output,cancel:{false},progress:{_ in}));XCTAssertEqual(try Data(contentsOf:output),previous)}
     }
     func testSFTPUploadAndCancellation() throws {
-        var responses=frame{$0.byte(102);$0.u32(1);$0.blob(Data([7]))};responses += status(2,0);responses += status(3,0)
+        func attrs(_ id:UInt32,_ size:UInt64,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(size);$0.u32(mode)}}
+        var responses=attrs(1,0,0o40700);responses += status(2,2)
+        responses += frame{$0.byte(102);$0.u32(3);$0.blob(Data([7]))};responses += status(4,0)
+        responses += attrs(5,5,0o100600);responses += status(6,0);responses += attrs(7,5,0o100600);responses += attrs(8,0,0o40700);responses += status(9,0)
         try withClient(responses){client,folder in let local=folder.appendingPathComponent("input");try Data("hello".utf8).write(to:local);var bytes:UInt64=0;try client.upload(local,to:"/remote",cancel:{false},progress:{bytes=$0});XCTAssertEqual(bytes,5)}
-        try withClient(responses){client,folder in let local=folder.appendingPathComponent("input");try Data("hello".utf8).write(to:local);XCTAssertThrowsError(try client.upload(local,to:"/remote",cancel:{true},progress:{_ in}))}
+        try withClient(Data()){client,folder in let local=folder.appendingPathComponent("input");try Data("hello".utf8).write(to:local);XCTAssertThrowsError(try client.upload(local,to:"/remote",cancel:{true},progress:{_ in}))}
+    }
+    func testSFTPUploadRefusesExistingDestination()throws {
+        func attrs(_ id:UInt32,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(4);$0.u32(mode)}}
+        try withClient(attrs(1,0o40700)+attrs(2,0o100600)){client,folder in
+            let file=folder.appendingPathComponent("input");try Data([1]).write(to:file)
+            XCTAssertThrowsError(try client.upload(file,to:"/remote",cancel:{false},progress:{_ in XCTFail()})){XCTAssertTrue($0.localizedDescription.contains("already exists"))}
+        }
+    }
+    func testSFTPUploadDoesNotPublishWrongSize()throws {
+        func attrs(_ id:UInt32,_ size:UInt64,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(size);$0.u32(mode)}}
+        var responses=attrs(1,0,0o40700)+status(2,2)
+        responses += frame{$0.byte(102);$0.u32(3);$0.blob(Data([7]))};responses += status(4,0)
+        responses += attrs(5,9,0o100600);responses += status(6,0)
+        try withClient(responses){client,folder in
+            let file=folder.appendingPathComponent("input");try Data([1]).write(to:file)
+            XCTAssertThrowsError(try client.upload(file,to:"/remote",cancel:{false},progress:{_ in})){XCTAssertTrue($0.localizedDescription.contains(".part"))}
+        }
     }
     func testNativeSFTPServerIfAvailable() throws {
         let paths=["/usr/libexec/sftp-server","/usr/lib/openssh/sftp-server"]

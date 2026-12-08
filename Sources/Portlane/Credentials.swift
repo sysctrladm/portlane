@@ -5,6 +5,7 @@ import PortlaneCore
 
 enum Credentials {
     private static var accounts=Set<String>()
+    private static var workspaceVerified=false
     private static var liveAccounts:[UUID:String]=[:]
     private static var revisions:[String:UUID]=[:]
     private static var staged = PendingHostPasswords()
@@ -20,6 +21,7 @@ enum Credentials {
         }
     }
     static func synchronize(_ workspace:Workspace) {
+        workspaceVerified=true
         let next=Set(workspace.hosts.filter{$0.passwordPrompt != nil && $0.rememberPassword != false}.map(\.credentialAccount))
         for account in accounts.subtracting(next) {revisions[account]=UUID()}
         accounts=next;staged.retain(accounts:next)
@@ -27,28 +29,35 @@ enum Credentials {
         pruneObsolete()
     }
     static func pruneObsolete() {
+        guard workspaceVerified else{return}
         do {try LocalVault.shared.pruneObsolete(liveAccounts)} catch {Diagnostics.shared.record(.credentialWriteFailed,.error)}
     }
+    static func isCurrent(_ host:PortlaneCore.Host,revision:UUID?)->Bool { accounts.contains(host.credentialAccount) && revisions[host.credentialAccount]==revision }
+    static func revision(for host:PortlaneCore.Host)->UUID? {revisions[host.credentialAccount]}
     static func exists(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.has(host.credentialAccount)}
     static func mayHaveCredential(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.mayHave(host.credentialAccount)}
     // Never switch a host with custom trust sources or proxies into the isolated
     // password transport merely to enable saving. Leave it in native SSH mode.
-    private static func standardDirectTrust(_ host:PortlaneCore.Host)->Bool {
+    static func standardDirectTrust(_ host:PortlaneCore.Host)->Bool {
         guard let helper=Bundle.main.executableURL?.path,let base=try? host.arguments(),host.passwordPrompt != nil else{return false}
         let configured=HostKeyVerification.arguments(base,helper:helper,host:host)
         return configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})
     }
-    static func password(for host:PortlaneCore.Host)throws->String? {
-        guard host.passwordPrompt != nil,host.rememberPassword != false, LocalVault.shared.created,standardDirectTrust(host) else{return nil}
+    static func password(for host:PortlaneCore.Host,standardTrust:Bool)throws->String? {
+        guard host.passwordPrompt != nil,host.rememberPassword != false, LocalVault.shared.created,standardTrust else{return nil}
         guard try VaultConnectionUnlock.mayUseVault(existed:true,accepted:LocalVault.shared.ensureUnlocked(createIfMissing:false)) else{return nil}
         return try LocalVault.shared.password(host.credentialAccount)
     }
-    static func prepareRemoval(_ hosts:[PortlaneCore.Host])throws {
-        if hosts.contains(where:{mayHaveCredential($0)}),try !LocalVault.shared.ensureUnlocked(createIfMissing:false) {throw HostError.invalid("Credential removal cancelled; no hosts were deleted.")}
+    // The deletion checkbox authorizes cleanup. A locked vault does not block
+    // workspace edits; the request is recorded after the workspace commit.
+    static func remove(_ host:PortlaneCore.Host)throws {
+        guard host.serial == nil else{return}
+        staged.remove(host.credentialAccount);revisions[host.credentialAccount]=UUID()
+        try LocalVault.shared.deferRemoval(host.credentialAccount)
+        if workspaceVerified {try LocalVault.shared.pruneObsolete(liveAccounts)}
     }
-    static func remove(_ host:PortlaneCore.Host)throws {try LocalVault.shared.remove(host.credentialAccount);staged.remove(host.credentialAccount);revisions[host.credentialAccount]=UUID()}
-    static func broker(for host:PortlaneCore.Host,useSaved:Bool)throws->PasswordBroker? {
-        guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardDirectTrust(host) else{return nil}
+    static func broker(for host:PortlaneCore.Host,useSaved:Bool,standardTrust:Bool)throws->PasswordBroker? {
+        guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardTrust else{return nil}
         let existed=LocalVault.shared.created
         let accepted=try LocalVault.shared.ensureUnlocked(createIfMissing:true)
         guard try VaultConnectionUnlock.mayUseVault(existed:existed || LocalVault.shared.created,accepted:accepted) else{return nil}

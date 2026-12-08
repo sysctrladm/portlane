@@ -1,4 +1,4 @@
-# Portlane 0.2.20 — Graphite & Mint
+# Portlane 0.2.21 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.20-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.21-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.20 - creation menu and configuration restore"
+git commit -m "Portlane v0.2.21 - backend recovery and transfer safety"
 git push origin main
 ```
 
@@ -162,3 +162,11 @@ The sidebar + menu contains New Local Terminal, New Connection and New Folder, i
 Settings → General → Configuration offers Reset Configuration and Restore Configuration. Choose a `preferences-before-reset-*.plist` or `preferences-before-restore-*.plist` backup (the chooser starts in the Portlane data folder). The application validates the version, allowlisted keys, value types and supported ranges before displaying the confirmation. Restoration replaces the resettable preference set; missing keys return to defaults. Current preferences are saved to a new private `preferences-before-restore-<UUID>.plist` first. If that write fails, nothing is restored. To undo a restoration, select that new backup. Backups are capped at 1 MiB; symlinks and non-regular files are rejected. Restoring security preferences may re-enable SSH forwarding or disable multiline paste confirmation, and the confirmation explicitly warns about these changes. Only trusted local backups should be restored. Existing vault settings, credentials, hosts, folders, scripts, private keys, host keys, host ordering metadata, active connection parameters and history are not replaced. The defaults update is not a multi-key crash-atomic transaction; the recovery copy remains available.
 
 Toolbar glyphs use the shared 15 × 14 pt optical bounds in an 18 × 18 pt slot. Authentication dialogs use consistent action button geometry, and SFTP confirmations use descriptive operation names. The app-owned toolbar, action and dialog labels were reviewed; explanatory sentences and external/system messages retain sentence case. Native visual and interaction acceptance is required. Automatic DMG-only GitHub Releases are unchanged.
+
+## v0.2.21 backend recovery and transfer safety
+
+- Vault mutations use a private interruption marker. The active encrypted file is authoritative; recovery regenerates a biometric-free automatic backup from it only after authenticating the active encrypted index, never silently restoring a previous password database. If backup publication fails after the active commit, the marker remains and recovery retries at the next successful unlock or authorized mutation. If the active file is missing with a marker and backup present, stop and preserve the vault directory for manual recovery; do not delete files to force a new vault. Export an encrypted backup before upgrading. This is process-interruption recovery, not a guaranteed multi-file power-loss transaction. Old backup contents can remain until successful recovery.
+- Explicit credential removals are recorded after workspace commits in a private bounded queue of account identifiers (no password values). Locked-vault edits and deletions do not prompt for unlock solely for cleanup. The next successful unlock prunes queued and obsolete identities; a live matching identity is protected. The workspace and queue are separate files, so a crash between their writes may leave a retained encrypted credential. A failed workspace load does not authorize cleanup.
+- SSH and SFTP configuration lookup and saved-password Test Connection preflight run on worker queues. No persistent trust cache; isolated password connections recheck standard trust before launching. Closing a pending connection or changing the credential epoch/revision discards the pending launch. Native authentication and final vault file commits still use the main thread. Touch ID setting changes derive the master-password key on a worker before native enclave operations.
+- Uploads use exclusive random `.portlane-*.part` names in the destination directory and check local source metadata and remote handle attributes before standard SFTP v3 rename. A compliant server refuses to rename over an existing destination. Remote pathname substitution remains possible under v3; servers that omit required file attributes may fail conservatively. Failed staging files are never automatically deleted: enable Hidden Files and inspect the destination before retrying. An interrupted rename can have an uncertain result.
+- Automatic DMG-only release workflow and vault encryption format are unchanged. Quick Connect credential lookup by endpoint, remaining synchronous storage operations, hardware Touch ID, and full native GUI integration/stress testing remain follow-up work.
