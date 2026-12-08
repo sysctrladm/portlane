@@ -126,8 +126,7 @@ private struct AuthenticationDialogView: View {
         }
         .padding(22).frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .preferredColorScheme(light ? .light : .dark)
+        .portlaneWindowSurface()
         .onAppear {
             if kind != .information && !verifiesServerKey { DispatchQueue.main.async { fieldFocused = true } }
         }

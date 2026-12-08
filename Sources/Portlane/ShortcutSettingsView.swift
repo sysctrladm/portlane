@@ -48,7 +48,7 @@ struct ShortcutSettingsView: View {
             }.padding(.top, 4)
         }
         .sheet(item: $editor) { request in
-            ShortcutEditor(action: request.action, restore: request.restore, stored: $stored)
+            ShortcutEditor(action: request.action, restore: request.restore, stored: $stored).portlaneWindowSurface()
         }
         .sheet(isPresented: $restoringAll) {
             PortlaneConfirmationDialog(title: "Restore All Defaults?", message: "All customized keyboard shortcuts will be replaced with their original assignments.", confirmTitle: "Restore", cancel: { restoringAll = false }, confirm: {

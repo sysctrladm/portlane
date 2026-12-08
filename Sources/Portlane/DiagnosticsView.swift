@@ -111,7 +111,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.10", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
+        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.23", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
         try DiagnosticReport.write(store: store, to: directory, system: system)
     }
 
@@ -233,6 +233,8 @@ private enum DiagnosticSeverity: String, CaseIterable {
 
 struct DiagnosticLogViewer: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("lightTheme") private var light = false
+    @AppStorage("accentColor") private var accent = "54DFBB"
     @AppStorage("diagnosticEnabled") private var enabled = false
     @State private var records: [DiagnosticRecord] = []
     @State private var filter = ""
@@ -245,6 +247,7 @@ struct DiagnosticLogViewer: View {
     @State private var copied = false
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Vault", "Terminal", "Workspace"]
+    private var palette: DiagnosticConsolePalette { .init(light: light) }
     private var filtered: [DiagnosticRecord] {
         let timestamp=ISO8601DateFormatter()
         return records.filter { r in
@@ -258,13 +261,13 @@ struct DiagnosticLogViewer: View {
                 Image(systemName: "terminal").font(.system(size: 16))
                 Text("Application Logs").font(.title2.weight(.semibold))
                 Spacer()
-                Circle().fill(live && enabled ? uiColor("54DFBB") : Color.secondary).frame(width: 7, height: 7)
-                Text(live ? (enabled ? "Live Preview" : "Logging Disabled") : "Paused").font(.caption).foregroundStyle(.secondary)
+                Circle().fill(live && enabled ? Chrome(light: light, accent: accent).green : Color.secondary).frame(width: 7, height: 7)
+                Text(!enabled ? "Logging Disabled" : (live ? "Live Preview" : "Paused")).font(.caption).foregroundStyle(.secondary)
                 Button(live ? "Pause" : "Resume") {
                     live.toggle(); if live { refresh() }
-                }
+                }.disabled(!enabled)
             }
-            TextField("Search Logs…", text: $filter).portlaneField()
+            TextField("Search Logs", text: $filter).portlaneField()
             HStack(spacing: 4) {
                 ForEach(DiagnosticSeverity.allCases, id: \.self) { item in
                     Button { severity = item } label: {
@@ -292,7 +295,12 @@ struct DiagnosticLogViewer: View {
             }
         }.padding(20).frame(width: 720, height: 560)
             .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
+            .portlaneWindowSurface()
             .onAppear { refresh() }
+            .onChange(of: enabled) { _, _ in
+                // A disabled logger cannot be paused. Retained logs remain readable.
+                live = true; refresh()
+            }
             .onReceive(timer) { _ in if live { refresh() } }
             .onChange(of: filter) { _, _ in copied = false }
             .onChange(of: severity) { _, _ in copied = false }
@@ -300,19 +308,28 @@ struct DiagnosticLogViewer: View {
     }
     private func console(_ visible: [DiagnosticRecord]) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    if visible.isEmpty {
-                        Text(records.isEmpty ? "No Logs Recorded" : "No Matching Logs").font(.system(size: 13)).foregroundStyle(uiColor("A2A8B0"))
-                            .frame(maxWidth: .infinity, alignment: .center).padding(.top, 28)
-                    }
-                    ForEach(Array(visible.enumerated()), id: \.offset) { _, r in DiagnosticLogRow(record: r) }
-                    Color.clear.frame(height: 1).id("log-end")
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            }.background(uiColor("17181B"), in: RoundedRectangle(cornerRadius: 6))
-                .clipShape(RoundedRectangle(cornerRadius: 6)).environment(\.colorScheme, .dark)
-                .onChange(of: visible) { _, _ in if follow { proxy.scrollTo("log-end", anchor: .bottom) } }
-                .onChange(of: follow) { _, value in if value { proxy.scrollTo("log-end", anchor: .bottom) } }
+            ZStack {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 9) {
+                        ForEach(Array(visible.enumerated()), id: \.offset) { _, r in
+                            DiagnosticLogRow(record: r, palette: palette)
+                        }
+                        Color.clear.frame(height: 1).id("log-end").accessibilityHidden(true)
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if visible.isEmpty {
+                    Text(records.isEmpty ? "No Logs Recorded" : "No Matching Logs")
+                        .font(.system(size: 13)).foregroundStyle(uiColor(palette.muted))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(uiColor(palette.background), in: RoundedRectangle(cornerRadius: 6))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Chrome(light: light).border, lineWidth: 1).allowsHitTesting(false))
+            .onChange(of: visible) { _, _ in if follow { proxy.scrollTo("log-end", anchor: .bottom) } }
+            .onChange(of: follow) { _, value in if value { proxy.scrollTo("log-end", anchor: .bottom) } }
         }
     }
     private func refresh() {
@@ -330,25 +347,18 @@ struct DiagnosticLogViewer: View {
 
 private struct DiagnosticLogRow: View {
     let record: DiagnosticRecord
-    private var severityColor: Color {
-        switch record.level {
-        case .error: return uiColor("E06C75")
-        case .warning: return uiColor("E5B567")
-        case .info: return uiColor("83C6AC")
-        case .debug: return uiColor("8EAEF5")
-        case .trace: return uiColor("B4A0E5")
-        }
-    }
+    let palette: DiagnosticConsolePalette
+    private var severityColor: Color { uiColor(palette.severity(record.level)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))).monospacedDigit().foregroundStyle(uiColor("A2A8B0")).help(record.date.formatted(date: .abbreviated, time: .complete))
+                Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))).monospacedDigit().foregroundStyle(uiColor(palette.muted)).help(record.date.formatted(date: .abbreviated, time: .complete))
                 Text(record.level.consoleTitle).fontWeight(.medium).foregroundStyle(severityColor)
-                Text(record.event.component.uppercased()).foregroundStyle(uiColor("A2A8B0"))
-                if let id=record.sessionID { Text(String(id.uuidString.prefix(8))).foregroundStyle(uiColor("A2A8B0")).help(id.uuidString).accessibilityLabel("Session " + id.uuidString) }
+                Text(record.event.component.uppercased()).foregroundStyle(uiColor(palette.muted))
+                if let id=record.sessionID { Text(String(id.uuidString.prefix(8))).foregroundStyle(uiColor(palette.muted)).help(id.uuidString).accessibilityLabel("Session " + id.uuidString) }
             }.font(.system(size: 11, design: .monospaced))
             Text(record.event.message + (record.code.map { " (Code \($0))" } ?? ""))
-                .font(.system(size: 13)).foregroundStyle(uiColor("E0E0E0"))
+                .font(.system(size: 13)).foregroundStyle(uiColor(palette.foreground))
         }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
     }
 }

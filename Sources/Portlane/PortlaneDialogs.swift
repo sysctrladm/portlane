@@ -47,7 +47,7 @@ struct PortlaneNewFolderDialog: View {
             if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             PortlaneDialogActions(confirmTitle: "Create", enabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 cancel: { dismiss() }, confirm: submit)
-        }.padding(22).frame(width: 420)
+        }.padding(22).frame(width: 420).portlaneWindowSurface()
             .onAppear { focused = true }
             .onChange(of: name) { _, _ in message = nil }
     }
@@ -69,7 +69,7 @@ struct PortlaneConfirmationDialog: View {
             Text(title).font(.title2.weight(.semibold))
             Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             PortlaneDialogActions(confirmTitle: confirmTitle, destructive: destructive, defaultAction: false, cancel: cancel, confirm: confirm)
-        }.padding(22).frame(width: 440)
+        }.padding(22).frame(width: 440).portlaneWindowSurface()
     }
 }
 
@@ -87,7 +87,7 @@ struct PortlaneNoticeDialog: View {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             PortlaneDialogActions(confirmTitle: "OK", cancelTitle: nil, cancel: close, confirm: close)
-        }.padding(22).frame(width: 440)
+        }.padding(22).frame(width: 440).portlaneWindowSurface()
             .onExitCommand(perform: close)
     }
 }
@@ -111,7 +111,7 @@ struct PortlaneDeleteHostDialog: View {
             Divider()
             PortlaneDialogActions(confirmTitle: "Delete", destructive: true, defaultAction: false, cancel: cancel,
                                   confirm: { confirm(hasCredential && remove) })
-        }.padding(22).frame(width: 460)
+        }.padding(22).frame(width: 460).portlaneWindowSurface()
             .onAppear { remove = defaultRemove; hasCredential = Credentials.mayHaveCredential(host) }
             .onExitCommand(perform: cancel)
     }
@@ -158,7 +158,7 @@ struct PortlaneDeleteFolderDialog: View {
             PortlaneDialogActions(confirmTitle: "Delete", destructive: true, enabled: plan != nil,
                 defaultAction: false, cancel: cancel, confirm: { if plan != nil { confirm(mode, mode == .deleteContents && hasCredential && remove) } })
         }
-        .padding(22).frame(width: 460)
+        .padding(22).frame(width: 460).portlaneWindowSurface()
         .onAppear {
             remove = defaultRemove
             hasCredential = ((try? FolderDeletionPlan(path: path, mode: .deleteContents, from: workspace))?.credentialHosts ?? []).contains { Credentials.mayHaveCredential($0) }

@@ -1,4 +1,4 @@
-# Portlane 0.2.22 — Graphite & Mint
+# Portlane 0.2.23 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.22-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.23-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.22 - performance and quality"
+git commit -m "Portlane v0.2.23 - appearance consistency"
 git push origin main
 ```
 
@@ -180,3 +180,7 @@ Toolbar glyphs use the shared 15 × 14 pt optical bounds in an 18 × 18 pt slot.
 - Coordinate workspace sheets through one presentation route; queue native notices without timer polling. Settings and separate SSH helper dialogs remain distinct.
 - Optional random session IDs correlate structured diagnostic events, including Test Connection; old logs remain readable. No endpoint, host UUID or credential is added.
 - Add session/tab accessibility labels and status values. No new dependencies.
+
+## v0.2.23 application appearance
+
+Application Logs and app-owned SwiftUI dialogs use the native window background and follow the selected Portlane interface appearance. Log console surfaces and semantic severity colors adapt to light/dark mode independently of the terminal theme. The empty state is centered; Pause is unavailable while logging is disabled, but retained records remain readable. Auto-Scroll retains the shared checkbox and defaults to enabled. The native SSH loopback build fix 01 is included.

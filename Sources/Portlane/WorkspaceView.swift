@@ -63,7 +63,7 @@ struct WorkspaceView: View {
     private var c:Chrome { Chrome(light:light,accent:accent) }
     var body: some View {
         workspaceLayout
-            .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route) }
+            .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route).portlaneWindowSurface() }
             .onAppear { reconcileDialogs() }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }

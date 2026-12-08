@@ -45,6 +45,17 @@ private struct PortlaneActionForeground: ViewModifier {
         else { content }
     }
 }
+/// Match the native AppKit dialog surface instead of the default sheet material.
+private struct PortlaneWindowSurface: ViewModifier {
+    @AppStorage("lightTheme") private var light = false
+    func body(content: Content) -> some View {
+        content.background(Color(nsColor: .windowBackgroundColor))
+            .preferredColorScheme(light ? .light : .dark)
+    }
+}
+extension View {
+    func portlaneWindowSurface() -> some View { modifier(PortlaneWindowSurface()) }
+}
 enum AppAppearance {
     static let accents=[("Portlane Mint","54DFBB"),("Emerald","34C759"),("Ocean Blue","64A8F5"),("Lavender","B4A0E5"),("Amber","E5B567"),("Silver","C0C0C0")]
     static let icons = IconPreference.allCases.map { ($0.rawValue, $0.resourceName) }

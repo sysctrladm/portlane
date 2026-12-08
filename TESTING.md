@@ -265,3 +265,10 @@ Native GUI, hardware, and performance tests require macOS; core unit tests do no
 
 - Run `python3 Scripts/test-ssh-loopback.py --self-test` to exercise the SFTP negotiation transport without OpenSSH. The peer must receive INIT while stdin stays open, and the reader must accept fragmented packets and reject truncated, invalid, oversized or timed-out replies.
 - The full native loopback test now keeps stdin open until the complete SFTP VERSION 3 packet arrives, then closes it and checks the process exit status. Failures report the stage, exit status and stderr. All existing SSH trust and authentication assertions remain mandatory.
+
+## v0.2.23 appearance acceptance (macOS)
+
+- In Light and Dark Mode, compare Application Logs against Settings, Trusted Hosts, host editor, folder/script dialogs, SSH authentication, host-key verification, shortcut editor, and SFTP operation dialogs. Check the selected appearance also when the macOS system appearance differs. Native file pickers and Touch ID retain their system styling.
+- With logging disabled, verify Pause is disabled and retained logs remain searchable and copyable. Enable logging, pause/resume, then disable logging while paused and check the status returns to Logging Disabled.
+- Verify both empty states are centered; search, severity/component filters, Auto-Scroll checkbox (default enabled), copying, retention and export still function. Check severity and metadata contrast in each mode. Change the terminal theme independently and verify the log palette is unchanged.
+- Core tests verify the text palette against a minimum 4.5:1 sRGB contrast ratio; actual native window color, GUI rendering and accessibility require macOS acceptance.
