@@ -1,4 +1,4 @@
-# Portlane 0.2.12 — Graphite & Mint
+# Portlane 0.2.13 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.12-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.13-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.12 - vault fields and first-connection passwords"
+git commit -m "Portlane v0.2.13 - collapsible Scripts panel"
 git push origin main
 ```
 
@@ -108,3 +108,7 @@ Main-process vault and paste dialogs use native AppKit target/action controls st
 ## v0.2.12 vault fields and editor passwords
 
 Vault password dialogs use a borderless native secure field inside a 34 pt custom surface, with a single accent focus border and no native blue focus ring. Passwords entered in a saved direct Password-mode host profile with saving enabled are held only in process memory, for up to 30 minutes and one connection attempt. They are bound to the host UUID and endpoint, cleared on vault lock, credential removal, profile identity or saving changes, vault replacement and app exit. The staged value takes priority over the previous vault password; only an authenticated LocalCommand callback can persist it. A repeated password prompt clears the earlier candidate. If it is rejected, the next manually entered password may be saved after authentication. Test Connection stays read-only and does not consume the staged password. Restarting Portlane before the first successful connection requires reentering the password. Custom trust, jump hosts and MFA still use native/manual authentication.
+
+## v0.2.13 Scripts sidebar
+
+The Scripts section starts expanded at one-third of the sidebar height. Click its heading or chevron to collapse it downward to a 34 pt header; the plus button still opens New Script. Drag the horizontal divider to change the expanded fraction from 20% to 50%; double-click to restore one-third. Size and visibility persist locally and resizing the window maintains the fraction. Collapsing does not delete or execute scripts. The divider is adjustable through accessibility actions.

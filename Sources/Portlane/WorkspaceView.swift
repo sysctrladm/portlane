@@ -33,6 +33,9 @@ struct WorkspaceView: View {
     private var sidebarShortcut: ShortcutBinding { ShortcutPreferences(stored: storedShortcuts).binding(for: .sidebar) }
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("sidebarWidth") private var sidebarWidth = 230.0
+    @AppStorage("scriptsPanelExpanded") private var scriptsExpanded = true
+    @AppStorage("scriptsPanelFraction") private var scriptsFraction = ScriptsPanelLayout.defaultFraction
+    @GestureState private var scriptsDragTranslation: Double? = nil
     @AppStorage("lightTheme") private var light = false
     @AppStorage("fontSize") private var fontSize = 14.0
     @AppStorage("accentColor") private var accent = "54DFBB"
@@ -137,27 +140,136 @@ struct WorkspaceView: View {
             }
     }
     var sidebarView: some View {
-        VSplitView {
-            VStack(spacing:0) {
-                HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help(shortcutHint("Settings", .settings))}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                HStack(spacing:0){TextField("Filter Connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:shortcutHint("New Connection", .newConnection),color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
-                    VStack(spacing:9) {
-                        Text("No Saved Connections").font(.system(size:12,weight:.medium))
-                        Text("Add a host or import existing connections in Settings.").font(.system(size:11)).foregroundStyle(c.muted).fixedSize(horizontal:false,vertical:true)
-                        Button("Add Host…"){state.editing=PortlaneCore.Host()}.controlSize(.small)
-                    }.multilineTextAlignment(.center).padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
-                } else {
-                    ScrollView { LazyVStack(alignment:.leading,spacing:0) {
-                        ForEach(tree, id:\.path){folder in folderRow(folder,depth:0)}
-                        ForEach(filteredHosts.filter{$0.folder.isEmpty}){host in hostRow(host,depth:0)}
-                    }.padding(.vertical,6) }.frame(maxHeight:.infinity).onDrop(of:[UTType.text],isTargeted:nil){providers in acceptHostDrop(providers,folder:"",before:nil)}
+        GeometryReader { geometry in
+            let total = Double(geometry.size.height)
+            let fraction = ScriptsPanelLayout.resizedFraction(totalHeight: total, fraction: scriptsFraction,
+                                                               translation: scriptsDragTranslation ?? 0)
+            let height = ScriptsPanelLayout.panelHeight(totalHeight: total, fraction: fraction, expanded: scriptsExpanded)
+            VStack(spacing: 0) {
+                hostsPanel.frame(height: CGFloat(max(0, total - height)))
+                    .clipped()
+                VStack(spacing: 0) {
+                    if scriptsExpanded {
+                        scriptsDivider(totalHeight: total)
+                    }
+                    scriptsHeader
+                    if scriptsExpanded {
+                        scriptsList
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
                 }
-            }.frame(minHeight:170)
-            VStack(spacing:0){HStack{Text("Scripts").font(.system(size:12,weight:.medium)).foregroundStyle(c.muted).padding(.leading,12);Spacer();ToolButton(symbol:"plus",title:"New script",color:c.muted){state.newSnippet=true}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
-                ScrollView{LazyVStack(alignment:.leading,spacing:0){if state.snippets.isEmpty{Text("Reusable Commands and Scripts").font(.system(size:11)).foregroundStyle(c.muted).padding(12)};ForEach(state.snippets){s in HStack(spacing:8){SidebarGlyph(symbol:"doc.text",color:c.green);Text(s.name).lineLimit(1);Spacer();ToolButton(symbol:"arrow.up.doc",title:"Open in composer",color:c.muted){state.composer=s.text;state.composerOpen=true}}.font(.system(size:12)).padding(.leading,12).frame(height:28).contextMenu{Button("Open In Composer"){state.composer=s.text;state.composerOpen=true};Button("Delete",role:.destructive){confirmSnippet=s}}}}}
-            }.frame(minHeight:90,idealHeight:180)
-        }.background(c.panel)
+                .frame(height: CGFloat(height), alignment: .top)
+                .clipped()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .background(c.panel)
+    }
+
+    private var hostsPanel: some View {
+        VStack(spacing:0) {
+            HStack(spacing:0){Text("My Workspace").font(.system(size:13,weight:.semibold)).foregroundStyle(c.green).padding(.leading,12);Spacer();ToolButton(symbol:"terminal",title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true};sortMenu;SettingsLink{Image(systemName:"gearshape").font(.system(size:14,weight:.medium)).foregroundStyle(c.muted).frame(width:30,height:28)}.buttonStyle(.plain).help(shortcutHint("Settings", .settings))}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+            HStack(spacing:0){TextField("Filter Connections…",text:$state.search).textFieldStyle(.plain).font(.system(size:12)).padding(.leading,12).padding(.trailing,4);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){state.newFolder=true};ToolButton(symbol:"plus",title:shortcutHint("New Connection", .newConnection),color:c.muted){state.editing=PortlaneCore.Host()}}.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+            if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
+                VStack(spacing:9) {
+                    Text("No Saved Connections").font(.system(size:12,weight:.medium))
+                    Text("Add a host or import existing connections in Settings.").font(.system(size:11)).foregroundStyle(c.muted).fixedSize(horizontal:false,vertical:true)
+                    Button("Add Host…"){state.editing=PortlaneCore.Host()}.controlSize(.small)
+                }.multilineTextAlignment(.center).padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                ScrollView { LazyVStack(alignment:.leading,spacing:0) {
+                    ForEach(tree, id:\.path){folder in folderRow(folder,depth:0)}
+                    ForEach(filteredHosts.filter{$0.folder.isEmpty}){host in hostRow(host,depth:0)}
+                }.padding(.vertical,6) }.frame(maxHeight:.infinity).onDrop(of:[UTType.text],isTargeted:nil){providers in acceptHostDrop(providers,folder:"",before:nil)}
+            }
+        }
+    }
+
+    private func toggleScripts() {
+        withAnimation(.easeInOut(duration: 0.15)) { scriptsExpanded.toggle() }
+    }
+
+    private var scriptsHeader: some View {
+        let title = scriptsExpanded ? "Collapse Scripts" : "Expand Scripts"
+        return HStack(spacing: 0) {
+            Button(action: toggleScripts) {
+                HStack(spacing: 0) {
+                    Text("Scripts").font(.system(size: 12, weight: .medium)).foregroundStyle(c.muted)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 12)
+                .frame(maxWidth: .infinity, minHeight: CGFloat(ScriptsPanelLayout.headerHeight))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(title)
+            .accessibilityLabel(title)
+            ToolButton(symbol: "plus", title: "New Script", color: c.muted) { state.newSnippet = true }
+            ToolButton(symbol: scriptsExpanded ? "chevron.down" : "chevron.up", title: title, color: c.muted, action: toggleScripts)
+        }
+        .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
+        .overlay(alignment: .top) {
+            if !scriptsExpanded { c.border.frame(height: 1).allowsHitTesting(false) }
+        }
+        .overlay(alignment: .bottom) {
+            if scriptsExpanded { c.border.frame(height: 1).allowsHitTesting(false) }
+        }
+    }
+
+    private func scriptsDivider(totalHeight: Double) -> some View {
+        ZStack {
+            c.panel
+            Rectangle().fill(c.border).frame(height: 1)
+        }
+        .frame(height: CGFloat(ScriptsPanelLayout.dividerHeight))
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($scriptsDragTranslation) { value, translation, _ in
+                translation = Double(value.translation.height)
+            }
+            .onEnded { value in
+                scriptsFraction = ScriptsPanelLayout.resizedFraction(totalHeight: totalHeight, fraction: scriptsFraction,
+                                                                    translation: Double(value.translation.height))
+            })
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            withAnimation(.easeInOut(duration: 0.15)) { scriptsFraction = ScriptsPanelLayout.defaultFraction }
+        })
+        .help("Drag to Resize Scripts; Double-Click to Reset")
+        .accessibilityLabel("Scripts Panel Height")
+        .accessibilityValue("\(Int((ScriptsPanelLayout.normalizedFraction(scriptsFraction) * 100).rounded())) Percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: scriptsFraction = ScriptsPanelLayout.normalizedFraction(ScriptsPanelLayout.normalizedFraction(scriptsFraction) + 0.05)
+            case .decrement: scriptsFraction = ScriptsPanelLayout.normalizedFraction(ScriptsPanelLayout.normalizedFraction(scriptsFraction) - 0.05)
+            @unknown default: break
+            }
+        }
+        .accessibilityAction(named: Text("Restore Default Size")) { scriptsFraction = ScriptsPanelLayout.defaultFraction }
+    }
+
+    private var scriptsList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if state.snippets.isEmpty {
+                    Text("Reusable Commands and Scripts").font(.system(size: 11)).foregroundStyle(c.muted).padding(12)
+                }
+                ForEach(state.snippets) { s in
+                    HStack(spacing: 8) {
+                        SidebarGlyph(symbol: "doc.text", color: c.green)
+                        Text(s.name).lineLimit(1)
+                        Spacer()
+                        ToolButton(symbol: "arrow.up.doc", title: "Open In Composer", color: c.muted) {
+                            state.composer = s.text; state.composerOpen = true
+                        }
+                    }
+                    .font(.system(size: 12)).padding(.leading, 12).frame(height: 28)
+                    .contextMenu {
+                        Button("Open In Composer") { state.composer = s.text; state.composerOpen = true }
+                        Button("Delete", role: .destructive) { confirmSnippet = s }
+                    }
+                }
+            }
+        }
     }
     private var sortMenu:some View {
         Menu { Picker("Sort Folders and Hosts",selection:$state.sortMode){ForEach(["Name (A–Z)","Name (Z–A)","Date added (newest)","Date added (oldest)","Recently opened","Manual"],id:\.self){Text($0.replacingOccurrences(of: "Date added", with: "Date Added").replacingOccurrences(of: "Recently opened", with: "Recently Opened").replacingOccurrences(of: "(newest)", with: "(Newest)").replacingOccurrences(of: "(oldest)", with: "(Oldest)")).tag($0)}} } label:{Image(systemName:"arrow.up.arrow.down").font(.system(size:12)).foregroundStyle(c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort Folders and Hosts")

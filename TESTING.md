@@ -183,3 +183,11 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Save without remembering, change the endpoint or delete the host, lock the vault, or restart before connecting. No stale draft may be sent. Test Connection alone must not persist a password. Check both SSH and SFTP.
 - Verify the vault create/unlock/change/remove/restore dialogs in both themes and with non-default accents. Fields should be 34 pt with a single thin border, no native blue ring, correct keyboard focus, secure masking and inline errors. Confirm Enter and Escape still work, and destructive actions require a click.
 - Native helper self-test covers automatic first-attempt candidate delivery and clearing a rejected staged candidate on retry.
+
+## v0.2.13 Scripts panel acceptance
+
+- With fresh preferences, verify Scripts occupies one-third of the sidebar height including its header and divider. Resize the main window; check that the fraction stays constant.
+- Click the Scripts heading and the down chevron: the header stays at the bottom at 34 pt and the hosts list expands. Click again or use the up chevron to restore the previous fraction. The plus button opens New Script without toggling the panel.
+- Drag the horizontal divider up and down; it should track the pointer, respect the 20–50% range and save the final fraction. Double-click the divider to restore one-third. Test at minimum window size and both sidebar width limits.
+- Quit and reopen in both expanded and minimized states, and hide/show the full sidebar. Verify the fraction and minimized state persist. Test with multiple scripts and scroll both lists. Verify New Script, Open In Composer, and Delete retain their original behavior. No script executes by collapsing or resizing.
+- Check keyboard navigation, VoiceOver divider adjustment/reset and light/dark appearance. Native gesture routing and animation require macOS acceptance testing.
