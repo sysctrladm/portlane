@@ -21,6 +21,7 @@ final class LocalVault: ObservableObject {
     private var envelope:VaultEnvelope?
     private var records:[String:Data]=[:]
     private(set) var epoch=UUID()
+    private var mutation=UUID()
     private var lastUse=ProcessInfo.processInfo.systemUptime
     private var lockFD:Int32 = -1
     private var timer:Timer?
@@ -72,10 +73,18 @@ final class LocalVault: ObservableObject {
         checkTimeout();guard let key else {throw HostError.invalid("The credential vault is locked.")};touch()
         return try records[account].map{try VaultCrypto.decryptPassword($0,account:account,key:key)}
     }
-    private func persist(_ next:VaultEnvelope,backupPrevious:Bool=true)throws {
+    private func persist(_ next:VaultEnvelope)throws {
         try acquire();let data=try VaultCrypto.encode(next)
-        if backupPrevious,let current=envelope {try PrivateFile.write(VaultCrypto.encode(current),to:backup)}
-        try PrivateFile.write(data,to:file)
+        // Retire legacy restore snapshots on the next successful mutation. They
+        // can contain obsolete passwords or a revoked biometric wrapping key.
+        let legacy=directory.appendingPathComponent("credentials.before-restore.vault")
+        if unlink(legacy.path) != 0 && errno != ENOENT {throw HostError.invalid("Cannot retire the old restore backup.")}
+        var recovery=next;recovery.biometric=nil
+        let rollback:Data? = (try? Self.read(file)).flatMap { old in
+            var previous=old;previous.biometric=nil;return try? VaultCrypto.encode(previous)
+        }
+        try VaultCommit.write(active:file,backup:backup,next:data,recovery:VaultCrypto.encode(recovery),rollback:rollback)
+        mutation=UUID()
     }
     func save(_ password:String,account:String)throws {
         checkTimeout();guard let key,var e=envelope else {throw HostError.invalid("The credential vault is locked.")}
@@ -88,17 +97,37 @@ final class LocalVault: ObservableObject {
         guard records[account] != nil else{return};var next=records;next.removeValue(forKey:account)
         e.encryptedIndex=try VaultCrypto.encryptIndex(next,key:key)
         // Do not leave the deleted password in the ordinary rotating backup.
-        try persist(e,backupPrevious:false);records=next;envelope=e;touch()
-        try PrivateFile.write(VaultCrypto.encode(e),to:backup)
+        try persist(e);records=next;envelope=e;touch()
+        
     }
-    func create(password:String)throws {
+    func pruneObsolete(_ live:[UUID:String])throws {
+        guard unlocked,let key,var e=envelope else{return}
+        let next=records.filter { account,_ in CredentialLifecycle.retain(account:account,live:live) }
+        guard next.count != records.count else{return}
+        e.encryptedIndex=try VaultCrypto.encryptIndex(next,key:key);try persist(e);records=next;envelope=e;touch()
+    }
+    func prepareCreate(password:String)throws->VaultModalWork {
         try acquire();guard !created else {throw HostError.invalid("The vault already exists.")}
-        let k=SymmetricKey(size:.bits256),e=try VaultCrypto.create(password:password,key:k)
-        try persist(e,backupPrevious:false);install(e,k,[:])
+        let expected=epoch
+        return {
+            let k=SymmetricKey(size:.bits256),e=try VaultCrypto.create(password:password,key:k)
+            return {
+                guard self.epoch==expected,!self.created else {throw HostError.invalid("Vault changed or locked during creation. Try again.")}
+                try self.persist(e);self.install(e,k,[:])
+            }
+        }
     }
-    func unlock(password:String)throws {
-        try acquire();let e=try Self.read(file),k=try VaultCrypto.unlock(e,password:password),r=try VaultCrypto.index(e,key:k)
-        install(e,k,r)
+    func prepareUnlock(password:String)throws->VaultModalWork {
+        try acquire();let expected=epoch,url=file
+        return {
+            let e:VaultEnvelope,k:SymmetricKey,r:[String:Data]
+            do {e=try Self.read(url);k=try VaultCrypto.unlock(e,password:password);r=try VaultCrypto.index(e,key:k)}
+            catch {throw HostError.invalid("Could not unlock the vault. Check your Master Password or restore an encrypted backup.")}
+            return {
+                guard self.epoch==expected,self.created else {throw HostError.invalid("Vault locked or changed during authentication. Try again.")}
+                self.install(e,k,r);Credentials.pruneObsolete()
+            }
+        }
     }
     var touchIDAvailable:Bool {var error:NSError?;return SecureEnclave.isAvailable && LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:&error)}
     private func biometricKey(_ shared:SharedSecret)->SymmetricKey {shared.hkdfDerivedSymmetricKey(using:SHA256.self,salt:Data("Portlane biometric v1".utf8),sharedInfo:bioAAD,outputByteCount:32)}
@@ -113,7 +142,7 @@ final class LocalVault: ObservableObject {
         guard raw.count==32 else {throw HostError.invalid("Invalid biometric vault key.")}
         let k=SymmetricKey(data:raw),r=try VaultCrypto.index(e,key:k)
         guard epoch == originalEpoch else { throw HostError.invalid("Vault locked or changed during Touch ID authentication.") }
-        install(e,k,r)
+        install(e,k,r);Credentials.pruneObsolete()
     }
     func setBiometric(_ enabled:Bool,password:String)throws {
         checkTimeout();guard let key,var e=envelope else {throw HostError.invalid("Unlock the vault first.")}
@@ -130,46 +159,67 @@ final class LocalVault: ObservableObject {
             e.biometric=VaultEnvelope.Biometric(privateKey:enclave.dataRepresentation,ephemeralPublicKey:ephemeral.publicKey.x963Representation,wrappedKey:try VaultCrypto.seal(key.withUnsafeBytes{Data($0)},key:wrap,aad:bioAAD))
         } else {e.biometric=nil}
         guard unlocked,epoch==originalEpoch else {throw HostError.invalid("Vault locked during authorization.")}
-        try persist(e,backupPrevious:false);envelope=e;biometricEnabled=enabled;epoch=UUID();touch()
-        try PrivateFile.write(VaultCrypto.encode(e),to:backup)
+        try persist(e);envelope=e;biometricEnabled=enabled;epoch=UUID();touch()
+        
     }
-    func changePassword(old:String,new:String)throws {
+    func preparePasswordChange(old:String,new:String)throws->VaultModalWork {
         checkTimeout();guard let key,let e=envelope else {throw HostError.invalid("Unlock the vault first.")}
-        let verified=try VaultCrypto.unlock(e,password:old);_ = try VaultCrypto.index(e,key:verified)
-        let newKey=SymmetricKey(size:.bits256);var updated:[String:Data]=[:]
-        for (account,data) in records {updated[account]=try VaultCrypto.encryptPassword(VaultCrypto.decryptPassword(data,account:account,key:key),account:account,key:newKey)}
-        let next=try VaultCrypto.create(password:new,key:newKey,records:updated)
-        try persist(next,backupPrevious:false);Credentials.clearStaged();install(next,newKey,updated)
-        try PrivateFile.write(VaultCrypto.encode(next),to:backup)
+        let original=records,expected=epoch,revision=mutation
+        return {
+            let verified=try VaultCrypto.unlock(e,password:old);_ = try VaultCrypto.index(e,key:verified)
+            let newKey=SymmetricKey(size:.bits256);var updated:[String:Data]=[:]
+            for (account,data) in original {updated[account]=try VaultCrypto.encryptPassword(VaultCrypto.decryptPassword(data,account:account,key:key),account:account,key:newKey)}
+            let next=try VaultCrypto.create(password:new,key:newKey,records:updated)
+            return {
+                guard self.unlocked,self.epoch==expected,self.mutation==revision else {throw HostError.invalid("Vault changed or locked during password change. Try again.")}
+                try self.persist(next);Credentials.clearStaged();self.install(next,newKey,updated)
+            }
+        }
     }
     func export(to url:URL)throws {
         try acquire();var e=try Self.read(file);e.biometric=nil // portable only by master password
-        guard url.standardizedFileURL != file.standardizedFileURL,url.standardizedFileURL != backup.standardizedFileURL else {throw HostError.invalid("Choose a different backup destination.")}
+        let parent=url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        let vaultRoot=directory.resolvingSymlinksInPath().standardizedFileURL.path
+        guard parent != vaultRoot,!parent.hasPrefix(vaultRoot+"/") else {throw HostError.invalid("Choose a different backup destination.")}
         try PrivateFile.write(VaultCrypto.encode(e),to:url)
     }
-    func restore(from url:URL,password:String)throws {
-        try acquire();var e=try Self.read(url);let k=try VaultCrypto.unlock(e,password:password),r=try VaultCrypto.index(e,key:k)
-        // Validate every record before replacing the current vault.
-        for (account,data) in r {_ = try VaultCrypto.decryptPassword(data,account:account,key:k)}
-        e.biometric=nil
-        if created,let old=try? Self.read(file) {try PrivateFile.write(VaultCrypto.encode(old),to:directory.appendingPathComponent("credentials.before-restore.vault"))}
-        try persist(e,backupPrevious:false);Credentials.clearStaged();install(e,k,r)
-        try PrivateFile.write(VaultCrypto.encode(e),to:backup)
-    }
-    /// Requires the actual master password even when Touch ID has already
-    /// unlocked the vault. Verify the current on-disk envelope, not a cached key.
-    func removeVault(password:String)throws {
+    func prepareRestore(from url:URL,password:String,currentPassword:String?)throws->VaultModalWork {
         try acquire()
-        guard created else {throw HostError.invalid("The credential vault does not exist.")}
-        let current=try Self.read(file)
-        try VaultRemoval.removeFiles(in:directory) {
+        let expected=epoch,revision=mutation,replacing=created,currentURL=file
+        return {
+            // Verify the current on-disk vault before even decrypting the backup.
+            let (e,k,r)=try VaultCommit.authorizeRestore(existing:replacing,verifyCurrent:{
+                guard let currentPassword else {throw HostError.invalid("Current Master Password is required.")}
+                let current=try Self.read(currentURL)
+                do {let verified=try VaultCrypto.unlock(current,password:currentPassword);_ = try VaultCrypto.index(current,key:verified)}
+                catch {throw HostError.invalid("Could not verify the current Master Password. The vault has not been replaced.")}
+            },verifyBackup:{
+                var e=try Self.read(url);let k=try VaultCrypto.unlock(e,password:password),r=try VaultCrypto.index(e,key:k)
+                for (account,data) in r {_ = try VaultCrypto.decryptPassword(data,account:account,key:k)}
+                e.biometric=nil;return (e,k,r)
+            })
+            return {
+                guard self.epoch==expected,self.mutation==revision,self.created==replacing else {throw HostError.invalid("Vault changed or locked during restoration. Try again.")}
+                try self.persist(e);Credentials.clearStaged();self.install(e,k,r);Credentials.pruneObsolete()
+            }
+        }
+    }
+    /// The master password is required even after biometric authentication.
+    func prepareRemoval(password:String)throws->VaultModalWork {
+        try acquire();guard created else {throw HostError.invalid("The credential vault does not exist.")}
+        let expected=epoch,revision=mutation,url=file
+        return {
+            let current=try Self.read(url)
             let verified:SymmetricKey
             do {verified=try VaultCrypto.unlock(current,password:password)}
             catch {throw HostError.invalid("Incorrect Master Password. The vault has not been removed.")}
             _ = try VaultCrypto.index(current,key:verified)
+            return {
+                guard self.epoch==expected,self.mutation==revision,self.created else {throw HostError.invalid("Vault changed or locked during removal. Try again.")}
+                try VaultRemoval.removeFiles(in:self.directory){}
+                self.lock();self.created=false;self.biometricEnabled=false;self.mutation=UUID()
+            }
         }
-        lock() // invalidates queued password candidates and all cached records
-        created=false;biometricEnabled=false
     }
     // A modal master-password prompt lives exclusively in the main application.
     // The askpass subprocess never receives the master password or vault key.
@@ -180,15 +230,12 @@ final class LocalVault: ObservableObject {
         return MainActor.assumeIsolated {
             if created {
                 let biometric: (() throws -> Void)? = biometricEnabled && touchIDAvailable ? { try self.unlockBiometric() } : nil
-                return PortlaneModal.unlockVault(biometric:biometric) { password in
-                    do {try self.unlock(password:password)}
-                    catch {throw HostError.invalid("Could not unlock the vault. Check your Master Password or restore an encrypted backup.")}
-                }
+                return PortlaneModal.unlockVault(biometric:biometric) { password in try self.prepareUnlock(password:password) }
             }
             guard createIfMissing else{return false}
-            return PortlaneModal.passwords(title:"Create Credential Vault",detail:"Use a unique master password of at least 12 characters. If it is forgotten, your saved passwords cannot be recovered. Cancel to connect without saving.",fields:["Master Password","Confirm Master Password"],action:"Create Vault") { values in
+            return PortlaneModal.preparedPasswords(title:"Create Credential Vault",detail:"Use a unique master password of at least 12 characters. If it is forgotten, your saved passwords cannot be recovered. Cancel to connect without saving.",fields:["Master Password","Confirm Master Password"],action:"Create Vault") { values in
                 if let error=VaultPasswordPolicy.confirmationError(values[0],values[1]) {throw HostError.invalid(error)}
-                try self.create(password:values[0])
+                return try self.prepareCreate(password:values[0])
             }
         }
     }
@@ -215,9 +262,9 @@ final class LocalVault: ObservableObject {
             Spacer(minLength:8)
             Button("Change Master Password…"){perform{
                 guard try vault.ensureUnlocked(createIfMissing:false) else{return}
-                _ = PortlaneModal.passwords(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password") { v in
+                _ = PortlaneModal.preparedPasswords(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password") { v in
                     if let error=VaultPasswordPolicy.confirmationError(v[1],v[2]) {throw HostError.invalid(error)}
-                    try vault.changePassword(old:v[0],new:v[1])
+                    return try vault.preparePasswordChange(old:v[0],new:v[1])
                 }
             }}.disabled(!vault.created)
         }
@@ -236,15 +283,16 @@ final class LocalVault: ObservableObject {
         Button("Restore Encrypted Vault…"){perform{
             let panel=NSOpenPanel();panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
             guard panel.runModal() == .OK,let url=panel.url else{return}
-            _ = PortlaneModal.passwords(title:"Restore Encrypted Vault",detail:"Replace the current vault with this backup? The current readable encrypted vault is preserved separately. Enter the backup’s master password.",fields:["Backup Master Password"],action:"Restore",destructive:true) { values in
-                try vault.restore(from:url,password:values[0])
+            let replacing=vault.created
+            _ = PortlaneModal.preparedPasswords(title:"Restore Encrypted Vault",detail:replacing ? "Replace the current vault? Enter both master passwords. Export the current vault first if you want to keep it." : "Enter the backup’s master password.",fields:replacing ? ["Current Master Password","Backup Master Password"] : ["Backup Master Password"],action:"Restore",destructive:true) { values in
+                try vault.prepareRestore(from:url,password:values[replacing ? 1 : 0],currentPassword:replacing ? values[0] : nil)
             }
         }}
         Divider();Text("Remove Vault").font(.headline)
         Text("Remove the local vault and its automatic backups. Saved hosts and exported backups are not removed.").font(.caption).foregroundStyle(.secondary)
         Button("Remove Vault…") { perform {
-            _ = PortlaneModal.passwords(title:"Remove Credential Vault?",detail:"All locally saved passwords and automatic vault backups will be removed. Hosts, folders and active connections will remain. Enter your master password to confirm. Exported backups are not removed.",fields:["Master Password"],action:"Remove Vault",destructive:true) { values in
-                try vault.removeVault(password:values[0])
+            _ = PortlaneModal.preparedPasswords(title:"Remove Credential Vault?",detail:"All locally saved passwords and automatic vault backups will be removed. Hosts, folders and active connections will remain. Enter your master password to confirm. Exported backups are not removed.",fields:["Master Password"],action:"Remove Vault",destructive:true) { values in
+                try vault.prepareRemoval(password:values[0])
             }
         }}.portlanePrimaryAction(destructive:true).disabled(!vault.created)
         Divider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}

@@ -205,3 +205,16 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Check empty password disables Unlock Vault, valid nonempty input enables it, Return submits, Escape cancels, wrong password shows an inline error, and fields/controls are keyboard accessible in both appearances. Test with the selected accent, narrow visible screen, and Retina.
 - Verify serial/key/agent/Automatic Quick Connect modes do not prompt for vault access; first-time vault creation cancellation allows manual login without saving. Overlapping unlock requests must not create another dialog or launch unauthenticated connections. Retry the overlapping request after the first completes.
 - Trigger a screen/sleep lock event while biometric authentication is pending; the stale biometric result must not unlock the vault. Verify host-key changes are still checked, and wrong SSH passwords never overwrite vault credentials.
+
+## v0.2.16 stability acceptance (macOS)
+
+- Restore into an existing vault with the wrong current password, correct backup password: no active-file replacement. Repeat with both correct passwords, and restore into an empty vault. Export any historical backup before the test.
+- Test lock or sleep during a Working… operation; a stale result must not unlock or overwrite the vault. Test unlock/creation/change/removal/restore responsiveness, Enter/Escape and focus. Test Touch ID fallback and native dialogs separately.
+- Inject ordinary backup and active write failures with Stability216Tests; review recovery copies after a real interrupted write. The active file is authoritative; full multi-file crash atomicity is not claimed.
+- Open two app instances (e.g. open -n); the second must not write hosts or scripts. Quit the first and restart the second.
+- Edit an active host's endpoint and reconnect. Delete a host or restore a workspace without it; an old saved tab must not reconnect to that removed profile. Verify saved-password retries, stale callback protection, and old-endpoint credential cleanup.
+- Cancel an existing-vault unlock from SSH and SFTP; no pending tab should remain. Verify Command Composer cannot send before process launch; the red Send confirmation must recheck the target.
+- Make script storage unwritable and save a new script; confirm the editor retains name/text and shows the error. Restore access and retry.
+- Transfer nested directories and multi-file batches. Verify progress never decreases, configured total download cap is respected, exclusive publication never overwrites, and symbolic-link replacements fail. A failed upload may leave partial remote content; do not automatically delete it.
+- Run `python3 Scripts/test-ssh-loopback.py` on macOS CI for real loopback strict host-key and key authentication checks; run the native password-helper self-test and SFTP subsystem tests. These do not replace live GUI/Touch ID/password authentication acceptance.
+- Mount the DMG and check vertical and horizontal optical centering of icons, arrow and labels. Confirm GitHub publishes only the DMG asset.

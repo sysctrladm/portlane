@@ -5,6 +5,7 @@ import PortlaneCore
 
 enum Credentials {
     private static var accounts=Set<String>()
+    private static var liveAccounts:[UUID:String]=[:]
     private static var revisions:[String:UUID]=[:]
     private static var staged = PendingHostPasswords()
     private static var expiryTimer: Timer?
@@ -22,6 +23,11 @@ enum Credentials {
         let next=Set(workspace.hosts.filter{$0.passwordPrompt != nil && $0.rememberPassword != false}.map(\.credentialAccount))
         for account in accounts.subtracting(next) {revisions[account]=UUID()}
         accounts=next;staged.retain(accounts:next)
+        liveAccounts=Dictionary(workspace.hosts.map{($0.id, next.contains($0.credentialAccount) ? $0.credentialAccount : "")},uniquingKeysWith:{first,_ in first})
+        pruneObsolete()
+    }
+    static func pruneObsolete() {
+        do {try LocalVault.shared.pruneObsolete(liveAccounts)} catch {Diagnostics.shared.record(.credentialWriteFailed,.error)}
     }
     static func exists(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.has(host.credentialAccount)}
     static func mayHaveCredential(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.mayHave(host.credentialAccount)}
@@ -46,6 +52,8 @@ enum Credentials {
         let existed=LocalVault.shared.created
         let accepted=try LocalVault.shared.ensureUnlocked(createIfMissing:true)
         guard try VaultConnectionUnlock.mayUseVault(existed:existed || LocalVault.shared.created,accepted:accepted) else{return nil}
+        guard accounts.contains(host.credentialAccount) else {throw HostError.invalid("Host settings changed while unlocking. Reconnect using the current host.")}
+        pruneObsolete()
         let account=host.credentialAccount,epoch=LocalVault.shared.epoch,revision=revisions[account]
         let stagedPassword = staged.take(for:account,now:ProcessInfo.processInfo.systemUptime)
         let draft = useSaved ? stagedPassword : nil

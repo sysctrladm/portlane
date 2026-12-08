@@ -1,5 +1,17 @@
 import AppKit
+import Foundation
 import PortlaneCore
+
+// Prepared work must capture immutable inputs only. The returned commit is
+// invoked on the main thread after the native modal run loop observes completion.
+typealias VaultModalCommit = () throws -> Void
+typealias VaultModalWork = () throws -> VaultModalCommit
+private final class ModalResultBox: @unchecked Sendable {
+    private let lock=NSLock()
+    private var result:Result<VaultModalCommit,Error>?
+    func store(_ value:Result<VaultModalCommit,Error>) {lock.lock();result=value;lock.unlock()}
+    func take()->Result<VaultModalCommit,Error>? {lock.lock();defer{lock.unlock()};let value=result;result=nil;return value}
+}
 
 /// Main-process synchronous decisions use AppKit target/action, not a SwiftUI
 /// hosting tree inside a nested modal event loop. This also avoids holding a
@@ -8,13 +20,13 @@ import PortlaneCore
     private static var active = false
     private static func run(title: String, detail: String, fields: [String], action: String,
                             destructive: Bool, cancel: Bool, compactUnlock: Bool = false, biometric: (() throws -> Void)? = nil,
-                            submit: @escaping ([String]) throws -> Void) -> Bool {
+                            prepare: (([String]) throws -> VaultModalWork)? = nil, submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
         guard !active else { return false }
         active = true
         defer { active = false }
         let dialog = NativePortlaneDialog(title: title, detail: detail, fields: fields, action: action,
-                                         destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, biometric: biometric, submit: submit)
+                                         destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, biometric: biometric, prepare:prepare, submit: submit)
         return dialog.run()
     }
     static func confirm(title: String, message: String, action: String, destructive: Bool = false) -> Bool {
@@ -32,11 +44,15 @@ import PortlaneCore
         run(title: title, detail: detail, fields: fields, action: action,
             destructive: destructive, cancel: true, submit: submit)
     }
+    static func preparedPasswords(title:String,detail:String,fields:[String],action:String,destructive:Bool=false,
+                                  prepare:@escaping ([String])throws->VaultModalWork)->Bool {
+        run(title:title,detail:detail,fields:fields,action:action,destructive:destructive,cancel:true,prepare:prepare){_ in}
+    }
     /// A single native modal owns both password and explicit biometric actions.
-    static func unlockVault(biometric: (() throws -> Void)?, submit: @escaping (String) throws -> Void) -> Bool {
+    static func unlockVault(biometric: (() throws -> Void)?, prepare: @escaping (String) throws -> VaultModalWork) -> Bool {
         run(title: "Unlock Credential Vault", detail: "Unlock your saved connection credentials to continue.",
             fields: ["Master Password"], action: "Unlock Vault", destructive: false, cancel: true,
-            compactUnlock: true, biometric: biometric) { values in try submit(values[0]) }
+            compactUnlock: true, biometric: biometric, prepare:{values in try prepare(values[0])}) {_ in}
     }
 
 }
@@ -62,6 +78,7 @@ private final class DialogSurface: NSView {
     private let cancel: NSButton?
     private let destructive: Bool
     private let submit: ([String]) throws -> Void
+    private let prepare: (([String]) throws -> VaultModalWork)?
     private let light: Bool
     private let compactUnlock: Bool
     private let biometric: (() throws -> Void)?
@@ -73,8 +90,8 @@ private final class DialogSurface: NSView {
     private let padding: CGFloat = 22
 
     init(title: String, detail: String, fields: [String], action: String, destructive: Bool,
-         hasCancel: Bool, compactUnlock: Bool, biometric: (() throws -> Void)?, submit: @escaping ([String]) throws -> Void) {
-        self.destructive = destructive; self.submit = submit
+         hasCancel: Bool, compactUnlock: Bool, biometric: (() throws -> Void)?, prepare: (([String]) throws -> VaultModalWork)?, submit: @escaping ([String]) throws -> Void) {
+        self.destructive = destructive; self.submit = submit; self.prepare = prepare
         self.compactUnlock = compactUnlock; self.biometric = biometric
         width = compactUnlock ? 400 : 460
         light = UserDefaults.standard.bool(forKey: "lightTheme")
@@ -257,6 +274,7 @@ private final class DialogSurface: NSView {
         cancel?.isEnabled = !busy && !finished
         fingerprint?.isEnabled = !busy && !finished
         confirm.alphaValue = confirm.isEnabled ? 1 : 0.5
+        inputs.forEach{if $0.isEditable != (!busy && !finished) {$0.isEditable = !busy && !finished}}
     }
     @objc private func acceptBiometric(_ sender: Any?) {
         guard !busy, !finished, let biometric else { return }
@@ -280,18 +298,42 @@ private final class DialogSurface: NSView {
     }
     @objc private func accept(_ sender: Any?) {
         guard !busy, !finished, confirm.isEnabled else { return }
-        busy = true; updateActions()
-        defer { busy = false; updateActions() }
-        // End field editing before reading stringValue; the active field editor
-        // otherwise can still hold the latest typed password.
+        // Commit the field editor before disabling inputs.
         _ = panel.makeFirstResponder(nil)
-        do { try submit(inputs.map(\.stringValue)); finish(true) }
-        catch {
-            errorMessage = error.localizedDescription
-            layout()
-            _ = panel.makeFirstResponder(inputs.first.map { $0 as NSView } ?? confirm)
-            highlightField(inputs.first)
-        }
+        let values=inputs.map(\.stringValue)
+        busy = true; updateActions()
+        do {
+            if let prepare {
+                let work=try prepare(values)
+                errorLabel.textColor = .secondaryLabelColor
+                errorMessage="Working…";layout()
+                let result=ModalResultBox()
+                DispatchQueue.global(qos:.userInitiated).async {result.store(Result{try work()})}
+                // AppKit modal mode is explicit: a normal main-queue callback
+                // alone need not be drained during a synchronous modal loop.
+                let timer=Timer(timeInterval:0.05,repeats:true){[weak self] timer in
+                    guard let value=result.take() else{return};timer.invalidate()
+                    MainActor.assumeIsolated {self?.complete(value)}
+                }
+                RunLoop.main.add(timer,forMode:.modalPanel)
+                RunLoop.main.add(timer,forMode:.common)
+                return
+            }
+            try submit(values);finish(true)
+        } catch {showFailure(error)}
+        busy=false;updateActions()
+    }
+    private func complete(_ result:Result<VaultModalCommit,Error>) {
+        guard !finished else{return}
+        do {try result.get()();finish(true)} catch {showFailure(error)}
+        busy=false;updateActions()
+    }
+    private func showFailure(_ error:Error) {
+        busy=false;updateActions()
+        errorLabel.textColor=light ? nativeColor("B42332") : nativeColor("E06C75")
+        errorMessage=error.localizedDescription;layout()
+        _ = panel.makeFirstResponder(inputs.first.map{$0 as NSView} ?? confirm)
+        highlightField(inputs.first)
     }
     @objc private func reject(_ sender: Any?) { if !busy { finish(false) } }
     private func finish(_ accepted: Bool) {

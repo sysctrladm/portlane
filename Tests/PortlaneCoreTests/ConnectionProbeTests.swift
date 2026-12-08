@@ -46,9 +46,9 @@ final class ConnectionProbeTests: XCTestCase {
     }
     func testReconnectPolicy() {
         XCTAssertTrue(ReconnectPolicy.useSavedPassword(previouslyAllowed: true, usedSavedPassword: true, exitCode: 0, startupFailed: false))
-        XCTAssertFalse(ReconnectPolicy.useSavedPassword(previouslyAllowed: true, usedSavedPassword: true, exitCode: 255, startupFailed: false))
+        XCTAssertTrue(ReconnectPolicy.useSavedPassword(previouslyAllowed: true, usedSavedPassword: true, exitCode: 255, startupFailed: false))
         XCTAssertFalse(ReconnectPolicy.useSavedPassword(previouslyAllowed: false, usedSavedPassword: false, exitCode: 255, startupFailed: false))
-        XCTAssertFalse(ReconnectPolicy.useSavedPassword(previouslyAllowed: true, usedSavedPassword: false, exitCode: nil, startupFailed: true))
+        XCTAssertTrue(ReconnectPolicy.useSavedPassword(previouslyAllowed: true, usedSavedPassword: false, exitCode: nil, startupFailed: true))
         XCTAssertTrue(ReconnectPolicy.useSavedPassword(previouslyAllowed: true, usedSavedPassword: false, exitCode: 255, startupFailed: false))
     }
 }

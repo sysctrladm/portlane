@@ -23,11 +23,16 @@ public enum ConnectionProbe {
     }
 }
 
-/// A failed saved-password attempt must not retry the same secret forever.
+/// Exit 255 is not evidence of password rejection. A new explicit reconnect
+/// may try saved credentials; the broker delivers each secret only once.
 public enum ReconnectPolicy {
+    public static func resolve(_ previous: Host?, wasSaved: Bool, workspace: Workspace) throws -> Host? {
+        guard let previous else{return nil}
+        if let latest=workspace.hosts.first(where:{$0.id==previous.id}) {return latest}
+        if wasSaved {throw HostError.invalid("The saved host no longer exists.")}
+        return previous
+    }
     public static func useSavedPassword(previouslyAllowed: Bool, usedSavedPassword: Bool, exitCode: Int32?, startupFailed: Bool) -> Bool {
-        if startupFailed { return false }
-        if exitCode == 255 { return previouslyAllowed && !usedSavedPassword }
-        return true
+        return previouslyAllowed
     }
 }

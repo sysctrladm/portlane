@@ -377,7 +377,7 @@ struct SettingsView: View {
                 }
             }
             Toggle("Show Hidden Files", isOn: $sftpHidden).toggleStyle(PortlaneCheckboxStyle())
-            FormRow("Download Limit") {FormChoice(title:"Download Limit Per File",selection:$sftpMaxDownloadGiB,options:[1,10,50,100,500,1024].map{($0,"\($0) GiB per file")})}
+            FormRow("Download Limit") {FormChoice(title:"Download Limit Per Batch",selection:$sftpMaxDownloadGiB,options:[1,10,50,100,500,1024].map{($0,"\($0) GiB per batch")})}
             Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
         case "Connections":
             Text("System OpenSSH").font(.headline)
@@ -404,7 +404,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.15 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.16 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

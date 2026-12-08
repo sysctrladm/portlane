@@ -51,7 +51,8 @@ final class NewFeaturesTests:XCTestCase {
     }
     func testSFTPDownloadAndNoOverwrite() throws {
         let payload=Data("binary\0data".utf8)
-        var responses=frame{$0.byte(102);$0.u32(1);$0.blob(Data([7]))};responses += frame{$0.byte(103);$0.u32(2);$0.blob(payload)};responses += status(3,1);responses += status(4,0)
+        func attrs(_ id:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(UInt64(payload.count));$0.u32(0o100600)}}
+        var responses=attrs(1);responses += frame{$0.byte(102);$0.u32(2);$0.blob(Data([7]))};responses += attrs(3);responses += frame{$0.byte(103);$0.u32(4);$0.blob(payload)};responses += status(5,1);responses += status(6,0)
         try withClient(responses){client,folder in let output=folder.appendingPathComponent("download");try client.download("/remote",to:output,cancel:{false},progress:{_ in});XCTAssertEqual(try Data(contentsOf:output),payload)}
         try withClient(responses){client,folder in let output=folder.appendingPathComponent("download");let previous=Data("existing".utf8);try previous.write(to:output);XCTAssertThrowsError(try client.download("/remote",to:output,cancel:{false},progress:{_ in}));XCTAssertEqual(try Data(contentsOf:output),previous)}
     }

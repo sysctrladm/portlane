@@ -1,4 +1,4 @@
-# Portlane 0.2.15 — Graphite & Mint
+# Portlane 0.2.16 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.15-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.16-update.zip
+git rm --ignore-unmatch Sources/Portlane/SavedCredentialsView.swift Sources/PortlaneCore/CredentialMigration.swift Tests/PortlaneCoreTests/CredentialMigrationTests.swift
 git status
 git add .
-git commit -m "Portlane v0.2.15 - compact vault unlock and Touch ID"
+git commit -m "Portlane v0.2.16 - security and stability"
 git push origin main
 ```
 
@@ -120,3 +121,17 @@ Scripts and Command Composer now share a 34 pt header height and aligned bottom 
 ## v0.2.15 compact vault unlock
 
 The same native AppKit unlock panel is used from Settings and eligible saved password SSH/SFTP connections (and read-only credential tests). Its 400 pt width, compact icon/title, 34 pt secure password field, optional trailing Touch ID icon, and inline errors follow the app's chosen accent. Touch ID runs only when explicitly selected; a failed/cancelled system prompt leaves the password panel open. Empty passwords cannot be submitted. Cancel on an existing locked vault stops the pending connection; cancel on first-time vault creation still allows manual connection without saving. A single unlock dialog is allowed at a time: overlapping connection requests fail closed and can be retried, not silently sent to manual authentication. After successful unlock the original connection continues with its normal host-key checks and password delivery. Quick Connect retains automatic SSH authentication and does not look up credentials by endpoint alone; vault access requires the existing saved direct Password-mode profile eligibility. Native rendering, Touch ID and real SSH/SFTP continuation remain manual acceptance tests.
+
+## v0.2.16 security, stability and performance
+
+- **Vault restore:** replacing an existing vault requires both the current vault master password and the backup master password. A wrong current password or unreadable current vault blocks replacement. Export the current vault separately before restoration if needed. An intentionally absent vault requires only the backup password.
+- **Vault storage:** the active file is authoritative. Prepare an encrypted recovery copy before atomically replacing the active file; there is no required backup write after the active commit. Ordinary active-write failures attempt to restore the prior recovery copy. A power loss between file renames or a failed rollback can still leave a newer recovery copy; do not treat the pair as a fully crash-atomic database. Local automatic backups are now latest-state, master-password-only recovery copies (not historical versions). The old before-restore snapshot is removed on a subsequent mutation. Exported backups are unchanged and may retain previous credentials.
+- **Vault UI:** expensive password derivation and preparation for creation, unlocking, master-password change, restore and removal run on a worker. The native modal shows Working…; controls remain disabled until completion. Final storage commit, ordinary saves and Touch ID operations still use the main thread. Epoch and mutation checks prevent stale prepared operations from being committed after lock or changes. A timeout can invalidate an operation; retry.
+- **Credential lifecycle:** old endpoint/username or disabled-saving records for live host UUIDs are pruned when the vault is accessible; intentionally retained deleted-host credentials remain. Failed cleanup is diagnosed and retried on later eligible operations. Reconnect resolves the latest profile by UUID; deleted profiles are rejected, and explicit reconnect may use the saved password even after exit 255. Existing active sessions remain on their original configuration. Cancelled existing-vault unlocks close pending SSH/SFTP sessions.
+- **Workspace:** hosts and scripts have a process-lifetime advisory writer lock. Another v0.2.16 instance cannot commit those files. Older versions do not honor the new lock; quit the old application before opening the new one. Cross-store transactions and external file edits are not covered. Failed script saves keep the editor and text open, with an inline error.
+- **SFTP:** recursive local file and directory access uses pinned directory descriptors, relative openat/mkdirat/fstatat/linkat calls, and no-follow descendant checks. An explicitly selected local root can be a symlink. Remote LSTAT/FSTAT checks reject links/nonregular files and obvious attribute changes. SFTP v3 has no portable remote descriptor-relative open or inode identity; same-attribute remote replacements and races in shared writable local destinations cannot be ruled out. Failed uploads may leave partial remote files; automatic pathname cleanup was removed to avoid deleting a replacement. The existing download limit now applies to the entire selected batch (not per file). Progress is monotonic and normally updates at most ten times per second, with an extra update at each completed top-level item; nested folder progress advances on top-level completion.
+- **Command Composer:** Send is disabled until a terminal process has launched (serial must be ready). The confirmation uses the shared destructive red action and the target is checked again before sending. Users must still verify that SSH has reached the intended shell prompt.
+- **Installer:** keep 600 × 270 pt window and 96 pt icons; move both Finder icon coordinates and the arrow upward by 29 pt. Actual Finder rendering still needs macOS acceptance.
+- **Testing:** native localhost OpenSSH key-authentication and strict trust checks are added to macOS CI alongside the existing helper self-test and SFTP subsystem tests. The loopback fixture uses only disposable keys and a temporary localhost sshd; it skips if native binaries are missing. Physical Touch ID and full GUI-driven password/host-key handshakes still require a Mac. The release remains DMG-only.
+
+The three obsolete source/test files named in the update instructions were removed. ZIP extraction alone cannot delete existing files; run the git rm command after extracting the update. No application data is removed by that command.

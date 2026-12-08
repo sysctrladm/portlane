@@ -47,6 +47,7 @@ struct WorkspaceView: View {
     @State private var resizeStart:Double?
     @State private var snippetName = ""
     @State private var snippetText = ""
+    @State private var snippetError: String?
     @State private var confirmHost:PortlaneCore.Host?
     @State private var confirmFolder:String?
     @State private var confirmSnippet:Snippet?
@@ -96,7 +97,7 @@ struct WorkspaceView: View {
         .sheet(isPresented:$state.quickConnect){QuickConnectView(state:state)}
         .sheet(item:$state.editing){host in HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)})}
         .sheet(isPresented: $state.newFolder) { PortlaneNewFolderDialog { try state.addFolder($0) } }
-        .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {state.newSnippet=false}, confirm: {state.saveSnippets(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";state.newSnippet=false})}.padding(20).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))}
+        .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(20).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))}
     }
     private var workspaceDeletionDialogs: some View {
         workspaceSheets
@@ -132,10 +133,10 @@ struct WorkspaceView: View {
                 PortlaneNoticeDialog(title: "Portlane", message: state.error ?? "", close: { state.error = nil })
             }
             .sheet(isPresented: Binding(get: { pendingCommand != nil }, set: { if !$0 { clearPendingCommand() } })) {
-                PortlaneConfirmationDialog(title: "Send commands to terminal?",
+                PortlaneConfirmationDialog(title: "Send Commands To Terminal?",
                     message: "Target: \(pendingSession?.title ?? "terminal"). Confirm that the target is at a shell prompt. Commands will execute immediately.",
-                    confirmTitle: "Send", cancel: clearPendingCommand, confirm: {
-                        if let command = pendingCommand { pendingSession?.stage(command) }
+                    confirmTitle: "Send", destructive: true, cancel: clearPendingCommand, confirm: {
+                        if let command = pendingCommand, let session=pendingSession, session.canSend {session.stage(command)}
                         clearPendingCommand()
                     })
             }
@@ -402,7 +403,7 @@ struct WorkspaceView: View {
                         pendingSession = state.selectedSession
                         pendingCommand = state.composer.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r") + "\r"
                     }
-                    .disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)
+                    .disabled(state.selectedSession?.canSend != true || state.composer.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }.controlSize(.small).padding(8)
             }
         }

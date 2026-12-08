@@ -128,35 +128,39 @@ public final class SFTPClient {
     public func remove(_ path:String,directory:Bool) throws {try status(directory ? 15 : 13){$0.string(path)}}
     public func rename(_ source:String,to destination:String) throws {try status(18){$0.string(source);$0.string(destination)}}
     public func upload(_ local:URL,to remote:String,cancel:()->Bool,progress:(UInt64)->Void) throws {
-        let fd=open(local.path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd>=0 else {throw SFTPError.protocolError("Cannot open local file safely.")}
-        let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? file.close()}
-        #if canImport(Darwin)
-        var info=Darwin.stat()
-        #else
-        var info=Glibc.stat()
-        #endif
-        guard fstat(fd,&info)==0,(info.st_mode & S_IFMT)==S_IFREG else {throw SFTPError.protocolError("Local source is not a regular file.")}
+        try upload(TransferDirectory(root:local.deletingLastPathComponent()),name:local.lastPathComponent,to:remote,cancel:cancel,progress:progress)
+    }
+    public func upload(_ directory:TransferDirectory,name:String,to remote:String,cancel:()->Bool,progress:(UInt64)->Void) throws {
+        let file=try directory.openFile(name);defer{try? file.close()}
         // WRITE | CREAT | EXCL: never silently replace a remote file.
         let h=try handle(3){$0.string(remote);$0.u32(0x2|0x8|0x20);$0.u32(0)};var complete=false
-        defer{if !complete {try? close(h);try? remove(remote,directory:false)}}
+        // SFTP v3 cannot unlink by handle. Do not delete a potentially replaced
+        // remote pathname on failure; report the possibility of a partial file.
+        defer{if !complete {try? close(h)}}
         var offset:UInt64=0
         while let chunk=try file.read(upToCount:32768),!chunk.isEmpty {if cancel(){throw SFTPError.cancelled};try status(6){$0.blob(h);$0.u64(offset);$0.blob(chunk)};offset += UInt64(chunk.count);progress(offset)}
         try close(h);complete=true
     }
     public func download(_ remote:String,to local:URL,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
-        if let expectedSize {
-            guard expectedSize<=maxBytes else {throw SFTPError.protocolError("Download exceeds configured per-file limit.")}
-            if let available=try? local.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity,available>=0,expectedSize>UInt64(available) {throw SFTPError.protocolError("Insufficient local disk space.")}
-        }
+        try download(remote,to:TransferDirectory(root:local.deletingLastPathComponent()),name:local.lastPathComponent,maxBytes:maxBytes,expectedSize:expectedSize,cancel:cancel,progress:progress)
+    }
+    public func download(_ remote:String,to directory:TransferDirectory,name:String,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
+        try TransferDirectory.validate(name)
+        if let expectedSize,expectedSize>maxBytes {throw SFTPError.protocolError("Download exceeds configured batch limit.")}
+        let before=try stat(remote)
+        guard before.regular,!before.symlink else {throw SFTPError.protocolError("Remote source is not a regular file.")}
+        if let expected=before.size ?? expectedSize,expected>maxBytes {throw SFTPError.protocolError("Download exceeds configured batch limit.")}
         let h=try handle(3){$0.string(remote);$0.u32(1);$0.u32(0)};defer{try? close(h)}
-        // Exclusive creation protects existing local files, including symlinks.
-        let temp=local.deletingLastPathComponent().appendingPathComponent(".portlane-\(UUID().uuidString).part")
-        let fd=open(temp.path,O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,0o600)
-        guard fd>=0 else {throw SFTPError.protocolError("Cannot create local temporary file safely.")}
-        defer{try? FileManager.default.removeItem(at:temp)}
-        let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true);defer{try? file.close()};var offset:UInt64=0
-        while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};guard offset<=maxBytes,UInt64(chunk.count)<=maxBytes-offset else {throw SFTPError.protocolError("Download exceeds configured per-file limit.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
-        try file.close();try FileManager.default.linkItem(at:temp,to:local)
+        var (kind,attributes)=try request(8){$0.blob(h)}
+        try check(kind,&attributes,105)
+        let opened=try attributes.attrs(name)
+        guard opened.regular,opened.size==before.size,opened.modified==before.modified else {throw SFTPError.protocolError("Remote source changed while opening.")}
+        let temp=".portlane-\(UUID().uuidString).part"
+        let file=try directory.createTemporary(temp)
+        defer{try? file.close();directory.removeTemporary(temp)}
+        var offset:UInt64=0
+        while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};guard offset<=maxBytes,UInt64(chunk.count)<=maxBytes-offset else {throw SFTPError.protocolError("Download exceeds configured batch limit.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
+        guard opened.size.map({$0==offset}) ?? true else {throw SFTPError.protocolError("Remote file size changed during download.")}
+        try file.close();try directory.publish(temp,to:name)
     }
 }

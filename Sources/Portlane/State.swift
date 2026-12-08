@@ -9,6 +9,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     let id = UUID()
     let host: PortlaneCore.Host?
     let isSFTP: Bool
+    var savedProfile = false
     var isSerial: Bool { host?.serial != nil }
     @Published private(set) var serialReady = false
     private var serialDirectory: String?
@@ -28,7 +29,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         }),let helper=Bundle.main.executableURL?.path else {throw HostError.invalid("Unable to create serial session.")}
         serialDirectory=directory
         let args=try profile.arguments(breakPath:directory+"/break")
-        terminal.startProcess(executable:helper,args:args,environment:env.map{"\($0.key)=\($0.value)"},currentDirectory:NSHomeDirectory())
+        processLaunched = true;terminal.startProcess(executable:helper,args:args,environment:env.map{"\($0.key)=\($0.value)"},currentDirectory:NSHomeDirectory())
         Diagnostics.shared.record(.serialStarted)
         serialTimer=Timer.scheduledTimer(withTimeInterval:0.15,repeats:true){[weak self] timer in
             guard let self else {timer.invalidate();return}
@@ -37,7 +38,6 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         }
     }
     private let allowSavedPassword: Bool
-    private(set) var usedSavedPassword = false
     private var broker: PasswordBroker?
     @Published var startupError: String?
     let terminal: LocalProcessTerminalView
@@ -46,6 +46,9 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     @Published var ended = false
     @Published var exitCode: Int32?
     @Published private(set) var started = false
+    @Published private(set) var processLaunched = false
+    @Published private(set) var cancelled = false
+    var canSend: Bool { !isSFTP && processLaunched && !ended && (!isSerial || serialReady) }
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") + (isSerial ? " — Serial" : "") }
     init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true) {
         self.allowSavedPassword = allowSavedPassword
@@ -80,7 +83,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"
                 if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword) {
                     guard !ended else {newBroker.stop();return}
-                    newBroker.environment(&env,helper:helper);broker=newBroker;usedSavedPassword=newBroker.hasSavedPassword
+                    newBroker.environment(&env,helper:helper);broker=newBroker
                 }
                 guard !ended else {return}
                 let defaults=UserDefaults.standard
@@ -88,22 +91,19 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                     allowAgentForwarding:defaults.bool(forKey:"allowAgentForwarding"),
                     allowX11Forwarding:defaults.bool(forKey:"allowX11Forwarding"),
                     allowConfiguredForwarding:defaults.bool(forKey:"allowConfiguredForwarding"))
-                terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:HostKeyVerification.arguments(broker?.arguments(args,helper:helper) ?? args,helper:helper,host:host),environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+                processLaunched = true;terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:HostKeyVerification.arguments(broker?.arguments(args,helper:helper) ?? args,helper:helper,host:host),environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
             } catch {
                 broker?.stop(); broker = nil
-                startupError = error.localizedDescription; ended = true; Diagnostics.shared.record(.sshStartFailed,.error)
+                if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;Diagnostics.shared.record(.sshStartFailed,.error)}; ended = true
             }
         } else {
             Diagnostics.shared.record(.localStarted,.debug)
             let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-            terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+            processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
         }
     }
-    var shouldUseSavedPasswordOnReconnect: Bool {
-        ReconnectPolicy.useSavedPassword(previouslyAllowed: allowSavedPassword, usedSavedPassword: usedSavedPassword, exitCode: exitCode, startupFailed: startupError != nil)
-    }
-    func stop() { files?.stop(); broker?.stop(); broker = nil; if started && !ended { if isSerial {serialTerminationPending = true}; terminal.terminate() }; ended = true; cleanSerial() }
-    func stage(_ text: String) { guard !isSFTP, !ended, started else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
+    func stop() { files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminal.terminate() }; ended = true; cleanSerial() }
+    func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { Diagnostics.shared.record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
@@ -134,7 +134,7 @@ final class AppState: ObservableObject {
     @Published var composerOpen = false
     private let directory = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane",isDirectory:true)
     private var loadFailed = false
-    var workspaceAvailableForCredentialManagement: Bool { !loadFailed }
+    private var storageLock: StorageLock?
     private var snippetsLoadFailed = false
     init() {
         activePane = panes[0].id
@@ -142,16 +142,17 @@ final class AppState: ObservableObject {
         Diagnostics.shared.record(.applicationStarted)
         do {
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            storageLock = try StorageLock(directory:directory)
             try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:directory.path)
             let url = directory.appendingPathComponent("hosts.json")
             if FileManager.default.fileExists(atPath:url.path) { workspace = try Transfer.decode(Data(contentsOf:url),format:.json) }; Diagnostics.shared.record(.workspaceLoaded,.debug)
         } catch { Diagnostics.shared.record(.workspaceLoadFailed,.error); loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
         Credentials.synchronize(workspace)
-        recordAddedOrder(workspace)
+        if !loadFailed {recordAddedOrder(workspace)}
         do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
     }
     func persistChecked(_ new: Workspace) throws {
-        guard !loadFailed else { throw HostError.invalid("Host storage is unavailable. Back up and repair hosts.json before saving.") }
+        guard storageLock != nil, !loadFailed else { throw HostError.invalid("Host storage is unavailable. Back up and repair hosts.json before saving.") }
         let url = directory.appendingPathComponent("hosts.json")
         let encoded = try Transfer.encode(new,format:.json)
         if FileManager.default.fileExists(atPath:url.path) {
@@ -213,8 +214,8 @@ final class AppState: ObservableObject {
         for id in hostIDs { lastOpened.removeValue(forKey: id.uuidString) }
         UserDefaults.standard.set(lastOpened, forKey: "lastOpened")
     }
-    func saveSnippets(_ list:[Snippet]) { do {
-        guard !snippetsLoadFailed else { throw HostError.invalid("Script storage is unavailable; restore snippets.json before saving.") }
+    func saveSnippetsChecked(_ list:[Snippet]) throws {
+        guard storageLock != nil, !snippetsLoadFailed else { throw HostError.invalid("Script storage is unavailable; restore snippets.json before saving.") }
         let url = directory.appendingPathComponent("snippets.json")
         if FileManager.default.fileExists(atPath:url.path) {
             let old = try Data(contentsOf:url); _ = try JSONDecoder().decode([Snippet].self,from:old)
@@ -222,10 +223,13 @@ final class AppState: ObservableObject {
             try PrivateFile.write(old,to:backup)
         }
         try PrivateFile.write(JSONEncoder().encode(list),to:url)
-        snippets = list } catch { self.error = error.localizedDescription } }
+        snippets = list
+    }
+    func saveSnippets(_ list:[Snippet]) { do {try saveSnippetsChecked(list)} catch {self.error=error.localizedDescription} }
     var hasWorkspaceBackup:Bool {FileManager.default.fileExists(atPath:directory.appendingPathComponent("hosts.previous.json").path)}
     var hasScriptBackup:Bool {FileManager.default.fileExists(atPath:directory.appendingPathComponent("snippets.previous.json").path)}
     func restorePrevious(scripts:Bool)throws {
+        guard storageLock != nil else {throw HostError.invalid("Workspace is locked by another instance.")}
         let stem=scripts ? "snippets" : "hosts"
         let url=directory.appendingPathComponent(stem+".json")
         let data=try Data(contentsOf:directory.appendingPathComponent(stem+".previous.json"))
@@ -246,6 +250,7 @@ final class AppState: ObservableObject {
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
         let i = panes.firstIndex{$0.id == (paneID ?? activePane)} ?? 0
         let session = Session(host:host,sftp:sftp)
+        session.savedProfile = host.map { value in workspace.hosts.contains(where:{$0.id==value.id}) } ?? false
         observe(session)
         if let host { lastOpened[host.id.uuidString]=Date().timeIntervalSince1970;UserDefaults.standard.set(lastOpened,forKey:"lastOpened") }
         var updated = panes
@@ -253,11 +258,17 @@ final class AppState: ObservableObject {
         panes = updated; activePane = updated[i].id
     }
     func reconnect(_ session:Session,in pane:UUID) {
-        if let serial=session.host?.serial, panes.flatMap(\.sessions).contains(where:{$0.id != session.id && !$0.ended && $0.host?.serial?.device == serial.device}) {self.error="This serial device is already open in Portlane.";return}
+        let currentHost:PortlaneCore.Host?
+        do {currentHost=try ReconnectPolicy.resolve(session.host,wasSaved:session.savedProfile,workspace:workspace)}
+        catch {self.error=error.localizedDescription;return}
+        if let serial=currentHost?.serial, panes.flatMap(\.sessions).contains(where:{$0.id != session.id && !$0.ended && $0.host?.serial?.device == serial.device}) {self.error="This serial device is already open in Portlane.";return}
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else { return }
         if session.isSerial && session.started && !session.ended {session.stop()}
         if session.serialStopping {self.error="The previous serial session is closing. Reconnect after the port has been released.";return}
-        let replacement = Session(host:session.host,sftp:session.isSFTP,allowSavedPassword:session.shouldUseSavedPasswordOnReconnect)
+        if session.isSFTP && currentHost?.serial != nil {self.error="This host is now a serial profile. Open it from the host list.";return}
+        do {try currentHost?.validate()} catch {self.error=error.localizedDescription;return}
+        let replacement = Session(host:currentHost,sftp:session.isSFTP,allowSavedPassword:true)
+        replacement.savedProfile=session.savedProfile
         observers.removeValue(forKey:session.id);observe(replacement)
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
         session.stop(); panes = updated; activePane = pane
@@ -280,7 +291,11 @@ final class AppState: ObservableObject {
         let paths=w.folders+w.hosts.map(\.folder).filter{!$0.isEmpty};folderAddedOrder=folderAddedOrder.filter{paths.contains($0)};for path in paths where !folderAddedOrder.contains(path){folderAddedOrder.append(path)}
         UserDefaults.standard.set(hostAddedOrder,forKey:"hostAddedOrder");UserDefaults.standard.set(folderAddedOrder,forKey:"folderAddedOrder")
     }
-    private func observe(_ session:Session) { observers[session.id]=session.objectWillChange.sink{[weak self] _ in DispatchQueue.main.async{self?.objectWillChange.send()}} }
+    private func observe(_ session:Session) { observers[session.id]=session.objectWillChange.sink{[weak self,weak session] _ in DispatchQueue.main.async{
+        guard let self,let session else{return}
+        if session.cancelled || session.files?.unlockCancelled == true,let pane=self.panes.first(where:{$0.sessions.contains(where:{$0.id==session.id})}) {self.close(session,in:pane.id)}
+        else {self.objectWillChange.send()}
+    }} }
     func moveHost(_ id:UUID,to folder:String,before target:UUID?=nil){var w=workspace;guard let i=w.hosts.firstIndex(where:{$0.id==id}),target != id else{return};var h=w.hosts.remove(at:i);h.folder=folder;if !folder.isEmpty && !w.folders.contains(folder){w.folders.append(folder)};let position=target.flatMap{t in w.hosts.firstIndex(where:{$0.id==t})} ?? w.hosts.endIndex;w.hosts.insert(h,at:position);sortMode="Manual";persist(w)}
     func moveFolder(_ folder:String,before target:String){guard folder != target, !target.hasPrefix(folder+"/"), (folder as NSString).deletingLastPathComponent == (target as NSString).deletingLastPathComponent else{return};var w=workspace;for path in [folder,target] where !w.folders.contains(path){w.folders.append(path)};let moved=w.folders.filter{$0==folder || $0.hasPrefix(folder+"/")};w.folders.removeAll{$0==folder || $0.hasPrefix(folder+"/")};let index=w.folders.firstIndex(of:target) ?? w.folders.endIndex;w.folders.insert(contentsOf:moved,at:index);sortMode="Manual";persist(w)}
     func applyAppearance() { panes.flatMap(\.sessions).forEach{$0.appearance()} }

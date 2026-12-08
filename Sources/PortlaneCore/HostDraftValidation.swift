@@ -28,7 +28,7 @@ public enum HostDraftValidation {
     }
 
     /// A password may be entered interactively later, unless the user explicitly
-    /// requests that a password be saved now. An existing matching keychain
+    /// requests that a password be saved now. An existing matching vault
     /// credential can be retained without entering it again.
     public static func validatePasswordForSave(_ host: Host, password: String, remember: Bool, hasMatchingCredential: Bool) throws {
         if host.passwordPrompt != nil && remember && !password.isEmpty {

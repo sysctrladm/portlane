@@ -45,6 +45,9 @@ jobs:
         run: |
           swift build --force-resolved-versions --product Portlane
           "$(swift build --force-resolved-versions --show-bin-path)/Portlane" --portlane-self-test
+      - name: Test isolated native SSH handshakes
+        timeout-minutes: 2
+        run: python3 Scripts/test-ssh-loopback.py
       - name: Build and sign universal application
         run: bash Scripts/build.sh
       - name: Create styled DMG and verify mounted image
