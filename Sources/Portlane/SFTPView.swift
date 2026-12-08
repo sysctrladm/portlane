@@ -51,7 +51,8 @@ final class FileWorkspace: ObservableObject {
             env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
             guard let helper=Bundle.main.executableURL?.path else{throw HostError.invalid("Missing SSH authentication helper.")}
             env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1"
-            if let b=try Credentials.broker(for:host,useSaved:useSaved){b.environment(&env,helper:helper);broker=b}
+            if let b=try Credentials.broker(for:host,useSaved:useSaved){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
+            guard generation==current else{return}
             var args=try host.arguments(savedPassword:broker != nil,test:true)
             args.removeLast() // remove test command
             if let i=args.firstIndex(of:"--") {args.insert(contentsOf:["-s","-o","ControlMaster=no","-o","ControlPath=none","-o","ClearAllForwardings=yes","-o","PermitLocalCommand=no"],at:i)}
@@ -135,7 +136,7 @@ struct SFTPWorkspaceView:View {
                 transferBar
             }
         }.buttonStyle(PortlaneButtonStyle()).background(c.terminal)
-        .onAppear{localDraft=model.localPath;remoteDraft=model.remotePath;if model.status=="Not connected"{model.connect()}}
+        .onAppear{localDraft=model.localPath;remoteDraft=model.remotePath;if model.status=="Not connected"{DispatchQueue.main.async{if model.status=="Not connected"{model.connect()}}}}
         .onReceive(NotificationCenter.default.publisher(for: .portlaneUpload)) { note in
             if note.object as? FileWorkspace === model { requestTransfer(true) }
         }

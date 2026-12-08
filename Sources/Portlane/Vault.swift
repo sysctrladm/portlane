@@ -16,6 +16,7 @@ final class LocalVault: ObservableObject {
     @Published private(set) var unlocked=false
     @Published private(set) var biometricEnabled=false
     @Published private(set) var created=false
+    private var unlockGate = VaultUnlockGate()
     private var key:SymmetricKey?
     private var envelope:VaultEnvelope?
     private var records:[String:Data]=[:]
@@ -103,13 +104,16 @@ final class LocalVault: ObservableObject {
     private func biometricKey(_ shared:SharedSecret)->SymmetricKey {shared.hkdfDerivedSymmetricKey(using:SHA256.self,salt:Data("Portlane biometric v1".utf8),sharedInfo:bioAAD,outputByteCount:32)}
     func unlockBiometric()throws {
         try acquire();let e=try Self.read(file);guard let b=e.biometric,touchIDAvailable else {throw HostError.invalid("Touch ID is unavailable. Use your master password.")}
+        let originalEpoch = epoch
         let context=LAContext();context.localizedReason="Unlock the Portlane Credential Vault";context.localizedFallbackTitle="";defer{context.invalidate()}
         let privateKey=try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation:b.privateKey,authenticationContext:context)
         let publicKey=try P256.KeyAgreement.PublicKey(x963Representation:b.ephemeralPublicKey)
         let wrap=biometricKey(try privateKey.sharedSecretFromKeyAgreement(with:publicKey))
         var raw=try VaultCrypto.open(b.wrappedKey,key:wrap,aad:bioAAD);defer{raw.resetBytes(in:0..<raw.count)}
         guard raw.count==32 else {throw HostError.invalid("Invalid biometric vault key.")}
-        let k=SymmetricKey(data:raw),r=try VaultCrypto.index(e,key:k);install(e,k,r)
+        let k=SymmetricKey(data:raw),r=try VaultCrypto.index(e,key:k)
+        guard epoch == originalEpoch else { throw HostError.invalid("Vault locked or changed during Touch ID authentication.") }
+        install(e,k,r)
     }
     func setBiometric(_ enabled:Bool,password:String)throws {
         checkTimeout();guard let key,var e=envelope else {throw HostError.invalid("Unlock the vault first.")}
@@ -170,12 +174,14 @@ final class LocalVault: ObservableObject {
     // A modal master-password prompt lives exclusively in the main application.
     // The askpass subprocess never receives the master password or vault key.
     func ensureUnlocked(createIfMissing:Bool)throws->Bool {
-        checkTimeout();if unlocked{return true};try acquire()
+        checkTimeout();if unlocked{return true};try unlockGate.begin()
+        defer { unlockGate.end() }
+        try acquire()
         return MainActor.assumeIsolated {
             if created {
-                if biometricEnabled, (try? unlockBiometric()) != nil{return true}
-                return PortlaneModal.passwords(title:"Unlock Vault",detail:"Enter your Portlane master password.",fields:["Master Password"],action:"Unlock") { values in
-                    do {try self.unlock(password:values[0])}
+                let biometric: (() throws -> Void)? = biometricEnabled && touchIDAvailable ? { try self.unlockBiometric() } : nil
+                return PortlaneModal.unlockVault(biometric:biometric) { password in
+                    do {try self.unlock(password:password)}
                     catch {throw HostError.invalid("Could not unlock the vault. Check your Master Password or restore an encrypted backup.")}
                 }
             }

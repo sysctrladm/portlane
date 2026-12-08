@@ -79,8 +79,10 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
                 env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"
                 if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword) {
+                    guard !ended else {newBroker.stop();return}
                     newBroker.environment(&env,helper:helper);broker=newBroker;usedSavedPassword=newBroker.hasSavedPassword
                 }
+                guard !ended else {return}
                 let defaults=UserDefaults.standard
                 let args = try host.arguments(savedPassword:broker != nil,
                     allowAgentForwarding:defaults.bool(forKey:"allowAgentForwarding"),

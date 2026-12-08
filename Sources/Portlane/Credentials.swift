@@ -33,7 +33,8 @@ enum Credentials {
         return configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})
     }
     static func password(for host:PortlaneCore.Host)throws->String? {
-        guard host.passwordPrompt != nil,host.rememberPassword != false, LocalVault.shared.created,standardDirectTrust(host),try LocalVault.shared.ensureUnlocked(createIfMissing:false) else{return nil}
+        guard host.passwordPrompt != nil,host.rememberPassword != false, LocalVault.shared.created,standardDirectTrust(host) else{return nil}
+        guard try VaultConnectionUnlock.mayUseVault(existed:true,accepted:LocalVault.shared.ensureUnlocked(createIfMissing:false)) else{return nil}
         return try LocalVault.shared.password(host.credentialAccount)
     }
     static func prepareRemoval(_ hosts:[PortlaneCore.Host])throws {
@@ -41,7 +42,10 @@ enum Credentials {
     }
     static func remove(_ host:PortlaneCore.Host)throws {try LocalVault.shared.remove(host.credentialAccount);staged.remove(host.credentialAccount);revisions[host.credentialAccount]=UUID()}
     static func broker(for host:PortlaneCore.Host,useSaved:Bool)throws->PasswordBroker? {
-        guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardDirectTrust(host),try LocalVault.shared.ensureUnlocked(createIfMissing:true) else{return nil}
+        guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardDirectTrust(host) else{return nil}
+        let existed=LocalVault.shared.created
+        let accepted=try LocalVault.shared.ensureUnlocked(createIfMissing:true)
+        guard try VaultConnectionUnlock.mayUseVault(existed:existed || LocalVault.shared.created,accepted:accepted) else{return nil}
         let account=host.credentialAccount,epoch=LocalVault.shared.epoch,revision=revisions[account]
         let stagedPassword = staged.take(for:account,now:ProcessInfo.processInfo.systemUptime)
         let draft = useSaved ? stagedPassword : nil

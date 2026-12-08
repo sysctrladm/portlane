@@ -7,13 +7,14 @@ import PortlaneCore
 @MainActor enum PortlaneModal {
     private static var active = false
     private static func run(title: String, detail: String, fields: [String], action: String,
-                            destructive: Bool, cancel: Bool, submit: @escaping ([String]) throws -> Void) -> Bool {
+                            destructive: Bool, cancel: Bool, compactUnlock: Bool = false, biometric: (() throws -> Void)? = nil,
+                            submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
         guard !active else { return false }
         active = true
         defer { active = false }
         let dialog = NativePortlaneDialog(title: title, detail: detail, fields: fields, action: action,
-                                         destructive: destructive, hasCancel: cancel, submit: submit)
+                                         destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, biometric: biometric, submit: submit)
         return dialog.run()
     }
     static func confirm(title: String, message: String, action: String, destructive: Bool = false) -> Bool {
@@ -31,6 +32,13 @@ import PortlaneCore
         run(title: title, detail: detail, fields: fields, action: action,
             destructive: destructive, cancel: true, submit: submit)
     }
+    /// A single native modal owns both password and explicit biometric actions.
+    static func unlockVault(biometric: (() throws -> Void)?, submit: @escaping (String) throws -> Void) -> Bool {
+        run(title: "Unlock Credential Vault", detail: "Unlock your saved connection credentials to continue.",
+            fields: ["Master Password"], action: "Unlock Vault", destructive: false, cancel: true,
+            compactUnlock: true, biometric: biometric) { values in try submit(values[0]) }
+    }
+
 }
 
 private final class DialogSurface: NSView {
@@ -55,17 +63,22 @@ private final class DialogSurface: NSView {
     private let destructive: Bool
     private let submit: ([String]) throws -> Void
     private let light: Bool
+    private let compactUnlock: Bool
+    private let biometric: (() throws -> Void)?
+    private var fingerprint: NSButton?
     private var busy = false
     private var finished = false
     private var errorMessage = ""
-    private let width: CGFloat = 460
+    private let width: CGFloat
     private let padding: CGFloat = 22
 
     init(title: String, detail: String, fields: [String], action: String, destructive: Bool,
-         hasCancel: Bool, submit: @escaping ([String]) throws -> Void) {
+         hasCancel: Bool, compactUnlock: Bool, biometric: (() throws -> Void)?, submit: @escaping ([String]) throws -> Void) {
         self.destructive = destructive; self.submit = submit
+        self.compactUnlock = compactUnlock; self.biometric = biometric
+        width = compactUnlock ? 400 : 460
         light = UserDefaults.standard.bool(forKey: "lightTheme")
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 240),
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 240),
                         styleMask: [.titled], backing: .buffered, defer: false)
         heading = NSTextField(wrappingLabelWithString: title)
         self.detail = NSTextField(wrappingLabelWithString: detail)
@@ -79,7 +92,8 @@ private final class DialogSurface: NSView {
         panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         panel.contentView = surface
         panel.autorecalculatesKeyViewLoop = false
-        heading.font = .systemFont(ofSize: 20, weight: .semibold)
+        heading.font = .systemFont(ofSize: compactUnlock ? 18 : 20, weight: .semibold)
+        if compactUnlock { self.detail.textColor = .secondaryLabelColor; divider.isHidden = true }
         self.detail.font = .systemFont(ofSize: 13)
         if let url = Bundle.main.url(forResource: "Onyx", withExtension: "png") { icon.image = NSImage(contentsOf: url) }
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -111,7 +125,18 @@ private final class DialogSurface: NSView {
             fieldSurface.layer?.borderWidth = 1
             fieldSurface.layer?.borderColor = fieldBorder.cgColor
             labels.append(label); inputs.append(input); inputSurfaces.append(fieldSurface)
-            surface.addSubview(label); surface.addSubview(fieldSurface); fieldSurface.addSubview(input)
+            surface.addSubview(label); label.isHidden = compactUnlock; surface.addSubview(fieldSurface); fieldSurface.addSubview(input)
+        }
+        if compactUnlock, biometric != nil, let fieldSurface = inputSurfaces.first,
+           let image = NSImage(systemSymbolName: "touchid", accessibilityDescription: "Unlock With Touch ID") {
+            let configuredImage = image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)) ?? image
+            let button = NSButton(image: configuredImage, target: self, action: #selector(acceptBiometric(_:)))
+            button.imagePosition = .imageOnly
+            button.isBordered = false; button.focusRingType = .exterior
+            button.contentTintColor = .secondaryLabelColor
+            button.toolTip = "Unlock With Touch ID"
+            button.setAccessibilityLabel("Unlock With Touch ID")
+            fieldSurface.addSubview(button); fingerprint = button
         }
         configure(confirm, fill: nativeColor(destructive ? "E06C75" : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
         if let cancel {
@@ -119,10 +144,11 @@ private final class DialogSurface: NSView {
             cancel.keyEquivalent = "\u{1b}"
         } else { confirm.keyEquivalent = "\u{1b}" }
         if !destructive && inputs.isEmpty { confirm.keyEquivalent = "\r" }
-        let keyViews: [NSView] = inputs.map { $0 as NSView } + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
+        let keyViews: [NSView] = inputs.map { $0 as NSView } + (fingerprint.map { [$0 as NSView] } ?? []) + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
         for i in keyViews.indices { keyViews[i].nextKeyView = keyViews[(i + 1) % keyViews.count] }
         panel.initialFirstResponder = inputs.first.map { $0 as NSView } ?? (cancel.map { $0 as NSView } ?? confirm)
         layout()
+        updateActions()
     }
 
     private func configure(_ button: NSButton, fill: NSColor, foreground: NSColor, selector: Selector) {
@@ -148,20 +174,34 @@ private final class DialogSurface: NSView {
     private func layout() {
         let inner = width - 2 * padding
         var y = padding
-        let titleWidth = inner - 60
-        let headerHeight = max(48, textHeight(heading, width: titleWidth))
-        icon.frame = NSRect(x: padding, y: y, width: 48, height: 48)
-        heading.frame = NSRect(x: padding + 60, y: y + (headerHeight - textHeight(heading, width: titleWidth))/2,
-                               width: titleWidth, height: textHeight(heading, width: titleWidth))
-        y += headerHeight + 14
-        detail.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(detail, width: inner))
-        y = detail.frame.maxY + 14
+        if compactUnlock {
+            let titleWidth = inner - 52
+            let titleHeight = textHeight(heading, width: titleWidth)
+            let detailHeight = textHeight(detail, width: titleWidth)
+            let headerHeight = max(40, titleHeight + 2 + detailHeight)
+            icon.frame = NSRect(x: padding, y: y + (headerHeight - 40)/2, width: 40, height: 40)
+            heading.frame = NSRect(x: padding + 52, y: y, width: titleWidth, height: titleHeight)
+            detail.frame = NSRect(x: padding + 52, y: heading.frame.maxY + 2, width: titleWidth, height: detailHeight)
+            y += headerHeight + 16
+        } else {
+            let titleWidth = inner - 60
+            let headerHeight = max(48, textHeight(heading, width: titleWidth))
+            icon.frame = NSRect(x: padding, y: y, width: 48, height: 48)
+            heading.frame = NSRect(x: padding + 60, y: y + (headerHeight - textHeight(heading, width: titleWidth))/2,
+                                   width: titleWidth, height: textHeight(heading, width: titleWidth))
+            y += headerHeight + 14
+            detail.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(detail, width: inner))
+            y = detail.frame.maxY + 14
+        }
         for i in inputs.indices {
-            labels[i].frame = NSRect(x: padding, y: y, width: inner, height: 18)
-            y += 23
+            if !compactUnlock {
+                labels[i].frame = NSRect(x: padding, y: y, width: inner, height: 18)
+                y += 23
+            }
             inputSurfaces[i].frame = NSRect(x: padding, y: y, width: inner, height: FormMetrics.height)
             let textHeight = min(FormMetrics.height, max(20, inputs[i].intrinsicContentSize.height))
-            inputs[i].frame = NSRect(x: 10, y: (FormMetrics.height - textHeight) / 2, width: inner - 20, height: textHeight)
+            inputs[i].frame = NSRect(x: 10, y: (FormMetrics.height - textHeight) / 2, width: inner - 20 - (fingerprint != nil && i == 0 ? 32 : 0), height: textHeight)
+            if i == 0 { fingerprint?.frame = NSRect(x: inner - 34, y: 0, width: 30, height: FormMetrics.height) }
             y += FormMetrics.height + 12
         }
         errorLabel.stringValue = errorMessage
@@ -170,8 +210,10 @@ private final class DialogSurface: NSView {
             errorLabel.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(errorLabel, width: inner))
             y = errorLabel.frame.maxY + 10
         }
-        divider.frame = NSRect(x: padding, y: y, width: inner, height: 1)
-        y += 13
+        if !compactUnlock {
+            divider.frame = NSRect(x: padding, y: y, width: inner, height: 1)
+            y += 13
+        } else { y += 2 }
         let buttonWidth = max(112, confirm.attributedTitle.size().width + 20)
         confirm.frame = NSRect(x: width - padding - buttonWidth, y: y, width: buttonWidth, height: FormMetrics.height)
         cancel?.frame = NSRect(x: confirm.frame.minX - 10 - 112, y: y, width: 112, height: FormMetrics.height)
@@ -207,17 +249,39 @@ private final class DialogSurface: NSView {
         for i in inputs.indices { inputSurfaces[i].layer?.borderColor = (inputs[i] === input ? focusColor : fieldBorder).cgColor }
     }
     func controlTextDidBeginEditing(_ notification: Notification) { highlightField(notification.object as? NSSecureTextField) }
-    func controlTextDidEndEditing(_ notification: Notification) { highlightField(nil) }
+    func controlTextDidEndEditing(_ notification: Notification) { highlightField(nil); updateActions() }
+    func controlTextDidChange(_ notification: Notification) { updateActions() }
+    private func updateActions() {
+        let text = inputs.first.map { $0.currentEditor()?.string ?? $0.stringValue } ?? ""
+        confirm.isEnabled = !busy && !finished && (!compactUnlock || !text.isEmpty)
+        cancel?.isEnabled = !busy && !finished
+        fingerprint?.isEnabled = !busy && !finished
+        confirm.alphaValue = confirm.isEnabled ? 1 : 0.5
+    }
+    @objc private func acceptBiometric(_ sender: Any?) {
+        guard !busy, !finished, let biometric else { return }
+        busy = true; updateActions()
+        defer { busy = false; updateActions() }
+        do { try biometric(); finish(true) }
+        catch {
+            // The native authentication prompt can be cancelled or the device
+            // key may no longer be usable. Never dismiss the password fallback.
+            errorMessage = "Touch ID did not unlock the vault. Use your Master Password or try again."
+            layout()
+            panel.makeKeyAndOrderFront(nil)
+            _ = panel.makeFirstResponder(inputs.first.map { $0 as NSView })
+            highlightField(inputs.first)
+        }
+    }
     @objc private func fieldReturn(_ sender: NSSecureTextField) {
         guard !busy, !finished, let i = inputs.firstIndex(where: { $0 === sender }) else { return }
         if i + 1 < inputs.count { _ = panel.makeFirstResponder(inputs[i + 1]); highlightField(inputs[i + 1]) }
         else if !destructive { accept(sender) }
     }
     @objc private func accept(_ sender: Any?) {
-        guard !busy, !finished else { return }
-        busy = true
-        confirm.isEnabled = false; cancel?.isEnabled = false
-        defer { busy = false; confirm.isEnabled = true; cancel?.isEnabled = true }
+        guard !busy, !finished, confirm.isEnabled else { return }
+        busy = true; updateActions()
+        defer { busy = false; updateActions() }
         // End field editing before reading stringValue; the active field editor
         // otherwise can still hold the latest typed password.
         _ = panel.makeFirstResponder(nil)

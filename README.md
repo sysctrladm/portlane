@@ -1,4 +1,4 @@
-# Portlane 0.2.14 — Graphite & Mint
+# Portlane 0.2.15 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.14-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.15-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.14 - aligned bottom headers and refined DMG"
+git commit -m "Portlane v0.2.15 - compact vault unlock and Touch ID"
 git push origin main
 ```
 
@@ -116,3 +116,7 @@ The Scripts section starts expanded at one-third of the sidebar height. Click it
 ## v0.2.14 bottom headers and installer
 
 Scripts and Command Composer now share a 34 pt header height and aligned bottom baseline. Both collapse independently above the status bar. Scripts retains its one-third default, resize limits and saved preferences. The Finder installer uses a compact 600 × 270 pt layout with 96 pt icons, a centered arrow and Retina background. The source PNG dimensions are checked before packaging. Only the DMG is published.
+
+## v0.2.15 compact vault unlock
+
+The same native AppKit unlock panel is used from Settings and eligible saved password SSH/SFTP connections (and read-only credential tests). Its 400 pt width, compact icon/title, 34 pt secure password field, optional trailing Touch ID icon, and inline errors follow the app's chosen accent. Touch ID runs only when explicitly selected; a failed/cancelled system prompt leaves the password panel open. Empty passwords cannot be submitted. Cancel on an existing locked vault stops the pending connection; cancel on first-time vault creation still allows manual connection without saving. A single unlock dialog is allowed at a time: overlapping connection requests fail closed and can be retried, not silently sent to manual authentication. After successful unlock the original connection continues with its normal host-key checks and password delivery. Quick Connect retains automatic SSH authentication and does not look up credentials by endpoint alone; vault access requires the existing saved direct Password-mode profile eligibility. Native rendering, Touch ID and real SSH/SFTP continuation remain manual acceptance tests.
