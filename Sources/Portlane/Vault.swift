@@ -64,7 +64,7 @@ final class LocalVault: ObservableObject {
     }
     private func touch(){lastUse=ProcessInfo.processInfo.systemUptime}
     private func checkTimeout(){let minutes=UserDefaults.standard.integer(forKey:"vaultLockMinutes");if unlocked,minutes>0,ProcessInfo.processInfo.systemUptime-lastUse>=Double(minutes)*60{lock()}}
-    func lock(){key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;NotificationCenter.default.post(name:Self.didLock,object:nil)}
+    func lock(){Credentials.clearStaged();key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;NotificationCenter.default.post(name:Self.didLock,object:nil)}
     func has(_ account:String)->Bool {checkTimeout();return unlocked && records[account] != nil}
     func mayHave(_ account:String)->Bool {checkTimeout();return created && (!unlocked || records[account] != nil)}
     func password(_ account:String)throws->String? {
@@ -135,7 +135,7 @@ final class LocalVault: ObservableObject {
         let newKey=SymmetricKey(size:.bits256);var updated:[String:Data]=[:]
         for (account,data) in records {updated[account]=try VaultCrypto.encryptPassword(VaultCrypto.decryptPassword(data,account:account,key:key),account:account,key:newKey)}
         let next=try VaultCrypto.create(password:new,key:newKey,records:updated)
-        try persist(next,backupPrevious:false);install(next,newKey,updated)
+        try persist(next,backupPrevious:false);Credentials.clearStaged();install(next,newKey,updated)
         try PrivateFile.write(VaultCrypto.encode(next),to:backup)
     }
     func export(to url:URL)throws {
@@ -149,7 +149,7 @@ final class LocalVault: ObservableObject {
         for (account,data) in r {_ = try VaultCrypto.decryptPassword(data,account:account,key:k)}
         e.biometric=nil
         if created,let old=try? Self.read(file) {try PrivateFile.write(VaultCrypto.encode(old),to:directory.appendingPathComponent("credentials.before-restore.vault"))}
-        try persist(e,backupPrevious:false);install(e,k,r)
+        try persist(e,backupPrevious:false);Credentials.clearStaged();install(e,k,r)
         try PrivateFile.write(VaultCrypto.encode(e),to:backup)
     }
     /// Requires the actual master password even when Touch ID has already

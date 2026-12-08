@@ -37,7 +37,7 @@ private final class DialogSurface: NSView {
     override var isFlipped: Bool { true }
 }
 
-@MainActor private final class NativePortlaneDialog: NSObject {
+@MainActor private final class NativePortlaneDialog: NSObject, NSTextFieldDelegate {
     private let panel: NSPanel
     private let surface = DialogSurface()
     private let heading: NSTextField
@@ -47,6 +47,9 @@ private final class DialogSurface: NSView {
     private let divider = NSBox()
     private var labels: [NSTextField] = []
     private var inputs: [NSSecureTextField] = []
+    private var inputSurfaces: [DialogSurface] = []
+    private var focusColor = NSColor.controlAccentColor
+    private var fieldBorder: NSColor { (light ? NSColor.black : NSColor.white).withAlphaComponent(0.18) }
     private let confirm: NSButton
     private let cancel: NSButton?
     private let destructive: Bool
@@ -86,6 +89,9 @@ private final class DialogSurface: NSView {
         errorLabel.isHidden = true
         divider.boxType = .separator
         [icon, heading, self.detail, errorLabel, divider].forEach { surface.addSubview($0) }
+        let requested = UserDefaults.standard.string(forKey: "accentColor") ?? "54DFBB"
+        let accent = AppAppearance.accents.contains { $0.1 == requested } ? requested : "54DFBB"
+        focusColor = nativeColor(light && accent == "54DFBB" ? "18765E" : accent)
         for name in fields {
             let label = NSTextField(labelWithString: name)
             label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -95,12 +101,18 @@ private final class DialogSurface: NSView {
             input.setAccessibilityLabel(name)
             input.target = self; input.action = #selector(fieldReturn(_:))
             input.isEditable = true; input.isSelectable = true
-            input.isBezeled = true; input.bezelStyle = .roundedBezel
-            labels.append(label); inputs.append(input)
-            surface.addSubview(label); surface.addSubview(input)
+            input.isBezeled = false; input.isBordered = false; input.drawsBackground = false
+            input.focusRingType = .none; input.cell?.focusRingType = .none
+            input.delegate = self
+            let fieldSurface = DialogSurface()
+            fieldSurface.wantsLayer = true
+            fieldSurface.layer?.cornerRadius = FormMetrics.radius
+            fieldSurface.layer?.backgroundColor = (light ? NSColor.white : NSColor.white.withAlphaComponent(0.055)).cgColor
+            fieldSurface.layer?.borderWidth = 1
+            fieldSurface.layer?.borderColor = fieldBorder.cgColor
+            labels.append(label); inputs.append(input); inputSurfaces.append(fieldSurface)
+            surface.addSubview(label); surface.addSubview(fieldSurface); fieldSurface.addSubview(input)
         }
-        let requested = UserDefaults.standard.string(forKey: "accentColor") ?? "54DFBB"
-        let accent = AppAppearance.accents.contains { $0.1 == requested } ? requested : "54DFBB"
         configure(confirm, fill: nativeColor(destructive ? "E06C75" : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
         if let cancel {
             configure(cancel, fill: (light ? NSColor.black : NSColor.white).withAlphaComponent(0.065), foreground: light ? .black : .white, selector: #selector(reject(_:)))
@@ -147,7 +159,9 @@ private final class DialogSurface: NSView {
         for i in inputs.indices {
             labels[i].frame = NSRect(x: padding, y: y, width: inner, height: 18)
             y += 23
-            inputs[i].frame = NSRect(x: padding, y: y, width: inner, height: FormMetrics.height)
+            inputSurfaces[i].frame = NSRect(x: padding, y: y, width: inner, height: FormMetrics.height)
+            let textHeight = min(FormMetrics.height, max(20, inputs[i].intrinsicContentSize.height))
+            inputs[i].frame = NSRect(x: 10, y: (FormMetrics.height - textHeight) / 2, width: inner - 20, height: textHeight)
             y += FormMetrics.height + 12
         }
         errorLabel.stringValue = errorMessage
@@ -182,15 +196,21 @@ private final class DialogSurface: NSView {
         if let center { position(center: center) } else { panel.center() }
         panel.makeKeyAndOrderFront(nil)
         _ = panel.makeFirstResponder(panel.initialFirstResponder)
+        highlightField(inputs.first)
         let result = app.runModal(for: panel)
         _ = panel.makeFirstResponder(nil)
         inputs.forEach { $0.stringValue = "" }
         panel.orderOut(nil); panel.close()
         return result == .OK
     }
+    private func highlightField(_ input: NSSecureTextField?) {
+        for i in inputs.indices { inputSurfaces[i].layer?.borderColor = (inputs[i] === input ? focusColor : fieldBorder).cgColor }
+    }
+    func controlTextDidBeginEditing(_ notification: Notification) { highlightField(notification.object as? NSSecureTextField) }
+    func controlTextDidEndEditing(_ notification: Notification) { highlightField(nil) }
     @objc private func fieldReturn(_ sender: NSSecureTextField) {
         guard !busy, !finished, let i = inputs.firstIndex(where: { $0 === sender }) else { return }
-        if i + 1 < inputs.count { _ = panel.makeFirstResponder(inputs[i + 1]) }
+        if i + 1 < inputs.count { _ = panel.makeFirstResponder(inputs[i + 1]); highlightField(inputs[i + 1]) }
         else if !destructive { accept(sender) }
     }
     @objc private func accept(_ sender: Any?) {
@@ -206,6 +226,7 @@ private final class DialogSurface: NSView {
             errorMessage = error.localizedDescription
             layout()
             _ = panel.makeFirstResponder(inputs.first.map { $0 as NSView } ?? confirm)
+            highlightField(inputs.first)
         }
     }
     @objc private func reject(_ sender: Any?) { if !busy { finish(false) } }

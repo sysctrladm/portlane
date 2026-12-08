@@ -68,7 +68,7 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Expand and collapse each folder in dark and light themes. The expanded symbol must remain visible: open folder if the SDK provides it, otherwise filled native folder in the selected accent. Verify nested indentation, host icons, sorting and drag-and-drop.
 - Check every FormChoice in Settings and host editor: 34 pt bordered full-width closed field, trailing chevron, full-field click target, selected text/swatches and native menu anchored below, selected checkmark, mouse/keyboard selection, Escape and disabled state during connection tests. Check long font lists and near screen edges. Verify Folder -> New Folder opens the editor and automatically selects the saved folder.
 - New Host: Save disabled initially. Test blank/whitespace names, address, username; blank, nonnumeric, fractional and out-of-range port; then valid inputs. Test Connection can run without display name but must reject invalid connection fields. Change port after successful test to reset indicator. Confirm Enter cannot save invalid draft.
-- Test Password mode with empty interactive password, save-to-Keychain enabled without password, existing matching credential, changed endpoint/port, and key mode without/with identity path. Verify saved passwords are not changed by tests. Existing imports and Quick Connect may still omit username.
+- Test Password mode with empty interactive password, save-to-vault enabled without password, existing matching credential, changed endpoint/port, and key mode without/with identity path. Verify saved passwords are not changed by tests. Existing imports and Quick Connect may still omit username.
 - Linux tests do not validate AppKit rendering or compile the SwiftUI application. Native acceptance remains required.
 
 ## v0.2.0 acceptance checklist
@@ -175,3 +175,11 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Repeat create, change password, Touch ID enable/disable, restore, remove, paste and notice. Confirm no destructive operation runs on Return, secure fields clear on dismissal, and all controls are visible on the MacBook Air display. Check light/dark and accent styles.
 - Confirm Touch ID checkbox and Change Master Password are aligned on one row, and the explanatory text is below.
 - Check that Actions artifact contents and uploaded Release assets contain only Portlane-Universal.dmg, and that a digest mismatch prevents publication. GitHub-generated wrappers/source archives are independent of this workflow.
+
+## v0.2.12 first-connection acceptance
+
+- Create a direct Password-mode host, enter a password, leave saving checked and Save Host. Connect within 30 minutes without restarting Portlane. Unlock/create the vault if needed; the SSH password should be delivered automatically on the matching prompt. Reconnect after successful authentication and verify the password is stored.
+- Edit the host with a new password while an existing one is saved. Verify the new value is tried first and only stored after success. Enter an incorrect replacement, then retry with the correct value; reject/cancel/timeout must not modify the previous password.
+- Save without remembering, change the endpoint or delete the host, lock the vault, or restart before connecting. No stale draft may be sent. Test Connection alone must not persist a password. Check both SSH and SFTP.
+- Verify the vault create/unlock/change/remove/restore dialogs in both themes and with non-default accents. Fields should be 34 pt with a single thin border, no native blue ring, correct keyboard focus, secure masking and inline errors. Confirm Enter and Escape still work, and destructive actions require a click.
+- Native helper self-test covers automatic first-attempt candidate delivery and clearing a rejected staged candidate on retry.

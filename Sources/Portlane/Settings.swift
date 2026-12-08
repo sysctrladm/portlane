@@ -178,12 +178,12 @@ struct HostEditor: View {
 
     private var passwordFields: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FormRow("Test Password") {
-                SecureField("Optional Test Password", text: $password)
+            FormRow("Password") {
+                SecureField("Optional Password", text: $password)
                     .portlaneField().accessibilityLabel("Password")
             }
             Toggle("Save Password In Local Vault", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
-            Text(eligible ? "Passwords are saved only after successful direct password authentication. Turn saving off for keyboard-interactive or MFA connections. The optional test password is never saved." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
+            Text(eligible ? "Passwords are saved only after successful direct password authentication. Turn saving off for keyboard-interactive or MFA connections. A password entered here is used on your next connection within 30 minutes while Portlane stays open. It is saved only after successful authentication. Test Connection does not save passwords." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -277,10 +277,13 @@ struct HostEditor: View {
         do {
             var h = try normalized()
             h.rememberPassword=h.passwordPrompt != nil && remember
+            let stagePassword = h.rememberPassword == true && !password.isEmpty
+            if stagePassword && !PendingHostPasswords.valid(password) {throw HostError.invalid("Passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.")}
             let retire = !original.name.isEmpty && original.serial == nil && (original.credentialAccount != h.credentialAccount || h.rememberPassword == false)
             if retire {try Credentials.prepareRemoval([original])}
             try save(h)
             if retire {do{try Credentials.remove(original)}catch{message="Host saved, but obsolete vault credential cleanup failed. \(error.localizedDescription)";return}}
+            if stagePassword {try Credentials.stage(password,for:h)}
             password=""; dismiss()
         } catch { message=error.localizedDescription }
     }
@@ -401,7 +404,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.11 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.12 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

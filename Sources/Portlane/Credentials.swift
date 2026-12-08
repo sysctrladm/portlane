@@ -6,10 +6,22 @@ import PortlaneCore
 enum Credentials {
     private static var accounts=Set<String>()
     private static var revisions:[String:UUID]=[:]
+    private static var staged = PendingHostPasswords()
+    private static var expiryTimer: Timer?
+    static func clearStaged() { staged.clear(); expiryTimer?.invalidate(); expiryTimer=nil }
+    static func stage(_ password:String, for host:PortlaneCore.Host) throws {
+        guard accounts.contains(host.credentialAccount), host.passwordPrompt != nil, host.rememberPassword != false else {return}
+        try staged.stage(password,for:host.credentialAccount,now:ProcessInfo.processInfo.systemUptime)
+        revisions[host.credentialAccount]=UUID()
+        if expiryTimer == nil {
+            let timer=Timer(timeInterval:30,repeats:true){_ in staged.purge(now:ProcessInfo.processInfo.systemUptime)}
+            RunLoop.main.add(timer,forMode:.common);expiryTimer=timer
+        }
+    }
     static func synchronize(_ workspace:Workspace) {
         let next=Set(workspace.hosts.filter{$0.passwordPrompt != nil && $0.rememberPassword != false}.map(\.credentialAccount))
         for account in accounts.subtracting(next) {revisions[account]=UUID()}
-        accounts=next
+        accounts=next;staged.retain(accounts:next)
     }
     static func exists(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.has(host.credentialAccount)}
     static func mayHaveCredential(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.mayHave(host.credentialAccount)}
@@ -27,13 +39,15 @@ enum Credentials {
     static func prepareRemoval(_ hosts:[PortlaneCore.Host])throws {
         if hosts.contains(where:{mayHaveCredential($0)}),try !LocalVault.shared.ensureUnlocked(createIfMissing:false) {throw HostError.invalid("Credential removal cancelled; no hosts were deleted.")}
     }
-    static func remove(_ host:PortlaneCore.Host)throws {try LocalVault.shared.remove(host.credentialAccount);revisions[host.credentialAccount]=UUID()}
+    static func remove(_ host:PortlaneCore.Host)throws {try LocalVault.shared.remove(host.credentialAccount);staged.remove(host.credentialAccount);revisions[host.credentialAccount]=UUID()}
     static func broker(for host:PortlaneCore.Host,useSaved:Bool)throws->PasswordBroker? {
         guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardDirectTrust(host),try LocalVault.shared.ensureUnlocked(createIfMissing:true) else{return nil}
         let account=host.credentialAccount,epoch=LocalVault.shared.epoch,revision=revisions[account]
-        let secret=useSaved ? try LocalVault.shared.password(account):nil
+        let stagedPassword = staged.take(for:account,now:ProcessInfo.processInfo.systemUptime)
+        let draft = useSaved ? stagedPassword : nil
+        let secret=try draft ?? (useSaved ? LocalVault.shared.password(account):nil)
         Diagnostics.shared.record(secret == nil ? .credentialMissing:.credentialFound,.debug)
-        return try PasswordBroker(password:secret,expected:expected,onAuthenticated:{candidate in
+        return try PasswordBroker(password:secret,expected:expected,saveInitial:draft != nil,onAuthenticated:{candidate in
             DispatchQueue.main.async {
                 guard accounts.contains(account),LocalVault.shared.epoch==epoch,revisions[account]==revision else{return}
                 do {try LocalVault.shared.save(candidate,account:account);revisions[account]=UUID()}
@@ -98,12 +112,14 @@ final class PasswordBroker {
     private let onAuthenticated: ((String)->Void)?
     var hasSavedPassword:Bool { initialSecret }
     private let initialSecret:Bool
+    private let saveInitial:Bool
     private var lockObserver:NSObjectProtocol?
-    init(password: String?, expected: String, onAuthenticated: ((String)->Void)? = nil) throws {
+    init(password: String?, expected: String, saveInitial:Bool = false, onAuthenticated: ((String)->Void)? = nil) throws {
         if let password {guard !password.isEmpty, password.utf8.count <= 4096, AuthenticationPrompt.validResponse(password) else {throw HostError.invalid("Invalid password for automatic authentication.")}}
         self.expected = expected
         self.secret = password.map{Data($0.utf8)}
         self.initialSecret=password != nil
+        self.saveInitial=saveInitial
         self.onAuthenticated=onAuthenticated
         var template = Array("/tmp/portlane.XXXXXXXX".utf8CString)
         guard let dir = template.withUnsafeMutableBufferPointer({ ptr -> String? in
@@ -142,6 +158,7 @@ final class PasswordBroker {
             sawPasswordPrompt=true;pending.attempt(nil,save:false)
             guard let data=secret else{return};secret=nil
             if !writeSocket(fd,data) {pending.cancel()}
+            else if saveInitial && !ambiguous {pending.attempt(String(data:data,encoding:.utf8),save:true)}
             if onAuthenticated==nil {source.cancel()}
         } else if onAuthenticated != nil, command=="invalidate" {
             if sawPasswordPrompt {ambiguous=true;pending.attempt(nil,save:false);secret=nil};_ = writeSocket(fd,Data("ok".utf8))
@@ -214,6 +231,23 @@ enum AskPass {
         callback.standardOutput=FileHandle.nullDevice;callback.standardError=FileHandle.standardError
         try callback.run();callback.waitUntilExit()
         guard callback.terminationStatus==0,signal.wait(timeout:.now()+2) == .success,capture.value=="correct" else{throw HostError.invalid("Post-authentication broker callback failed.")}
+        // A password entered in the host editor is a candidate only after its
+        // exact prompt has been answered, and only the accepted attempt saves.
+        let draftSignal=DispatchSemaphore(value:0),draftCapture=AcceptedPasswordTestCapture()
+        let draft=try PasswordBroker(password:sample,expected:prompt,saveInitial:true,onAuthenticated:{value in draftCapture.value=value;draftSignal.signal()})
+        defer{draft.stop()}
+        guard PasswordBroker.request(path:draft.path,token:draft.token,prompt:prompt)==sample,
+              draftSignal.wait(timeout:.now()+0.05) == .timedOut,
+              PasswordBroker.request(path:draft.path,token:draft.token,prompt:"authenticated")=="ok",
+              draftSignal.wait(timeout:.now()+2) == .success,draftCapture.value==sample else {throw HostError.invalid("Staged host password authentication failed.")}
+        let retrySignal=DispatchSemaphore(value:0),retryCapture=AcceptedPasswordTestCapture()
+        let retry=try PasswordBroker(password:sample,expected:prompt,saveInitial:true,onAuthenticated:{value in retryCapture.value=value;retrySignal.signal()})
+        defer{retry.stop()}
+        guard PasswordBroker.request(path:retry.path,token:retry.token,prompt:prompt)==sample,
+              PasswordBroker.request(path:retry.path,token:retry.token,prompt:prompt)==nil,
+              PasswordBroker.request(path:retry.path,token:retry.token,prompt:"candidate\n"+prompt+"\nreplacement")=="ok",
+              PasswordBroker.request(path:retry.path,token:retry.token,prompt:"authenticated")=="ok",
+              retrySignal.wait(timeout:.now()+2) == .success,retryCapture.value=="replacement" else {throw HostError.invalid("Rejected staged password was not replaced correctly.")}
         let host=PortlaneCore.Host(name:"Vault Test",address:"127.0.0.1",username:"test",authentication:.password)
         let (code,config)=try HostKeyVerification.capture("/usr/bin/ssh",["-G"]+pending.arguments(try host.arguments(savedPassword:true),helper:executable.path))
         guard code==0,config.contains("preferredauthentications password"),config.contains("localcommand "),config.contains("kbdinteractiveauthentication no") || config.contains("kbdinteractiveauthentication false") else {throw HostError.invalid("OpenSSH did not resolve isolated password authentication.")}
