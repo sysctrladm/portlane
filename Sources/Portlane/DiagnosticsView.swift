@@ -6,87 +6,344 @@ import UniformTypeIdentifiers
 
 final class Diagnostics {
     static let shared = Diagnostics()
-    private let queue = DispatchQueue(label:"com.portlane.diagnostics")
-    private let store = DiagnosticStore(directory: FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane/Diagnostics",isDirectory:true))
+    let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Portlane/Diagnostics", isDirectory: true)
+    private let queue = DispatchQueue(label: "com.portlane.diagnostics")
+    private let exportQueue = DispatchQueue(label: "com.portlane.diagnostics.export", qos: .utility)
+    private let store: DiagnosticStore
+    private let maintenance: DispatchSourceTimer
     private let errorLock = NSLock()
     private var writeError = false
-    var failed: Bool { errorLock.lock(); defer {errorLock.unlock()}; return writeError }
+    var failed: Bool { errorLock.lock(); defer { errorLock.unlock() }; return writeError }
+
+    private init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Portlane/Diagnostics", isDirectory: true)
+        let days = UserDefaults.standard.object(forKey: "diagnosticRetentionDays") as? Int ?? DiagnosticRetention.defaultDays
+        store = DiagnosticStore(directory: dir, retention: DiagnosticRetention.interval(days))
+        maintenance = DispatchSource.makeTimerSource(queue: queue)
+        maintenance.schedule(deadline: .now() + 3600, repeating: .seconds(3600), leeway: .seconds(60))
+        maintenance.setEventHandler { [weak self] in self?.applyPolicy() }
+        maintenance.resume()
+    }
+    private func setFailed(_ value: Bool) { errorLock.lock(); writeError = value; errorLock.unlock() }
+    private func applyPolicy() {
+        let days = UserDefaults.standard.object(forKey: "diagnosticRetentionDays") as? Int ?? DiagnosticRetention.defaultDays
+        do { try store.setRetention(DiagnosticRetention.interval(days)) }
+        catch { setFailed(true) }
+    }
     func record(_ event: DiagnosticEvent, _ level: LogLevel = .info, code: Int? = nil) {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey:"diagnosticEnabled"), level.rawValue <= (defaults.object(forKey:"diagnosticLevel") as? Int ?? LogLevel.debug.rawValue) else { return }
-        let record = DiagnosticRecord(level:level,event:event,code:code)
-        queue.async { do { try self.store.append(record); self.errorLock.lock(); self.writeError=false; self.errorLock.unlock() } catch { self.errorLock.lock(); self.writeError=true; self.errorLock.unlock() } }
+        guard defaults.bool(forKey: "diagnosticEnabled"), level.rawValue <= (defaults.object(forKey: "diagnosticLevel") as? Int ?? LogLevel.debug.rawValue) else { return }
+        let record = DiagnosticRecord(level: level, event: event, code: code)
+        queue.async { do { try self.store.append(record); self.setFailed(false) } catch { self.setFailed(true) } }
     }
-    func prune(){queue.async{_ = self.store.records(limit:0)}}
-    func records(limit: Int = 2000) -> [DiagnosticRecord] { queue.sync { store.records(limit:limit) } }
-    func clear() throws { try queue.sync { try store.clear() } }
-    func export(_ records: [DiagnosticRecord], to url: URL) throws {
-        let fm = FileManager.default
-        let directory = fm.temporaryDirectory.appendingPathComponent("portlane-report-"+UUID().uuidString,isDirectory:true)
-        try fm.createDirectory(at:directory,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700]); defer { try? fm.removeItem(at:directory) }
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys]; encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(records).write(to:directory.appendingPathComponent("session-events.json"))
-        try encoder.encode(records.filter { $0.level == .error || $0.level == .warning }).write(to:directory.appendingPathComponent("recent-errors.json"))
-        let text = records.map { Self.line($0) }.joined(separator:"\n")
-        try Data(text.utf8).write(to:directory.appendingPathComponent("portlane.log"))
+    func prune() { queue.async { self.applyPolicy() } }
+    // Used during application shutdown to flush queued writes.
+    func records(limit: Int = 2000) -> [DiagnosticRecord] { queue.sync { store.records(limit: limit) } }
+    func preview(_ completion: @escaping ([DiagnosticRecord], Bool) -> Void) {
+        queue.async {
+            let records: [DiagnosticRecord]
+            do { records = try self.store.previewRecords() }
+            catch { self.setFailed(true); records = [] }
+            let failed = self.failed
+            DispatchQueue.main.async { completion(records, failed) }
+        }
+    }
+    func storage(_ completion: @escaping (Int, Bool) -> Void) {
+        queue.async {
+            self.applyPolicy()
+            let bytes: Int
+            do { bytes = try self.store.storageBytes() } catch { self.setFailed(true); bytes = 0 }
+            let failed = self.failed
+            DispatchQueue.main.async { completion(bytes, failed) }
+        }
+    }
+    func clear(_ completion: @escaping (Bool) -> Void) {
+        queue.async {
+            let success: Bool
+            do { try self.store.clear(); self.setFailed(false); success = true } catch { self.setFailed(true); success = false }
+            DispatchQueue.main.async { completion(success) }
+        }
+    }
+    func openDirectory(_ completion: @escaping (Bool) -> Void) {
+        queue.async {
+            let success: Bool
+            do { try self.store.prepareDirectory(); success = true } catch { success = false }
+            DispatchQueue.main.async { completion(success && NSWorkspace.shared.open(self.directory)) }
+        }
+    }
+    // Stage the full report on the logging queue (consistent snapshot), then compress on
+    // a separate worker so neither the UI nor subsequent log writes wait for ditto.
+    func exportAll(to url: URL, completion: @escaping (Bool) -> Void) {
+        queue.async {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("portlane-report-" + UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                self.applyPolicy()
+                let payload = root.appendingPathComponent("report", isDirectory: true)
+                try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                try self.writeReport(to: payload)
+                self.exportQueue.async {
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    let success: Bool
+                    do {
+                        let archive = root.appendingPathComponent("report.zip")
+                        let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                        process.arguments = ["-c", "-k", payload.path, archive.path]
+                        process.standardError = FileHandle.nullDevice
+                        try process.run(); process.waitUntilExit()
+                        guard process.terminationStatus == 0 else { throw HostError.invalid("Could Not Create Diagnostic ZIP.") }
+                        try PrivateFile.write(Data(contentsOf: archive), to: url)
+                        success = true
+                    } catch { success = false }
+                    DispatchQueue.main.async { completion(success) }
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: root)
+                DispatchQueue.main.async { completion(false) }
+            }
+        }
+    }
+    private func writeReport(to directory: URL) throws {
         #if arch(arm64)
         let architecture = "arm64"
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.2.5", "macOS":ProcessInfo.processInfo.operatingSystemVersionString,"architecture":architecture]
-        try encoder.encode(system).write(to:directory.appendingPathComponent("system-info.json"))
-        try Data("Portlane diagnostic report. \(records.count) structured events. No credentials, endpoints, terminal output, commands or file names are collected.\n".utf8).write(to:directory.appendingPathComponent("report-summary.txt"))
-        let temporary = directory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString+".zip")
-        defer { try? fm.removeItem(at:temporary) }
-        let process = Process(); process.executableURL=URL(fileURLWithPath:"/usr/bin/ditto");process.arguments=["-c","-k",directory.path,temporary.path];process.standardError=FileHandle.nullDevice
-        try process.run();process.waitUntilExit();guard process.terminationStatus==0 else {throw HostError.invalid("Could not create diagnostic ZIP.")}
-        try PrivateFile.write(Data(contentsOf:temporary),to:url)
+        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.6", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
+        try DiagnosticReport.write(store: store, to: directory, system: system)
     }
-    static func line(_ r: DiagnosticRecord) -> String { "\(ISO8601DateFormatter().string(from:r.date))  \(r.level.title.uppercased())  \(r.event.component)  \(r.event.rawValue)" + (r.code.map { " (code \($0))" } ?? "") }
+
 }
+
 struct DiagnosticsPreferences: View {
-    @AppStorage("diagnosticEnabled") private var enabled=false
-    @AppStorage("diagnosticLevel") private var level=LogLevel.debug.rawValue
-    @State private var showing=false
-    @State private var clearing=false
-    @State private var notice:String?
+    @AppStorage("diagnosticEnabled") private var enabled = false
+    @AppStorage("diagnosticLevel") private var level = LogLevel.debug.rawValue
+    @AppStorage("diagnosticRetentionDays") private var retention = DiagnosticRetention.defaultDays
+    @AppStorage("accentColor") private var accent = "54DFBB"
+    @State private var showing = false
+    @State private var clearing = false
+    @State private var busy = false
+    @State private var loading = false
+    @State private var bytes = 0
+    @State private var failed = false
+    @State private var notice: String?
+    @State private var noticeError = false
+    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private var accentColor: Color { uiColor(AppAppearance.accents.contains { $0.1 == accent } ? accent : "54DFBB") }
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
-            Text("Record structured troubleshooting events locally. No automatic uploads.").foregroundStyle(.secondary)
-            Toggle("Enable Diagnostic Logging",isOn:$enabled).toggleStyle(PortlaneCheckboxStyle())
-                .onChange(of:enabled){_,value in if value { Diagnostics.shared.record(.loggingEnabled) }}
-            FormRow("Log Level") { FormChoice(title:"Log Level",selection:$level,options:LogLevel.allCases.map{($0.rawValue,$0.title)}) }.disabled(!enabled)
-            Text("Retention: 7 days · Maximum storage: 50 MB").font(.caption).foregroundStyle(.secondary)
-            Text("Passwords, private keys, terminal input/output, hostnames, usernames and file paths are never recorded.").font(.caption).foregroundStyle(.secondary)
-            HStack { Button("View Logs / Export…"){showing=true};Button("Clear Logs…"){clearing=true} }
-            if let notice { Text(notice).font(.caption).foregroundStyle(.red) }
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle(isOn: $enabled) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Enable Debug Logging").fontWeight(.medium)
+                    Text("Record detailed application activity for troubleshooting.").font(.caption).foregroundStyle(.secondary)
+                }
+            }.toggleStyle(.switch).tint(accentColor)
+                .onChange(of: enabled) { _, value in
+                    if value { Diagnostics.shared.record(.loggingEnabled) }
+                    refresh()
+                }
+            Divider()
+            HStack {
+                Text("Log Level"); Spacer()
+                FormChoice(title: "Log Level", selection: $level, options: LogLevel.allCases.map { ($0.rawValue, $0.title) })
+                    .frame(width: 180).disabled(!enabled)
+            }
+            Divider()
+            HStack {
+                Text("Keep Logs For"); Spacer()
+                FormChoice(title: "Keep Logs For", selection: $retention, options: DiagnosticRetention.choices.map { ($0, $0 == 1 ? "1 Day" : "\($0) Days") })
+                    .frame(width: 180)
+            }.onChange(of: retention) { _, _ in Diagnostics.shared.prune(); refresh() }
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text").font(.system(size: 16)).foregroundStyle(.secondary).frame(width: 20)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Application Logs").fontWeight(.medium)
+                    Text(enabled ? "Debug Logging Enabled" : "Debug Logging Disabled").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("View Logs") { showing = true }
+            }
+            Button { Diagnostics.shared.openDirectory { success in if !success { report("Could Not Open Logs Folder.", error: true) } } } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 20)
+                    Text("Open Logs Folder"); Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            HStack {
+                Text("Log Storage"); Spacer()
+                Text("\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) / 50 MB").monospacedDigit()
+            }.font(.caption).foregroundStyle(.secondary)
+            Divider()
+            HStack {
+                Button("Clear Logs") { clearing = true }.foregroundStyle(Color.red).disabled(busy || (bytes == 0 && !failed))
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+                Button("Export Debug Report", action: export).portlanePrimaryAction().disabled(busy)
+            }
+            Text("Logs are stored locally. Passwords, private keys, terminal input/output, hostnames, usernames and file paths are never recorded.")
+                .font(.caption).foregroundStyle(.secondary)
+            if failed { Text("A diagnostic storage operation failed. Check local storage permissions.").font(.caption).foregroundStyle(.red) }
+            if let notice { Text(notice).font(.caption).foregroundStyle(noticeError ? Color.red : Color.secondary) }
         }
-        .sheet(isPresented:$showing){DiagnosticLogViewer()}
-        .sheet(isPresented:$clearing){PortlaneConfirmationDialog(title:"Clear Logs?",message:"Delete all local diagnostic records?",confirmTitle:"Clear",destructive:true,cancel:{clearing=false},confirm:{clearing=false;do{try Diagnostics.shared.clear();notice=nil}catch{notice="Could not clear diagnostic logs."}})}
+        .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
+        .onAppear {
+            retention = DiagnosticRetention.days(retention)
+            if LogLevel(rawValue: level) == nil { level = LogLevel.debug.rawValue }
+            refresh()
+        }
+        .onReceive(timer) { _ in refresh() }
+        .sheet(isPresented: $showing, onDismiss: refresh) { DiagnosticLogViewer() }
+        .sheet(isPresented: $clearing) {
+            PortlaneConfirmationDialog(title: "Clear Logs?", message: "Delete all local diagnostic records? New events can still be recorded while logging is enabled.", confirmTitle: "Clear", destructive: true, cancel: { clearing = false }, confirm: {
+                clearing = false; busy = true
+                Diagnostics.shared.clear { success in
+                    busy = false; report(success ? "Logs Cleared." : "Could Not Clear Diagnostic Logs.", error: !success); refresh()
+                }
+            })
+        }
+    }
+    private func refresh() {
+        guard !loading else { return }; loading = true
+        Diagnostics.shared.storage { size, error in bytes = size; failed = error; loading = false }
+    }
+    private func report(_ message: String, error: Bool) { notice = message; noticeError = error }
+    private func export() {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "Portlane-Diagnostics.zip"; panel.allowedContentTypes = [.zip]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        busy = true; notice = nil
+        Diagnostics.shared.exportAll(to: url) { success in
+            busy = false; report(success ? "Debug Report Exported." : "Could Not Export Debug Report.", error: !success); refresh()
+        }
     }
 }
+
+private enum DiagnosticSeverity: String, CaseIterable {
+    case all = "All", errors = "Errors", warnings = "Warnings", info = "Info", debug = "Debug", trace = "Trace"
+    func matches(_ level: LogLevel) -> Bool {
+        switch self { case .all: return true; case .errors: return level == .error; case .warnings: return level == .warning; case .info: return level == .info; case .debug: return level == .debug; case .trace: return level == .trace }
+    }
+}
+
 struct DiagnosticLogViewer: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var records:[DiagnosticRecord]=[]
-    @State private var filter=""
-    @State private var component="All components"
-    @State private var severity="All levels"
-    @State private var notice:String?
-    @State private var snapshot:[DiagnosticRecord]?=nil
-    private let timer=Timer.publish(every:2,on:.main,in:.common).autoconnect()
-    private var filtered:[DiagnosticRecord]{(snapshot ?? records).filter{r in (component=="All components" || r.event.component==component) && (severity=="All levels" || severity==r.level.title) && (filter.isEmpty || Diagnostics.line(r).localizedCaseInsensitiveContains(filter))}}
-    var body:some View {
-        VStack(alignment:.leading,spacing:12){
-            Text("Portlane Diagnostics").font(.title2.weight(.semibold))
-            TextField("Filter Logs…",text:$filter).portlaneField()
-            HStack { FormChoice(title:"Component",selection:$component,options:(["All components","Application","SSH","Serial","SFTP","Keychain","Terminal","Workspace"]).map{($0,$0 == "All components" ? "All Components" : $0)});FormChoice(title:"Severity",selection:$severity,options:(["All levels"]+LogLevel.allCases.map(\.title)).map{($0,$0 == "All levels" ? "All Levels" : $0)}) }
-            ScrollView { LazyVStack(alignment:.leading,spacing:4){ForEach(Array(filtered.enumerated()),id:\.offset){_,r in Text(Diagnostics.line(r)).font(.system(size:11,design:.monospaced)).textSelection(.enabled).foregroundStyle(r.level == .error ? Color.red : .primary).frame(maxWidth:.infinity,alignment:.leading)}}.padding(8)}.background(Color.primary.opacity(0.04))
-            Text("\(filtered.count) events · Most recent 2,000 records. Export contains exactly the filtered preview.").font(.caption).foregroundStyle(.secondary)
-            if Diagnostics.shared.failed { Text("A diagnostic write failed; verify local storage permissions.").foregroundStyle(.red).font(.caption) }
-            if let notice {Text(notice).font(.caption).foregroundStyle(.secondary)}
-            HStack{Button("Copy"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(filtered.map{Diagnostics.line($0)}.joined(separator:"\n"),forType:.string)};Button("Export ZIP…",action:export).disabled(filtered.isEmpty);Spacer();Button("Close"){dismiss()}}
-        }.padding(20).frame(width:720,height:500).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{records=Diagnostics.shared.records()}.onReceive(timer){_ in if snapshot==nil { records=Diagnostics.shared.records() }}
+    @AppStorage("diagnosticEnabled") private var enabled = false
+    @State private var records: [DiagnosticRecord] = []
+    @State private var filter = ""
+    @State private var component = "All Components"
+    @State private var severity = DiagnosticSeverity.all
+    @State private var live = true
+    @State private var follow = true
+    @State private var loading = false
+    @State private var failed = false
+    @State private var copied = false
+    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Keychain", "Terminal", "Workspace"]
+    private var filtered: [DiagnosticRecord] {
+        records.filter { r in
+            (component == "All Components" || r.event.component == component) && severity.matches(r.level) &&
+            (filter.isEmpty || r.event.message.localizedCaseInsensitiveContains(filter) || DiagnosticReport.line(r).localizedCaseInsensitiveContains(filter))
+        }
     }
-    private func export(){snapshot=records;defer{snapshot=nil};let data=filtered;let panel=NSSavePanel();panel.nameFieldStringValue="Portlane-Diagnostics.zip";panel.allowedContentTypes=[.zip];if panel.runModal() == .OK,let url=panel.url{do{try Diagnostics.shared.export(data,to:url);notice="Diagnostic report exported."}catch{notice="Could not export diagnostic report."}}}
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "terminal").font(.system(size: 16))
+                Text("Application Logs").font(.title2.weight(.semibold))
+                Spacer()
+                Circle().fill(live && enabled ? uiColor("54DFBB") : Color.secondary).frame(width: 7, height: 7)
+                Text(live ? (enabled ? "Live Preview" : "Logging Disabled") : "Paused").font(.caption).foregroundStyle(.secondary)
+                Button(live ? "Pause" : "Resume") {
+                    live.toggle(); if live { refresh() }
+                }
+            }
+            TextField("Search Logs…", text: $filter).portlaneField()
+            HStack(spacing: 4) {
+                ForEach(DiagnosticSeverity.allCases, id: \.self) { item in
+                    Button { severity = item } label: {
+                        Text(item.rawValue).font(.system(size: 12, weight: severity == item ? .semibold : .regular))
+                            .foregroundStyle(severity == item ? Color.primary : Color.secondary)
+                            .padding(.horizontal, 11).frame(height: 28)
+                            .background(severity == item ? Color.primary.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    }.buttonStyle(.plain).accessibilityAddTraits(severity == item ? .isSelected : [])
+                }
+                Spacer()
+                FormChoice(title: "Component", selection: $component, options: components.map { ($0, $0) }).frame(width: 160)
+            }
+            console(filtered)
+            HStack {
+                Text("\(filtered.count) of \(records.count) Events · Latest 2,000").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Toggle("Auto-Scroll", isOn: $follow).toggleStyle(PortlaneCheckboxStyle())
+            }
+            if failed { Text("A diagnostic storage operation failed. Check local storage permissions.").font(.caption).foregroundStyle(.red) }
+            HStack {
+                if copied { Text("Logs Copied.").font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                Button("Copy Logs", action: copy).disabled(filtered.isEmpty)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(20).frame(width: 720, height: 560)
+            .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
+            .onAppear { refresh() }
+            .onReceive(timer) { _ in if live { refresh() } }
+            .onChange(of: filter) { _, _ in copied = false }
+            .onChange(of: severity) { _, _ in copied = false }
+            .onChange(of: component) { _, _ in copied = false }
+    }
+    private func console(_ visible: [DiagnosticRecord]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 9) {
+                    if visible.isEmpty {
+                        Text(records.isEmpty ? "No Logs Recorded" : "No Matching Logs").font(.system(size: 13)).foregroundStyle(uiColor("A2A8B0"))
+                            .frame(maxWidth: .infinity, alignment: .center).padding(.top, 28)
+                    }
+                    ForEach(Array(visible.enumerated()), id: \.offset) { _, r in DiagnosticLogRow(record: r) }
+                    Color.clear.frame(height: 1).id("log-end")
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            }.background(uiColor("17181B"), in: RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: 6)).environment(\.colorScheme, .dark)
+                .onChange(of: visible) { _, _ in if follow { proxy.scrollTo("log-end", anchor: .bottom) } }
+                .onChange(of: follow) { _, value in if value { proxy.scrollTo("log-end", anchor: .bottom) } }
+        }
+    }
+    private func refresh() {
+        guard !loading else { return }; loading = true
+        Diagnostics.shared.preview { new, error in
+            loading = false; if live { if records != new { copied = false; records = new }; failed = error }
+        }
+    }
+    private func copy() {
+        let timestamp = ISO8601DateFormatter()
+        NSPasteboard.general.clearContents()
+        copied = NSPasteboard.general.setString(filtered.map { DiagnosticReport.line($0, timestamp: timestamp) }.joined(separator: "\n"), forType: .string)
+    }
+}
+
+private struct DiagnosticLogRow: View {
+    let record: DiagnosticRecord
+    private var severityColor: Color {
+        switch record.level {
+        case .error: return uiColor("E06C75")
+        case .warning: return uiColor("E5B567")
+        case .info: return uiColor("83C6AC")
+        case .debug: return uiColor("8EAEF5")
+        case .trace: return uiColor("B4A0E5")
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))).monospacedDigit().foregroundStyle(uiColor("A2A8B0")).help(record.date.formatted(date: .abbreviated, time: .complete))
+                Text(record.level.consoleTitle).fontWeight(.medium).foregroundStyle(severityColor)
+                Text(record.event.component.uppercased()).foregroundStyle(uiColor("A2A8B0"))
+            }.font(.system(size: 11, design: .monospaced))
+            Text(record.event.message + (record.code.map { " (Code \($0))" } ?? ""))
+                .font(.system(size: 13)).foregroundStyle(uiColor("E0E0E0"))
+        }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+    }
 }

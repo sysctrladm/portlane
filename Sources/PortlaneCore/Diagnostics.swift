@@ -1,7 +1,15 @@
 import Foundation
 
+public enum DiagnosticRetention {
+    public static let choices = [1, 3, 7, 14, 30]
+    public static let defaultDays = 7
+    public static func days(_ value: Int) -> Int { choices.contains(value) ? value : defaultDays }
+    public static func interval(_ value: Int) -> TimeInterval { TimeInterval(days(value)) * 86400 }
+}
+
 public enum LogLevel: Int, Codable, CaseIterable { case error, warning, info, debug, trace
     public var title: String { String(describing: self).capitalized }
+    public var consoleTitle: String { self == .warning ? "WARN" : title.uppercased() }
 }
 /// Closed event vocabulary: arbitrary text, terminal bytes, paths, endpoints,
 /// credentials and commands cannot enter a diagnostic event.
@@ -26,6 +34,28 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
         if s.contains("no matching") || s.contains("unable to negotiate") {return .sshNegotiationFailed}
         return nil
     }
+    /// A human-readable rendering of the closed event vocabulary, never external text.
+    public var message: String {
+        switch self {
+        case .loggingEnabled: return "Debug Logging Enabled"
+        case .loggingDisabled: return "Debug Logging Disabled"
+        case .credentialFound: return "Credential Retrieved Successfully"
+        case .credentialMissing: return "Saved Credential Not Found"
+        case .sshStarted: return "SSH Process Started"
+        case .sshExited: return "SSH Process Exited"
+        case .sshHostKeyRejected: return "SSH Host Key Rejected"
+        case .sshDNSFailed: return "SSH DNS Resolution Failed"
+        case .sshAuthenticationRejected: return "SSH Authentication Rejected"
+        case .sshConnectionTimeout: return "SSH Connection Timed Out"
+        case .sshConnectionRefused: return "SSH Connection Refused"
+        default:
+            let words = rawValue.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
+            return words.split(separator: " ").map { word in
+                let lower = word.lowercased()
+                return ["ssh", "sftp", "dns"].contains(lower) ? lower.uppercased() : word.capitalized
+            }.joined(separator: " ")
+        }
+    }
     public var component: String {
         let s = rawValue
         if s.hasPrefix("ssh") { return "SSH" }; if s.hasPrefix("serial") { return "Serial" }
@@ -49,23 +79,29 @@ public final class DiagnosticStore {
     private let lock = NSLock()
     private let directory: URL
     private let maxBytes: Int
-    private let retention: TimeInterval
+    private var retention: TimeInterval
     private let chunkBytes: Int
     public init(directory: URL, maxBytes: Int = 50_000_000, retention: TimeInterval = 7*86400, chunkBytes: Int = 512_000) {
         self.directory = directory; self.maxBytes = max(256,maxBytes); self.retention = max(0,retention); self.chunkBytes = max(128,min(chunkBytes,maxBytes))
     }
     private var fm: FileManager { .default }
-    private func files() -> [URL] {
-        ((try? fm.contentsOfDirectory(at:directory,includingPropertiesForKeys:[.contentModificationDateKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])) ?? []).filter {
-            guard $0.lastPathComponent.hasPrefix("events-"), $0.pathExtension == "jsonl", let v = try? $0.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]) else { return false }
+    private func files() throws -> [URL] {
+        let entries: [URL]
+        do {
+            entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return []
+        }
+        return entries.filter {
+            guard $0.lastPathComponent.hasPrefix("events-"), $0.pathExtension == "jsonl", let v = try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
             return v.isRegularFile == true && v.isSymbolicLink != true
         }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
     private func size(_ u: URL) -> Int { (try? u.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0 }
     private func prune(_ now: Date) throws {
-        var list = files()
+        var list = try files()
         for u in list { if let date = try? u.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate, now.timeIntervalSince(date) > retention { try fm.removeItem(at:u) } }
-        list = files(); var total = list.reduce(0) { $0 + size($1) }
+        list = try files(); var total = list.reduce(0) { $0 + size($1) }
         for u in list where total > maxBytes { total -= size(u); try fm.removeItem(at:u) }
     }
     public func append(_ record: DiagnosticRecord) throws {
@@ -73,7 +109,7 @@ public final class DiagnosticStore {
         try fm.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try prune(Date())
         var line = try JSONEncoder().encode(record); line.append(10)
-        let last = files().last
+        let last = try files().last
         let day = Int(Date().timeIntervalSince1970/86400)
         let prefix = "events-\(day)-"
         let target: URL
@@ -84,11 +120,52 @@ public final class DiagnosticStore {
         try prune(Date())
     }
     public func records(limit: Int = 2000) -> [DiagnosticRecord] {
-        lock.lock(); defer { lock.unlock() }; try? prune(Date())
+        (try? previewRecords(limit: limit)) ?? []
+    }
+    public func previewRecords(limit: Int = 2000) throws -> [DiagnosticRecord] {
+        lock.lock(); defer { lock.unlock() }; try prune(Date())
         guard limit > 0 else { return [] }
-        var result:[DiagnosticRecord] = []; let decoder = JSONDecoder()
-        for u in files().reversed() { guard let data = try? Data(contentsOf:u) else { continue }; for line in data.split(separator:10).reversed() { if let r = try? decoder.decode(DiagnosticRecord.self,from:Data(line)) { result.append(r); if result.count >= limit { return Array(result.reversed()) } } } }
+        var result: [DiagnosticRecord] = []; let decoder = JSONDecoder()
+        for u in try files().reversed() {
+            let data = try Data(contentsOf: u)
+            for line in data.split(separator: 10).reversed() {
+                if let r = try? decoder.decode(DiagnosticRecord.self, from: Data(line)) {
+                    result.append(r)
+                    if result.count >= limit { return Array(result.reversed()) }
+                }
+            }
+        }
         return Array(result.reversed())
     }
-    public func clear() throws { lock.lock(); defer { lock.unlock() }; for u in files() { try fm.removeItem(at:u) } }
+    /// Update policy immediately, including when logging is disabled.
+    public func setRetention(_ interval: TimeInterval, now: Date = Date()) throws {
+        lock.lock(); defer { lock.unlock() }
+        retention = max(0, interval)
+        try prune(now)
+    }
+    public func storageBytes() throws -> Int {
+        lock.lock(); defer { lock.unlock() }
+        try prune(Date())
+        return try files().reduce(0) { $0 + size($1) }
+    }
+    public func prepareDirectory() throws {
+        lock.lock(); defer { lock.unlock() }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    /// Visit the complete retained snapshot in file order, without accumulating it in memory.
+    /// The callback must not call back into this store.
+    public func visitRetainedRecords(_ visit: (DiagnosticRecord) throws -> Void) throws {
+        lock.lock(); defer { lock.unlock() }
+        try prune(Date())
+        let decoder = JSONDecoder()
+        for u in try files() {
+            let data = try Data(contentsOf: u)
+            for line in data.split(separator: 10) {
+                if let record = try? decoder.decode(DiagnosticRecord.self, from: Data(line)) {
+                    try visit(record)
+                }
+            }
+        }
+    }
+    public func clear() throws { lock.lock(); defer { lock.unlock() }; for u in try files() { try fm.removeItem(at:u) } }
 }
