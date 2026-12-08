@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import PortlaneCore
 
 // Shared geometry for custom forms. System file choosers retain native sizing.
 enum FormMetrics {
@@ -83,10 +84,25 @@ final class FormMenuAnchor: NSObject, ObservableObject {
         item.state = entry.selected ? .on : .off
         item.isEnabled = true
         if let symbol = entry.symbol {
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.image = Self.menuIcon(symbol)
         }
         actions.append(entry.action)
         menu.addItem(item)
+    }
+
+    /// Common template-image canvas; AppKit retains native selection tinting.
+    @MainActor static func menuIcon(_ symbol: String) -> NSImage? {
+        guard let original = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else { return nil }
+        let source = original.withSymbolConfiguration(NSImage.SymbolConfiguration(
+            pointSize: InterfaceIconMetrics.symbolPointSize, weight: .regular)) ?? original
+        guard let rect = InterfaceIconMetrics.fittedRect(for: source.size) else { return nil }
+        let image = NSImage(size: InterfaceIconMetrics.slotSize, flipped: false) { _ in
+            source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
+                        respectFlipped: true, hints: nil)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     @MainActor @objc private func choose(_ sender: NSMenuItem) {

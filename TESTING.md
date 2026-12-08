@@ -272,3 +272,9 @@ Native GUI, hardware, and performance tests require macOS; core unit tests do no
 - With logging disabled, verify Pause is disabled and retained logs remain searchable and copyable. Enable logging, pause/resume, then disable logging while paused and check the status returns to Logging Disabled.
 - Verify both empty states are centered; search, severity/component filters, Auto-Scroll checkbox (default enabled), copying, retention and export still function. Check severity and metadata contrast in each mode. Change the terminal theme independently and verify the log palette is unchanged.
 - Core tests verify the text palette against a minimum 4.5:1 sRGB contrast ratio; actual native window color, GUI rendering and accessibility require macOS acceptance.
+
+## v0.2.24 menu and vault field acceptance (macOS)
+
+- Open the workspace + menu in both appearances. Confirm three existing actions and order, no ellipses, server rack symbol, aligned icons comparable to toolbar glyphs, and native selection tint. Test all actions and keyboard access.
+- Enable Touch ID, lock the vault and open the compact unlock dialog. Check the inset divider is 1 × 22 pt, password text and fingerprint hit area do not overlap, and keyboard navigation and native biometric prompt remain functional. Cancel Touch ID and unlock using the password. Disable Touch ID and verify no divider or reserved accessory space. Check both appearances and validation errors.
+- Core tests cover aspect-fit geometry and the secure-field accessory layout; actual native symbol rendering, focus and biometric authentication require macOS.

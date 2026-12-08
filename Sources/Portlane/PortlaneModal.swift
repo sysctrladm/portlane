@@ -95,6 +95,7 @@ private final class DialogSurface: NSView {
     private let compactUnlock: Bool
     private let biometric: (() throws -> Void)?
     private var fingerprint: NSButton?
+    private var fingerprintSeparator: NSView?
     private var busy = false
     private var finished = false
     private var errorMessage = ""
@@ -165,6 +166,12 @@ private final class DialogSurface: NSView {
             button.contentTintColor = .secondaryLabelColor
             button.toolTip = "Unlock With Touch ID"
             button.setAccessibilityLabel("Unlock With Touch ID")
+            let separator = NSView()
+            separator.wantsLayer = true
+            separator.layer?.backgroundColor = fieldBorder.cgColor
+            separator.setAccessibilityElement(false)
+            fieldSurface.addSubview(separator)
+            fingerprintSeparator = separator
             fieldSurface.addSubview(button); fingerprint = button
         }
         configure(confirm, fill: nativeColor(destructive ? "E06C75" : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
@@ -229,8 +236,13 @@ private final class DialogSurface: NSView {
             }
             inputSurfaces[i].frame = NSRect(x: padding, y: y, width: inner, height: FormMetrics.height)
             let textHeight = min(FormMetrics.height, max(20, inputs[i].intrinsicContentSize.height))
-            inputs[i].frame = NSRect(x: 10, y: (FormMetrics.height - textHeight) / 2, width: inner - 20 - (fingerprint != nil && i == 0 ? 32 : 0), height: textHeight)
-            if i == 0 { fingerprint?.frame = NSRect(x: inner - 34, y: 0, width: 30, height: FormMetrics.height) }
+            let hasBiometric = fingerprint != nil && i == 0
+            inputs[i].frame = VaultFieldAccessoryLayout.textFrame(width: inner, height: FormMetrics.height,
+                                                                  textHeight: textHeight, hasBiometric: hasBiometric)
+            if hasBiometric {
+                fingerprint?.frame = VaultFieldAccessoryLayout.buttonFrame(width: inner, height: FormMetrics.height)
+                fingerprintSeparator?.frame = VaultFieldAccessoryLayout.separatorFrame(width: inner, height: FormMetrics.height)
+            }
             y += FormMetrics.height + 12
         }
         errorLabel.stringValue = errorMessage

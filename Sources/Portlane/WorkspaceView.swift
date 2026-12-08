@@ -250,7 +250,7 @@ struct WorkspaceView: View {
     @MainActor private func openAddMenu() {
         addMenuAnchor.show([
             .init(title:"New Local Terminal", selected:false, action:{state.open()}, symbol:"terminal"),
-            .init(title:"New Connection", selected:false, action:{state.editing=PortlaneCore.Host()}, symbol:"network"),
+            .init(title:"New Connection", selected:false, action:{state.editing=PortlaneCore.Host()}, symbol:"server.rack"),
             .init(title:"New Folder", selected:false, action:{state.newFolder=true}, symbol:"folder")
         ], extra:nil)
     }
@@ -487,9 +487,9 @@ struct SidebarGlyph: View {
     let color: Color
     var body: some View {
         Group {
-            if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:15,height:14) }
-            else { Image(systemName:symbol).resizable().aspectRatio(contentMode:.fit).font(.system(size:14,weight:.regular)).foregroundStyle(color).frame(width:15,height:14) }
-        }.frame(width:18,height:18).accessibilityHidden(true)
+            if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
+            else { Image(systemName:symbol).resizable().aspectRatio(contentMode:.fit).font(.system(size:InterfaceIconMetrics.symbolPointSize,weight:.regular)).foregroundStyle(color).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
+        }.frame(width:InterfaceIconMetrics.slotSize.width,height:InterfaceIconMetrics.slotSize.height).accessibilityHidden(true)
     }
 }
 // One stable vector console-port mark for all supported macOS versions.
