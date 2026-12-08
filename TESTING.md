@@ -160,3 +160,11 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Remove Vault while locked and unlocked: wrong password or Cancel must not delete files. Correct master password removes credentials.vault, credentials.previous.vault and credentials.before-restore.vault, clears the unlocked/Touch ID state and rejects pending credential callbacks. Verify hosts, folders, active sessions, exported backups and .lock remain. Recreate and authenticate again. Verify Return never triggers Remove Vault.
 - Paste multiple lines: Cancel/Escape/Return do not paste; explicit red Paste works only with an unchanged clipboard and running terminal. Verify all new dialogs in light/dark and each accent color, including focus and VoiceOver.
 - System Open/Save panels and Touch ID prompts retain native styling.
+
+
+## Automatic GitHub Releases (v0.2.10 workflow update)
+
+- Confirm that tests, native helper self-test, universal build, packaging and artifact upload all pass before the release job runs. The build token remains read-only; only the release job gets contents write and actions read.
+- Check that Releases contains `v0.2.10` (or the current plist version), the correct commit, generated notes and the three expected assets. Compare the downloaded files with `SHA256SUMS.txt` using `shasum -a 256 -c SHA256SUMS.txt`.
+- Re-run the workflow for an already released version: the release is left unchanged. A failed build or manual dispatch from a non-main branch must not publish. A conflicting pre-existing tag must fail rather than publish mismatched assets. If main has advanced, publication is skipped. A leftover draft requires manual review before retrying.
+- Actual publishing requires a GitHub runner and repository permissions; it has not been exercised locally.

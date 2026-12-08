@@ -14,7 +14,7 @@ git commit -m "Portlane v0.2.10 - standard dialogs and vault removal"
 git push origin main
 ```
 
-Open the Actions tab and download the `Portlane-macOS` artifact after the build passes. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
+After a successful main build, the separate release job publishes `v<CFBundleShortVersionString>` to [GitHub Releases](https://github.com/sysctrladm/portlane/releases), including `Portlane-Universal.dmg`, `Portlane-Universal.zip`, `SHA256SUMS.txt`, and generated release notes. The existing `Portlane-macOS` Actions artifact remains available for 14 days. The release job uses the built-in GitHub token; no personal access token is required. It skips already published versions rather than replacing assets. Increment the application version for each new release. If a draft remains after a failed upload, review it in Releases before retrying. Only main builds publish; repository or organization policies must permit release creation. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
 
 ## DMG installer (v0.2.4)
 

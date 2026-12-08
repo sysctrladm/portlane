@@ -12,10 +12,22 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, observed in prior CI
         with:
           persist-credentials: false
+      - name: Read release version
+        id: version
+        shell: bash
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a numeric MAJOR.MINOR.PATCH application version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Toolchain
         run: |
           xcodebuild -version
@@ -46,3 +58,69 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download verified build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name Portlane-macOS --dir release-assets
+      - name: Publish versioned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$APP_VERSION"
+
+          # Never publish an obsolete main build or overwrite an existing release.
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo "Skipping release: main has advanced since this build."
+            exit 0
+          fi
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | .draft")
+          if [[ "$existing" == false ]]; then
+            echo "Release $tag already exists; leaving it unchanged. Bump the app version for a new release."
+            exit 0
+          elif [[ -n "$existing" ]]; then
+            echo "::error::A draft for $tag already exists. Review or remove it in GitHub Releases before retrying."
+            exit 1
+          fi
+
+          # If a tag already exists, only publish assets built from its exact commit.
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          tag_options=()
+          if [[ -n "$refs" ]]; then
+            tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+            if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $tag points to a different commit. Bump the app version or review the existing tag."
+              exit 1
+            fi
+            tag_options+=(--verify-tag)
+          fi
+
+          cd release-assets
+          for file in Portlane-Universal.dmg Portlane-Universal.zip SHA256SUMS.txt; do
+            test -s "$file"
+          done
+          sha256sum Portlane-Universal.zip Portlane-Universal.dmg | diff - SHA256SUMS.txt
+
+          # gh creates a draft, uploads all assets, and only then publishes it.
+          gh release create "$tag" Portlane-Universal.dmg Portlane-Universal.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${tag_options[@]}" \
+            --title "Portlane $tag" --generate-notes --latest
