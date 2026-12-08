@@ -1,13 +1,14 @@
 import Foundation
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
-    case quickConnect, upload, download, sidebar, localTerminal, newConnection, closeTab, splitHorizontal, splitVertical, settings
+    case quickConnect, upload, download, hiddenFiles, sidebar, localTerminal, newConnection, closeTab, splitHorizontal, splitVertical, settings
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .quickConnect: return "Quick Connect"
         case .upload: return "SFTP Upload"
         case .download: return "SFTP Download"
+        case .hiddenFiles: return "SFTP Show / Hide Hidden Files"
         case .sidebar: return "Show / Hide Sidebar"
         case .localTerminal: return "New Local Terminal"
         case .newConnection: return "New Connection"
@@ -22,6 +23,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .quickConnect: return .init(key: "k")
         case .upload: return .init(key: "u", shift: true)
         case .download: return .init(key: "j", shift: true)
+        case .hiddenFiles: return .init(key: ".", shift: true)
         case .sidebar: return .init(key: "b")
         case .localTerminal: return .init(key: "t")
         case .newConnection: return .init(key: "n", shift: true)
@@ -93,6 +95,12 @@ public struct ShortcutPreferences: Equatable {
                 guard value.validationError == nil else { return }
                 candidate.overrides[action.rawValue] = value
             }
+        }
+        // Older preferences may already use the new action's default. Preserve
+        // all existing custom shortcuts, leaving only the new action unassigned.
+        if values[ShortcutAction.hiddenFiles.rawValue] == nil,
+           candidate.conflict(for: ShortcutAction.hiddenFiles.defaultBinding, excluding: .hiddenFiles) != nil {
+            candidate.overrides[ShortcutAction.hiddenFiles.rawValue] = .unassigned
         }
         let assigned = ShortcutAction.allCases.map { candidate.binding(for: $0) }.filter { !$0.isUnassigned }
         guard Set(assigned).count == assigned.count else { return }

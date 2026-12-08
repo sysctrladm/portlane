@@ -68,7 +68,10 @@ struct SerialParameters: View {
             FormRow("DTR"){FormChoice(title:"DTR",selection:dtr,options:signals)}
             FormRow("RTS"){FormChoice(title:"RTS",selection:rts,options:signals)}.disabled(profile.flow==1)
             FormRow("Line Ending"){FormChoice(title:"Line Ending",selection:$profile.ending,options:[(0,"CR"),(1,"LF"),(2,"CRLF")])}
-            Toggle("Local Echo",isOn:$profile.echo).toggleStyle(PortlaneCheckboxStyle())
+            FormRow("Local Echo") {
+                Toggle("Enabled",isOn:$profile.echo).toggleStyle(PortlaneCheckboxStyle())
+                    .accessibilityLabel("Local Echo").frame(height:FormMetrics.height,alignment:.leading)
+            }
         }.onAppear{customBaudText=String(profile.baud)}.onChange(of:profile.baud){_,baud in if Int(customBaudText) != baud && baud != 0 {customBaudText=String(baud)}}.onChange(of:profile.flow){_,flow in if flow==1 {profile.rts=0}}
     }
 }

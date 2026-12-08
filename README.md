@@ -1,4 +1,4 @@
-# Portlane 0.2.16 — Graphite & Mint
+# Portlane 0.2.17 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.16-update.zip
-git rm --ignore-unmatch Sources/Portlane/SavedCredentialsView.swift Sources/PortlaneCore/CredentialMigration.swift Tests/PortlaneCoreTests/CredentialMigrationTests.swift
+unzip -o ~/Downloads/Portlane-v0.2.17-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.16 - security and stability"
+git commit -m "Portlane v0.2.17 - terminal scrollback and settings cleanup"
 git push origin main
 ```
 
@@ -72,7 +71,7 @@ Double-click directories to enter, use Command-click for multiple selection. Dra
 - Uses native `/usr/bin/ssh` and SwiftTerm 1.10.1. SFTP uses an SSH binary subsystem protocol v3 implementation, not shell command parsing. Remote paths are protocol strings. Non-UTF-8 remote names are not supported.
 - Saved direct passwords live in the encrypted local vault. Passwords are excluded from exports. Unknown host keys require explicit confirmation. No passwords in argv, configuration or exported host files. The one-use password broker is retained.
 - Native macOS GUI, full compilation and live SSH/SFTP are not verified in the Linux development environment. The workflow includes an optional native `sftp-server` integration test, plus password-helper self-test. A successful build does not prove a live remote login works.
-- System dialogs retain their native sizing. Custom form fields, selectors and buttons use 34 pt height and aligned label columns; compact toolbar buttons use 28 pt, and terminal tabs use 32 pt. Terminal padding defaults to 12 pt horizontally and 10 pt vertically and can be adjusted in Settings -> Terminal. Insets use the selected terminal background and resize the terminal viewport. The native terminal scrollbar is placed independently at the right edge of each pane, with persistent native legacy style and an explicit Aqua or Dark Aqua appearance based on the terminal palette. Its layout reserves the same width as the previous scroller to preserve PTY columns. This is intended to keep the scrollbar visible when scrollback exists rather than fading out. Actual native appearance and scrolling behavior must be verified on macOS. The General sidebar-width slider and the three Terminal sliders share a tick-free native control with whole-point values. The separate SSH askpass helper now shows a themed Portlane dialog with 34 pt action buttons, secure input, optional reveal, keyboard shortcuts and explicit server-key verification. Other native system dialogs retain their system styling. All four bundled app icon PNGs retain a 1024 px canvas, with artwork scaled by 87% relative to v0.1.2. The default ICNS is regenerated from the resized PNG. Folder-first ordering is fixed; persistent SFTP divider widths, independently configurable cursor/scrollback, all proposed additional bundled fonts, confirmed SSH-authentication status, and a transfer queue are deferred. The visual preview is not a screenshot of the compiled app.
+- System dialogs retain their native sizing. Custom form fields, selectors and buttons use 34 pt height and aligned label columns; compact toolbar buttons use 28 pt, and terminal tabs use 32 pt. Terminal padding defaults to 12 pt horizontally and 10 pt vertically and can be adjusted in Settings -> Terminal. Insets use the selected terminal background and resize the terminal viewport. The native terminal scrollbar is placed independently at the right edge of each pane, with persistent native legacy style and an explicit Aqua or Dark Aqua appearance based on the terminal palette. Its layout reserves the same width as the previous scroller to preserve PTY columns. This is intended to keep the scrollbar visible when scrollback exists rather than fading out. Actual native appearance and scrolling behavior must be verified on macOS. The General sidebar-width slider and the three Terminal sliders share a tick-free native control with whole-point values. The separate SSH askpass helper now shows a themed Portlane dialog with 34 pt action buttons, secure input, optional reveal, keyboard shortcuts and explicit server-key verification. Other native system dialogs retain their system styling. All four bundled app icon PNGs retain a 1024 px canvas, with artwork scaled by 87% relative to v0.1.2. The default ICNS is regenerated from the resized PNG. Folder-first ordering is fixed; persistent SFTP divider widths, independently configurable cursor, all proposed additional bundled fonts, confirmed SSH-authentication status, and a transfer queue are deferred. The visual preview is not a screenshot of the compiled app.
 
 ## Local credential vault (v0.2.9)
 
@@ -86,7 +85,7 @@ The macOS crypto tests and native password-helper callback self-test run in CI. 
 
 ## Custom keyboard shortcuts (v0.2.5)
 
-Settings → Keyboard Shortcuts lists all ten existing Portlane commands, including New Connection. Click the key field to record a combination, then Save. Choose Unassign Shortcut to disable its key binding without disabling the menu action. If the combination belongs to another Portlane command, Reassign explicitly unassigns that command. The 34 pt reset icon beside each row restores its individual default, asking before resolving a conflict. Restore All Defaults is a text-only button and requires confirmation. Reset controls are disabled when already at default.
+Settings → Keyboard Shortcuts lists the Portlane commands, including New Connection and (since v0.2.17) SFTP Show / Hide Hidden Files. Click the key field to record a combination, then Save. Choose Unassign Shortcut to disable its key binding without disabling the menu action. If the combination belongs to another Portlane command, Reassign explicitly unassigns that command. The 34 pt reset icon beside each row restores its individual default, asking before resolving a conflict. Restore All Defaults is a text-only button and requires confirmation. Reset controls are disabled when already at default.
 
 Custom shortcuts require Command (Shift, Option and Control are optional), preserving ordinary terminal input and Control-only, Option-only and unmodified function keys. Supported keys are ASCII letters, digits, common punctuation and F1–F20. Known macOS/editing combinations are rejected. System-level shortcuts and keyboard layouts can affect which combinations AppKit delivers; test custom assignments on your actual layout. Recording uses a temporary local event monitor scoped to the recording sheet and never records credentials or writes key events to diagnostics. Preferences store only saved combinations, not keystroke history. Changes are shared with the menu and workspace hints via UserDefaults. Close Window remains a text menu command without its competing default Command-W binding; Close Terminal Tab owns the configurable binding. Native modal Cancel and Save shortcuts remain unchanged.
 
@@ -135,3 +134,11 @@ The same native AppKit unlock panel is used from Settings and eligible saved pas
 - **Testing:** native localhost OpenSSH key-authentication and strict trust checks are added to macOS CI alongside the existing helper self-test and SFTP subsystem tests. The loopback fixture uses only disposable keys and a temporary localhost sshd; it skips if native binaries are missing. Physical Touch ID and full GUI-driven password/host-key handshakes still require a Mac. The release remains DMG-only.
 
 The three obsolete source/test files named in the update instructions were removed. ZIP extraction alone cannot delete existing files; run the git rm command after extracting the update. No application data is removed by that command.
+
+## v0.2.17 terminal history and settings
+
+Settings → Terminal → Scrollback Lines selects 1,000, 5,000, 10,000 (default), 25,000 or 50,000 lines of history per new terminal session. The setting applies to SSH, serial and local shells; it is read when each session is created, including reconnects. Existing sessions keep their current limit and history. The normal terminal buffer retains history in memory, not on disk; the alternate screen does not receive scrollback. Higher limits consume more memory, especially in wide terminal windows and with many tabs. Reset Terminal Appearance does not change this separate history setting.
+
+Settings → SFTP no longer has Show Hidden Files. The existing Hidden Files checkbox is available in the file browser and starts off for each new SFTP session. It stays selected for that session when switching tabs. The SFTP menu offers Show / Hide Hidden Files (Command-Shift-period by default, configurable in Keyboard Shortcuts). It applies to the active SFTP pane; existing custom shortcut assignments take precedence during migration. Hiding dotfiles also clears their selections on both sides. The old global `sftpHidden` preference is no longer used.
+
+Local Echo uses the same aligned form row in Serial settings, the serial host editor and Quick Connect. The checkbox still changes the actual serial profile's echo flag; defaults and saved profiles are not modified by the layout change.

@@ -83,6 +83,11 @@ struct TerminalPreferences: View {
     @AppStorage("customTerminalANSI") private var ansi = TerminalPalette.all[0].ansi.joined(separator:" ")
     @AppStorage("terminalPaddingX") private var paddingX = 12.0
     @AppStorage("terminalPaddingY") private var paddingY = 10.0
+    @AppStorage(ScrollbackPreference.storageKey) private var storedScrollback = ScrollbackPreference.defaultLines
+    private var scrollback: Binding<Int> {
+        Binding(get: { ScrollbackPreference.normalized(storedScrollback) },
+                set: { storedScrollback = ScrollbackPreference.normalized($0) })
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             FormRow("Font") { FormChoice(title: "Font", selection: $font, options: AppAppearance.fonts.map { ($0, $0) }) }
@@ -90,6 +95,13 @@ struct TerminalPreferences: View {
             FormRow("Terminal Theme") { FormChoice(title: "Terminal Theme", selection: $theme, options: [("Follow Interface", "Follow Interface")] + TerminalPalette.all.map { ($0.name, $0.name) } + [("Custom", "Custom")]) }
             FormRow("Horizontal Padding") { FormPointSlider(title: "Horizontal Padding", value: $paddingX, range: 0...24) }
             FormRow("Vertical Padding") { FormPointSlider(title: "Vertical Padding", value: $paddingY, range: 0...24) }
+            FormRow("Scrollback Lines") {
+                FormChoice(title: "Scrollback Lines", selection: scrollback,
+                    options: ScrollbackPreference.choices.map { ($0, "\($0.formatted()) Lines") })
+            }
+            Text("Applies To New Terminal Sessions. Existing History Is Preserved.")
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.leading, FormMetrics.labelWidth + FormMetrics.gap)
             if theme == "Custom" {
                 FormRow("Background") { TextField("RRGGBB", text: $bg).portlaneField().accessibilityLabel("Background") }
                 FormRow("Foreground") { TextField("RRGGBB", text: $fg).portlaneField().accessibilityLabel("Foreground") }

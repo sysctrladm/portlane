@@ -26,6 +26,15 @@ final class FileWorkspace: ObservableObject {
     @Published var localPath=NSHomeDirectory(); @Published var remotePath="."
     @Published var local:[FileRow]=[]; @Published var remote:[FileRow]=[]
     @Published var localSelection=Set<String>(); @Published var remoteSelection=Set<String>()
+    // Browser-only, session-local visibility. New SFTP tabs hide dotfiles.
+    @Published var showHiddenFiles = false {
+        didSet {
+            if !showHiddenFiles {
+                localSelection = localSelection.filter { !$0.hasPrefix(".") }
+                remoteSelection = remoteSelection.filter { !$0.hasPrefix(".") }
+            }
+        }
+    }
     @Published var unlockCancelled=false
     @Published var connected=false; @Published var busy=false; @Published var status="Not connected"; @Published var failure:String?
     @Published var transferDirection=""
@@ -133,12 +142,12 @@ final class FileWorkspace: ObservableObject {
 
 struct SFTPWorkspaceView:View {
     @ObservedObject var model:FileWorkspace;let c:Chrome
-    @AppStorage("sftpHidden") private var hidden=false
+    private var hidden: Bool { model.showHiddenFiles }
     @State private var action:String?;@State private var actionRemote=false;@State private var actionName="";@State private var actionItems:[FileRow]=[]
     @State private var localDraft="";@State private var remoteDraft=""
     var body:some View {
         VStack(spacing:0){
-            HStack(spacing:8){Image(systemName:"folder").foregroundStyle(model.connected ? c.green:c.muted);Text(model.host.name).font(.system(size:12,weight:.medium));Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1);Spacer();Toggle("Hidden Files",isOn:$hidden).toggleStyle(PortlaneCheckboxStyle()).font(.caption);if model.busy && !model.connected{Button("Cancel"){model.stop()}}else if !model.connected{Button("Connect"){model.connect()};Button("Manual Login"){model.connect(useSaved:false)}}else{Button("Disconnect"){model.stop()}}}.padding(.horizontal,9).frame(height:38).background(c.panel)
+            HStack(spacing:8){Image(systemName:"folder").foregroundStyle(model.connected ? c.green:c.muted);Text(model.host.name).font(.system(size:12,weight:.medium));Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1);Spacer();Toggle("Hidden Files",isOn:$model.showHiddenFiles).toggleStyle(PortlaneCheckboxStyle()).font(.caption);if model.busy && !model.connected{Button("Cancel"){model.stop()}}else if !model.connected{Button("Connect"){model.connect()};Button("Manual Login"){model.connect(useSaved:false)}}else{Button("Disconnect"){model.stop()}}}.padding(.horizontal,9).frame(height:38).background(c.panel)
             Divider()
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
             if model.transferring {
@@ -152,12 +161,6 @@ struct SFTPWorkspaceView:View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .portlaneDownload)) { note in
             if note.object as? FileWorkspace === model { requestTransfer(false) }
-        }
-        .onChange(of: hidden) { _, show in
-            if !show {
-                model.localSelection = model.localSelection.filter { !$0.hasPrefix(".") }
-                model.remoteSelection = model.remoteSelection.filter { !$0.hasPrefix(".") }
-            }
         }
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
         .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File operation", message: model.failure ?? "", close: {model.failure=nil})}

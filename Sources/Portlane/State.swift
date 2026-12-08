@@ -57,6 +57,9 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         terminal = SecureTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
         super.init()
         terminal.processDelegate = self
+        // SwiftTerm 1.10.1 exposes changeHistorySize on its Terminal engine.
+        // Capture the setting once, before any process starts or output arrives.
+        if !sftp { terminal.getTerminal().changeHistorySize(ScrollbackPreference.read()) }
         fileObserver = files?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         appearance()
     }

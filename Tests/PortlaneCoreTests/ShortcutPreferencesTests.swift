@@ -4,15 +4,30 @@ import XCTest
 final class ShortcutPreferencesTests: XCTestCase {
     func testDefaultsAreValidUniqueAndPreserveExistingAssignments() {
         let prefs = ShortcutPreferences()
-        XCTAssertEqual(ShortcutAction.allCases.count, 10)
+        XCTAssertEqual(ShortcutAction.allCases.count, 11)
         let bindings = ShortcutAction.allCases.map { prefs.binding(for: $0) }
         XCTAssertEqual(Set(bindings).count, bindings.count)
         XCTAssertTrue(bindings.allSatisfy { $0.validationError == nil })
         XCTAssertEqual(prefs.binding(for: .settings), .init(key: ","))
         XCTAssertEqual(prefs.binding(for: .newConnection), .init(key: "n", shift: true))
         XCTAssertEqual(prefs.binding(for: .upload), .init(key: "u", shift: true))
+        XCTAssertEqual(prefs.binding(for: .hiddenFiles), .init(key: ".", shift: true))
         XCTAssertEqual(prefs.customizedCount, 0)
     }
+    func testNewHiddenFilesShortcutPreservesOlderCustomAssignment() throws {
+        let previous: [String: ShortcutBinding] = ["quickConnect": .init(key: ".", shift: true), "upload": .unassigned]
+        let stored = String(decoding: try JSONEncoder().encode(previous), as: UTF8.self)
+        var prefs = ShortcutPreferences(stored: stored)
+        XCTAssertEqual(prefs.binding(for: .quickConnect), .init(key: ".", shift: true))
+        XCTAssertTrue(prefs.binding(for: .upload).isUnassigned)
+        XCTAssertTrue(prefs.binding(for: .hiddenFiles).isUnassigned)
+        XCTAssertEqual(ShortcutPreferences(stored: prefs.stored), prefs)
+        XCTAssertFalse(prefs.restore(.hiddenFiles))
+        XCTAssertTrue(prefs.restore(.hiddenFiles, reassign: true))
+        XCTAssertTrue(prefs.binding(for: .quickConnect).isUnassigned)
+        XCTAssertEqual(prefs.binding(for: .hiddenFiles), .init(key: ".", shift: true))
+    }
+
     func testPersistenceAndUnassign() {
         var prefs = ShortcutPreferences()
         XCTAssertTrue(prefs.assign(.init(key: "k", option: true), to: .quickConnect))
