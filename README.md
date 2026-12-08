@@ -1,4 +1,4 @@
-# Portlane 0.2.17 — Graphite & Mint
+# Portlane 0.2.18 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.17-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.18-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.17 - terminal scrollback and settings cleanup"
+git commit -m "Portlane v0.2.18 - minimal toolbar and scrollback limits"
 git push origin main
 ```
 
@@ -137,8 +137,14 @@ The three obsolete source/test files named in the update instructions were remov
 
 ## v0.2.17 terminal history and settings
 
-Settings → Terminal → Scrollback Lines selects 1,000, 5,000, 10,000 (default), 25,000 or 50,000 lines of history per new terminal session. The setting applies to SSH, serial and local shells; it is read when each session is created, including reconnects. Existing sessions keep their current limit and history. The normal terminal buffer retains history in memory, not on disk; the alternate screen does not receive scrollback. Higher limits consume more memory, especially in wide terminal windows and with many tabs. Reset Terminal Appearance does not change this separate history setting.
+Settings → Terminal → Scrollback Lines selects 500, 1,000, 2,500, 5,000 (default) or 10,000 lines of history per new terminal session. The setting applies to SSH, serial and local shells; it is read when each session is created, including reconnects. Existing sessions keep their current limit and history. The normal terminal buffer retains history in memory, not on disk; the alternate screen does not receive scrollback. Higher limits consume more memory, especially in wide terminal windows and with many tabs. Reset Terminal Appearance does not change this separate history setting.
 
 Settings → SFTP no longer has Show Hidden Files. The existing Hidden Files checkbox is available in the file browser and starts off for each new SFTP session. It stays selected for that session when switching tabs. The SFTP menu offers Show / Hide Hidden Files (Command-Shift-period by default, configurable in Keyboard Shortcuts). It applies to the active SFTP pane; existing custom shortcut assignments take precedence during migration. Hiding dotfiles also clears their selections on both sides. The old global `sftpHidden` preference is no longer used.
 
 Local Echo uses the same aligned form row in Serial settings, the serial host editor and Quick Connect. The checkbox still changes the actual serial profile's echo flag; defaults and saved profiles are not modified by the layout change.
+
+## v0.2.18 minimal workspace toolbar
+
+My Workspace is a title-only header. The filter row contains Quick Connect, Sort Folders and Hosts, New Folder and New Connection, in that order. Below 224 pt sidebar width the filter occupies its own row, with the four controls immediately below it. The session tab bar and its SFTP action are unchanged. Settings moves to the global bottom-left bar, followed by a subtle separator and the sidebar toggle; both remain accessible when the sidebar is hidden. Keyboard shortcuts remain functional and are included in tooltips rather than shown as permanent status labels.
+
+New terminal sessions use a 5,000-line default, with a maximum of 10,000. Existing valid saved values are retained, and previous 25,000/50,000 settings are clamped and migrated to 10,000. Existing live history buffers are not resized.

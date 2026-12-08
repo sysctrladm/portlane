@@ -112,6 +112,10 @@ struct TerminalPreferences: View {
             Button("Reset Terminal Appearance") { font = "Menlo"; size = 14; theme = "Follow Interface"; paddingX = 12; paddingY = 10 }
             Text("Choose an installed or bundled fixed-pitch font. JetBrains Mono and Fira Code are bundled when the build can verify their upstream archives.").font(.caption).foregroundStyle(.secondary)
         }
+        .onAppear {
+            let normalized = ScrollbackPreference.normalized(storedScrollback)
+            if storedScrollback != normalized { storedScrollback = normalized }
+        }
     }
     private var preview: some View {
         let p = AppAppearance.palette()
