@@ -111,7 +111,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.9", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
+        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.10", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
         try DiagnosticReport.write(store: store, to: directory, system: system)
     }
 

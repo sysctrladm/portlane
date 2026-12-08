@@ -37,7 +37,7 @@ enum Credentials {
             DispatchQueue.main.async {
                 guard accounts.contains(account),LocalVault.shared.epoch==epoch,revisions[account]==revision else{return}
                 do {try LocalVault.shared.save(candidate,account:account);revisions[account]=UUID()}
-                catch {Diagnostics.shared.record(.credentialWriteFailed,.error);let alert=NSAlert();alert.messageText="Password Not Saved";alert.informativeText="SSH authentication succeeded, but the vault could not save the password. The connection remains open.";alert.runModal()}
+                catch {Diagnostics.shared.record(.credentialWriteFailed,.error);PortlaneModal.notice(title:"Password Not Saved",message:"SSH authentication succeeded, but the vault could not save the password. The connection remains open.")}
             }
         })
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// Shared geometry for custom forms. Native alerts and file choosers retain system sizing.
+// Shared geometry for custom forms. System file choosers retain native sizing.
 enum FormMetrics {
     static let height: CGFloat = 34
     static let labelWidth: CGFloat = 142

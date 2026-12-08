@@ -152,3 +152,11 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Enable Touch ID, lock/unlock, cancel biometric authorization and fall back to the master password. Test a changed enrollment and master-password rotation. Confirm exported backups require the master password on another Mac.
 - Export and restore using the correct master password. Tamper with a copy and verify restore fails without modifying current credentials. Test deleting hosts and nested folders with both credential options and cancellation while locked. Verify `0700` directory and `0600` file permissions.
 - Native crypto tests and callback helper self-test must pass in CI; Linux runs only platform-independent acceptance-state tests. No claim is made of completed hardware testing or live SSH authentication testing.
+
+## v0.2.10 dialog and vault removal checks
+
+- Create Vault: enter matching and mismatched passwords shorter than 12 characters; both show the length error in the same dialog. Enter 12+ characters with a mismatched confirmation; only the mismatch is reported. Correct without reopening and create.
+- Unlock, Change Master Password, Touch ID enable/disable and Restore: invalid input stays in the popup; Cancel/Escape leaves the operation uncommitted. Confirm native Touch ID remains system-owned.
+- Remove Vault while locked and unlocked: wrong password or Cancel must not delete files. Correct master password removes credentials.vault, credentials.previous.vault and credentials.before-restore.vault, clears the unlocked/Touch ID state and rejects pending credential callbacks. Verify hosts, folders, active sessions, exported backups and .lock remain. Recreate and authenticate again. Verify Return never triggers Remove Vault.
+- Paste multiple lines: Cancel/Escape/Return do not paste; explicit red Paste works only with an unchanged clipboard and running terminal. Verify all new dialogs in light/dark and each accent color, including focus and VoiceOver.
+- System Open/Save panels and Touch ID prompts retain native styling.

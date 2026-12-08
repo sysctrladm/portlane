@@ -1,4 +1,4 @@
-# Portlane 0.2.9 — Graphite & Mint
+# Portlane 0.2.10 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.9-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.10-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.9 - local encrypted credential vault"
+git commit -m "Portlane v0.2.10 - standard dialogs and vault removal"
 git push origin main
 ```
 
@@ -96,3 +96,7 @@ All app-owned binary Toggle controls use the shared flat Portlane checkbox (16 �
 ## SSH trust management (v0.2.8)
 
 For direct SSH with the standard OpenSSH trust files, Portlane uses KnownHostsCommand to review the exact negotiated key. Accept Once supplies that key only to the current handshake; Accept saves the key to ~/.ssh/known_hosts. Changed keys require independent fingerprint verification. The old file is backed up to known_hosts.portlane-backup before editing. Hashed entries stay hashed. Custom trust files, aliases, jump hosts, certificate/revocation rules and nonstandard trust policies retain OpenSSH behavior; Accept Once is unavailable for those configurations. Settings → Security → Manage Trusted Hosts manages only the standard user file. Removal operates on an entire explicitly selected line.
+
+## Vault dialogs and removal (v0.2.10)
+
+Vault password dialogs use the shared 34 pt action buttons and display validation errors in place. Minimum password length is checked before confirmation matching. Remove Vault requires the current master password even when unlocked via Touch ID, removes the active vault and the two named automatic local backups, and invalidates the unlocked key and pending password candidates. Hosts, active connections, the process lock file, and separately exported backups remain. This is file deletion, not guaranteed forensic erasure. A backup deletion failure leaves the active vault intact but earlier local backups may already have been removed. Multiline paste uses a red explicit confirmation action and still checks that the clipboard has not changed. macOS file choosers and system authentication retain their native appearance.

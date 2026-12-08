@@ -152,44 +152,66 @@ final class LocalVault: ObservableObject {
         try persist(e,backupPrevious:false);install(e,k,r)
         try PrivateFile.write(VaultCrypto.encode(e),to:backup)
     }
+    /// Requires the actual master password even when Touch ID has already
+    /// unlocked the vault. Verify the current on-disk envelope, not a cached key.
+    func removeVault(password:String)throws {
+        try acquire()
+        guard created else {throw HostError.invalid("The credential vault does not exist.")}
+        let current=try Self.read(file)
+        try VaultRemoval.removeFiles(in:directory) {
+            let verified:SymmetricKey
+            do {verified=try VaultCrypto.unlock(current,password:password)}
+            catch {throw HostError.invalid("Incorrect Master Password. The vault has not been removed.")}
+            _ = try VaultCrypto.index(current,key:verified)
+        }
+        lock() // invalidates queued password candidates and all cached records
+        created=false;biometricEnabled=false
+    }
     // A modal master-password prompt lives exclusively in the main application.
     // The askpass subprocess never receives the master password or vault key.
     func ensureUnlocked(createIfMissing:Bool)throws->Bool {
         checkTimeout();if unlocked{return true};try acquire()
-        if created {
-            if biometricEnabled, (try? unlockBiometric()) != nil{return true}
-            guard let values=Self.prompt(title:"Unlock Vault",detail:"Enter your Portlane master password.",fields:["Master Password"],action:"Unlock") else{return false}
-            do{try unlock(password:values[0]);return true}catch{throw HostError.invalid("Could not unlock the vault. Check the master password or restore an encrypted backup.")}
+        return MainActor.assumeIsolated {
+            if created {
+                if biometricEnabled, (try? unlockBiometric()) != nil{return true}
+                return PortlaneModal.passwords(title:"Unlock Vault",detail:"Enter your Portlane master password.",fields:["Master Password"],action:"Unlock") { values in
+                    do {try self.unlock(password:values[0])}
+                    catch {throw HostError.invalid("Could not unlock the vault. Check your Master Password or restore an encrypted backup.")}
+                }
+            }
+            guard createIfMissing else{return false}
+            return PortlaneModal.passwords(title:"Create Credential Vault",detail:"Use a unique master password of at least 12 characters. If it is forgotten, your saved passwords cannot be recovered. Cancel to connect without saving.",fields:["Master Password","Confirm Master Password"],action:"Create Vault") { values in
+                if let error=VaultPasswordPolicy.confirmationError(values[0],values[1]) {throw HostError.invalid(error)}
+                try self.create(password:values[0])
+            }
         }
-        guard createIfMissing else{return false}
-        guard let values=Self.prompt(title:"Create Credential Vault",detail:"Use a unique master password of at least 12 characters. If it is forgotten, your saved passwords cannot be recovered. Cancel to connect without saving.",fields:["Master Password","Confirm Master Password"],action:"Create Vault") else{return false}
-        guard values[0]==values[1] else {throw HostError.invalid("Master passwords do not match.")}
-        try create(password:values[0]);return true
     }
-    static func prompt(title:String,detail:String,fields:[String],action:String)->[String]? {
-        let alert=NSAlert();alert.messageText=title;alert.informativeText=detail;alert.addButton(withTitle:action);alert.addButton(withTitle:"Cancel")
-        let view=NSView(frame:NSRect(x:0,y:0,width:320,height:CGFloat(fields.count)*58))
-        var inputs:[NSSecureTextField]=[]
-        for (i,label) in fields.enumerated(){let y=CGFloat(fields.count-i-1)*58;let text=NSTextField(labelWithString:label);text.frame=NSRect(x:0,y:y+31,width:320,height:20);view.addSubview(text);let field=NSSecureTextField(frame:NSRect(x:0,y:y,width:320,height:28));field.placeholderString=label;view.addSubview(field);inputs.append(field)}
-        for (a,b) in zip(inputs,inputs.dropFirst()){a.nextKeyView=b};alert.accessoryView=view;alert.window.initialFirstResponder=inputs.first
-        defer{inputs.forEach{$0.stringValue=""}}
-        return alert.runModal() == .alertFirstButtonReturn ? inputs.map(\.stringValue):nil
-    }
+
 }
 
-struct VaultPreferences:View {
+@MainActor struct VaultPreferences:View {
     @ObservedObject private var vault=LocalVault.shared
     @AppStorage("vaultLockMinutes") private var minutes=0
     @AppStorage("vaultLockSleep") private var sleep=false
     @AppStorage("vaultLockScreen") private var screen=false
     @AppStorage("deleteHostCredentials") private var remove=true
-    @State private var notice:String?
     var body:some View {
         HStack(spacing:12){Image(systemName:vault.unlocked ? "lock.open":"lock").font(.title2);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
         Divider()
         Text("Authentication").font(.headline)
-        Toggle("Unlock With Touch ID",isOn:Binding(get:{vault.biometricEnabled},set:{value in perform{guard try vault.ensureUnlocked(createIfMissing:false),let values=LocalVault.prompt(title:value ? "Enable Touch ID":"Disable Touch ID",detail:"Confirm your master password.",fields:["Master Password"],action:"Confirm")else{return};try vault.setBiometric(value,password:values[0])}})).toggleStyle(PortlaneCheckboxStyle()).disabled(!vault.created || (!vault.touchIDAvailable && !vault.biometricEnabled))
-        Button("Change Master Password…"){perform{guard try vault.ensureUnlocked(createIfMissing:false),let v=LocalVault.prompt(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password")else{return};guard v[1]==v[2]else{throw HostError.invalid("Master passwords do not match.")};try vault.changePassword(old:v[0],new:v[1])}}.disabled(!vault.created)
+        Toggle("Unlock With Touch ID",isOn:Binding(get:{vault.biometricEnabled},set:{value in perform{
+            guard try vault.ensureUnlocked(createIfMissing:false) else{return}
+            _ = PortlaneModal.passwords(title:value ? "Enable Touch ID":"Disable Touch ID",detail:"Confirm your master password.",fields:["Master Password"],action:"Confirm") { values in
+                try vault.setBiometric(value,password:values[0])
+            }
+        }})).toggleStyle(PortlaneCheckboxStyle()).disabled(!vault.created || (!vault.touchIDAvailable && !vault.biometricEnabled))
+        Button("Change Master Password…"){perform{
+            guard try vault.ensureUnlocked(createIfMissing:false) else{return}
+            _ = PortlaneModal.passwords(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password") { v in
+                if let error=VaultPasswordPolicy.confirmationError(v[1],v[2]) {throw HostError.invalid(error)}
+                try vault.changePassword(old:v[0],new:v[1])
+            }
+        }}.disabled(!vault.created)
         Divider();Text("Auto-Lock").font(.headline)
         FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
         Toggle("Lock When Mac Sleeps",isOn:$sleep).toggleStyle(PortlaneCheckboxStyle())
@@ -200,9 +222,21 @@ struct VaultPreferences:View {
         Text("Passwords are saved or updated only after successful direct SSH password authentication. Other authentication responses are never saved.").font(.caption).foregroundStyle(.secondary)
         Divider();Text("Backup & Restore").font(.headline)
         Button("Export Encrypted Vault…"){perform{let panel=NSSavePanel();panel.nameFieldStringValue="Portlane-Credentials.vault";if panel.runModal() == .OK,let url=panel.url{try vault.export(to:url)}}}.disabled(!vault.created)
-        Button("Restore Encrypted Vault…"){perform{let panel=NSOpenPanel();panel.allowsMultipleSelection=false;panel.canChooseDirectories=false;guard panel.runModal() == .OK,let url=panel.url else{return};guard let values=LocalVault.prompt(title:"Restore Encrypted Vault",detail:"Replace the current vault with this backup? The current readable encrypted vault is preserved separately. Enter the backup’s master password.",fields:["Backup Master Password"],action:"Restore")else{return};try vault.restore(from:url,password:values[0])}}
+        Button("Restore Encrypted Vault…"){perform{
+            let panel=NSOpenPanel();panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
+            guard panel.runModal() == .OK,let url=panel.url else{return}
+            _ = PortlaneModal.passwords(title:"Restore Encrypted Vault",detail:"Replace the current vault with this backup? The current readable encrypted vault is preserved separately. Enter the backup’s master password.",fields:["Backup Master Password"],action:"Restore",destructive:true) { values in
+                try vault.restore(from:url,password:values[0])
+            }
+        }}
+        Divider();Text("Remove Vault").font(.headline)
+        Text("Remove the local vault and its automatic backups. Saved hosts and exported backups are not removed.").font(.caption).foregroundStyle(.secondary)
+        Button("Remove Vault…") {
+            _ = PortlaneModal.passwords(title:"Remove Credential Vault?",detail:"All locally saved passwords and automatic vault backups will be removed. Hosts, folders and active connections will remain. Enter your master password to confirm. Exported backups are not removed.",fields:["Master Password"],action:"Remove Vault",destructive:true) { values in
+                try vault.removeVault(password:values[0])
+            }
+        }.portlanePrimaryAction(destructive:true).disabled(!vault.created)
         Divider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}
-        if let notice{Text(notice).foregroundStyle(.red).font(.caption).textSelection(.enabled)}
     }
-    private func perform(_ operation:()throws->Void){notice=nil;do{try operation()}catch{notice=error.localizedDescription}}
+    private func perform(_ operation:()throws->Void){do{try operation()}catch{PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)}}
 }

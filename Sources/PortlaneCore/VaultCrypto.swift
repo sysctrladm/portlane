@@ -33,7 +33,7 @@ public enum VaultCrypto {
         guard bytes.withUnsafeMutableBytes({SecRandomCopyBytes(kSecRandomDefault,count,$0.baseAddress!)}) == errSecSuccess else {throw HostError.invalid("Secure random generation failed.")}
         return bytes
     }
-    public static func validMaster(_ password:String)->Bool {password.count >= 12 && password.utf8.count <= 4096 && !password.contains("\0")}
+    public static func validMaster(_ password:String)->Bool {VaultPasswordPolicy.validationError(password) == nil}
     private static func derive(_ password:String,_ salt:Data,_ rounds:Int)throws->SymmetricKey {
         guard salt.count == 32, rounds == 1_000_000, password.utf8.count <= 4096,!password.isEmpty else {throw HostError.invalid("Unsupported vault key derivation parameters.")}
         let p=Data(password.utf8);var output=Data(count:32)
@@ -55,7 +55,7 @@ public enum VaultCrypto {
     }
     public static func encode(_ envelope:VaultEnvelope)throws->Data {let data=try JSONEncoder().encode(envelope);guard data.count<=maxBytes else {throw HostError.invalid("Vault exceeds its supported size.")};return data}
     public static func create(password:String,key:SymmetricKey=SymmetricKey(size:.bits256),records:[String:Data]=[:])throws->VaultEnvelope {
-        guard validMaster(password) else {throw HostError.invalid("Use a master password of at least 12 characters (maximum 4096 UTF-8 bytes).")}
+        if let error = VaultPasswordPolicy.validationError(password) {throw HostError.invalid(error)}
         let salt=try random(32);let derived=try derive(password,salt,1_000_000)
         return VaultEnvelope(salt:salt,wrappedKey:try seal(key.withUnsafeBytes{Data($0)},key:derived,aad:wrapAAD),encryptedIndex:try encryptIndex(records,key:key))
     }
