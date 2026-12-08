@@ -303,6 +303,9 @@ struct SettingsView: View {
     @AppStorage("allowX11Forwarding") private var x11Forwarding=false
     @AppStorage("allowConfiguredForwarding") private var configuredForwarding=false
     @State private var managingTrustedHosts = false
+    @State private var confirmingReset = false
+    @State private var resetMessage: String?
+    @State private var resetFailed = false
     @State private var restoreTarget:String?
     @State private var section = "General"
     @State private var format = HostFormat.json
@@ -324,6 +327,19 @@ struct SettingsView: View {
                 })
             }
         }
+        .sheet(isPresented: $confirmingReset) {
+            PortlaneConfirmationDialog(title:"Reset Configuration?", message:"Restore application preferences to their defaults? A private backup of the current preferences is saved first. Saved hosts, folders, scripts, vault credentials, vault settings, trusted keys and active connections are preserved. Customized preferences will be reset.", confirmTitle:"Reset Configuration", destructive:true, cancel:{confirmingReset=false}, confirm:{
+                confirmingReset=false
+                do {
+                    let backup = try state.resetConfiguration()
+                    resetFailed=false
+                    resetMessage="Configuration reset. Previous preferences saved to \(backup.lastPathComponent) in the Data Folder."
+                } catch {
+                    resetFailed=true
+                    resetMessage="Could Not Reset Configuration: \(error.localizedDescription)"
+                }
+            })
+        }
         .sheet(isPresented: $managingTrustedHosts) { TrustedHostsView() }
         .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
@@ -339,6 +355,14 @@ struct SettingsView: View {
             Text("Local Workspace").font(.headline)
             Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)
             Button("Open Data Folder") { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Portlane")) }
+            Divider()
+            Text("Reset Configuration").font(.headline)
+            Text("Restore application preferences to their default values without removing saved connections, scripts or credentials. Vault settings are preserved.").font(.callout).foregroundStyle(.secondary)
+            Button("Reset Configuration…") { resetMessage=nil; confirmingReset=true }.disabled(!state.canResetConfiguration)
+            if let resetMessage {
+                Text(resetMessage).font(.caption).foregroundStyle(resetFailed ? Color.red : Color.secondary).textSelection(.enabled)
+            }
+
         case "Appearance":
             Text("Graphite & Mint").font(.headline)
             Text("Neutral graphite surfaces, muted sage folders and a restrained accent.").font(.callout).foregroundStyle(.secondary)
@@ -402,7 +426,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.18 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.19 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

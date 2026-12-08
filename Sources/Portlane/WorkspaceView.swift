@@ -43,6 +43,7 @@ struct WorkspaceView: View {
     @AppStorage("customTerminalBackground") private var customBG = "111111"
     @AppStorage("customTerminalForeground") private var customFG = "D4D4D4"
     @AppStorage("customTerminalANSI") private var customANSI = TerminalPalette.all[0].ansi.joined(separator:" ")
+    @StateObject private var addMenuAnchor = FormMenuAnchor()
     @State private var settingsHover = false
     @State private var resizeStart:Double?
     @State private var snippetName = ""
@@ -225,9 +226,17 @@ struct WorkspaceView: View {
         HStack(spacing:0) {
             ToolButton(symbol:"terminal",title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true}
             sortMenu
-            ToolButton(symbol:"folder.badge.plus",title:"New Folder",color:c.muted){state.newFolder=true}
-            ToolButton(symbol:"plus",title:shortcutHint("New Connection", .newConnection),color:c.muted){state.editing=PortlaneCore.Host()}
+            ToolButton(symbol:"plus",title:"Add New Connection or Folder",color:c.muted,action:openAddMenu)
+            .background(FormMenuAnchorView(anchor:addMenuAnchor).allowsHitTesting(false).accessibilityHidden(true))
+            .accessibilityHint("Opens the creation menu.")
         }.fixedSize(horizontal:true,vertical:false)
+    }
+
+    @MainActor private func openAddMenu() {
+        addMenuAnchor.show([
+            .init(title:"New Connection…", selected:false, action:{state.editing=PortlaneCore.Host()}, symbol:"terminal"),
+            .init(title:"New Folder…", selected:false, action:{state.newFolder=true}, symbol:"folder")
+        ], extra:nil)
     }
 
     private func toggleScripts() {

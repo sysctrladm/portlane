@@ -47,7 +47,7 @@ extension View {
 // A real SwiftUI field/button with a native AppKit menu anchored below it.
 // SwiftUI Menu can discard custom label geometry on macOS. Keep the field
 // rendering independent of the menu so inherited button styles cannot alter it.
-private final class FormMenuAnchor: NSObject, ObservableObject {
+final class FormMenuAnchor: NSObject, ObservableObject {
     weak var view: NSView?
     private var actions: [() -> Void] = []
 
@@ -55,6 +55,7 @@ private final class FormMenuAnchor: NSObject, ObservableObject {
         let title: String
         let selected: Bool
         let action: () -> Void
+        var symbol: String? = nil
     }
 
     @MainActor func show(_ entries: [Entry], extra: Entry?) {
@@ -81,6 +82,9 @@ private final class FormMenuAnchor: NSObject, ObservableObject {
         item.tag = actions.count
         item.state = entry.selected ? .on : .off
         item.isEnabled = true
+        if let symbol = entry.symbol {
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
         actions.append(entry.action)
         menu.addItem(item)
     }
@@ -92,7 +96,7 @@ private final class FormMenuAnchor: NSObject, ObservableObject {
     }
 }
 
-private struct FormMenuAnchorView: NSViewRepresentable {
+struct FormMenuAnchorView: NSViewRepresentable {
     let anchor: FormMenuAnchor
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)

@@ -1,4 +1,4 @@
-# Portlane 0.2.18 — Graphite & Mint
+# Portlane 0.2.19 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.18-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.19-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.18 - minimal toolbar and scrollback limits"
+git commit -m "Portlane v0.2.19 - compact add menu and reset configuration"
 git push origin main
 ```
 
@@ -148,3 +148,9 @@ Local Echo uses the same aligned form row in Serial settings, the serial host ed
 My Workspace is a title-only header. The filter row contains Quick Connect, Sort Folders and Hosts, New Folder and New Connection, in that order. Below 224 pt sidebar width the filter occupies its own row, with the four controls immediately below it. The session tab bar and its SFTP action are unchanged. Settings moves to the global bottom-left bar, followed by a subtle separator and the sidebar toggle; both remain accessible when the sidebar is hidden. Keyboard shortcuts remain functional and are included in tooltips rather than shown as permanent status labels.
 
 New terminal sessions use a 5,000-line default, with a maximum of 10,000. Existing valid saved values are retained, and previous 25,000/50,000 settings are clamped and migrated to 10,000. Existing live history buffers are not resized.
+
+## v0.2.19 compact Add menu and Reset Configuration
+
+The sidebar filter row now has Quick Connect, Sort, and one native + menu with New Connection and New Folder. Below 214 pt the three actions occupy their own row. Existing creation shortcuts and session toolbar actions remain unchanged.
+
+Settings → General → Reset Configuration restores application preferences after explicit confirmation. It first creates a private `preferences-before-reset-<UUID>.plist` in the Portlane Data Folder. A backup failure aborts the reset. The backup contains only resettable preferences, not saved credentials; it can include local directory paths. Saved hosts, folders, scripts, vault files, Touch ID, vault locking and credential-deletion preferences, trusted SSH keys, ordering metadata and active sessions remain intact. The reset does not resize existing terminal scrollback or change an established connection's transport parameters. Default diagnostic retention applies to future maintenance. No automatic backup restore UI is provided; retain the plist for manual recovery if needed.

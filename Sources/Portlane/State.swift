@@ -154,6 +154,16 @@ final class AppState: ObservableObject {
         if !loadFailed {recordAddedOrder(workspace)}
         do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
     }
+    var canResetConfiguration: Bool { storageLock != nil }
+    func resetConfiguration() throws -> URL {
+        guard canResetConfiguration else { throw HostError.invalid("Workspace storage is unavailable or locked by another instance.") }
+        let backup = try ConfigurationReset.perform(directory: directory)
+        sortMode = "Name (A–Z)"
+        composerOpen = false // Keep unsent commands and all active sessions.
+        AppAppearance.applyIcon(IconPreference.defaultIcon.rawValue)
+        applyAppearance()
+        return backup
+    }
     func persistChecked(_ new: Workspace) throws {
         guard storageLock != nil, !loadFailed else { throw HostError.invalid("Host storage is unavailable. Back up and repair hosts.json before saving.") }
         let url = directory.appendingPathComponent("hosts.json")
