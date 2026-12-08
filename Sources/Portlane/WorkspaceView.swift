@@ -429,8 +429,7 @@ struct WorkspaceView: View {
     private var composerHeader: some View {
         Button { state.composerOpen.toggle() } label: {
             HStack(spacing: 7) {
-                Image(systemName: state.composerOpen ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(c.muted)
+                DisclosureGlyphView(glyph: state.composerOpen ? .down : .up, color: c.muted)
                 Text("Command Composer").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
                 Spacer(minLength: 0)
                 if state.composerOpen {
@@ -481,14 +480,32 @@ struct WorkspaceView: View {
     }
 
 }
-/// SF Symbols share an optical bounding box, weight and row alignment.
+/// Shared compact chevron, independent of SF Symbol font bearings and scaling.
+struct DisclosureGlyphView: View {
+    let glyph: InterfaceDisclosureGlyph
+    let color: Color
+    var body: some View {
+        Path { path in
+            guard let first = glyph.points.first else { return }
+            path.move(to: first)
+            for point in glyph.points.dropFirst() { path.addLine(to: point) }
+        }
+        .stroke(color, style: StrokeStyle(lineWidth: InterfaceDisclosureGlyph.strokeWidth, lineCap: .round, lineJoin: .round))
+        .frame(width: InterfaceDisclosureGlyph.canvasSize.width, height: InterfaceDisclosureGlyph.canvasSize.height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Action and row symbols share an optical bounding box, weight and row alignment.
 struct SidebarGlyph: View {
     let symbol: String
     let color: Color
     var body: some View {
         Group {
-            if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
-            else if let glyph = CreationMenuGlyph(rawValue: symbol) {
+            if let disclosure = InterfaceDisclosureGlyph(rawValue: symbol) {
+                DisclosureGlyphView(glyph: disclosure, color: color)
+            } else if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
+            else if let glyph = CreationMenuGlyph(rawValue: symbol), glyph != .folder {
                 CreationGlyphView(glyph: glyph, color: color)
                     .frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height)
             }
@@ -525,9 +542,7 @@ struct FolderRow<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { defaultOpen.toggle() } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: defaultOpen ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(defaultOpen ? openColor : Color.secondary).frame(width: 10)
+                    DisclosureGlyphView(glyph: defaultOpen ? .down : .right, color: defaultOpen ? openColor : .secondary)
                     SidebarGlyph(symbol: folderSymbol, color: defaultOpen ? openColor : closedColor)
                     Text(name).lineLimit(1); Spacer(minLength: 0)
                 }.font(.system(size: 12)).padding(.leading, 7 + CGFloat(depth) * 14)
@@ -564,7 +579,7 @@ struct SessionContent: View {
             if session.phase == .pending || session.phase == .opening || session.ended {
             HStack(spacing:7) {
                 if !session.ended { ProgressView().controlSize(.mini).accessibilityLabel("Opening Session") }
-                Image(systemName:session.ended ? "info.circle" : "terminal").foregroundStyle(c.muted)
+                SidebarGlyph(symbol:session.ended ? "info.circle" : "terminal",color:c.muted)
                 Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
                 Spacer(minLength:4)
                 if session.ended {

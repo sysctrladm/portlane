@@ -43,9 +43,13 @@ public enum CreationMenuGlyph: String, CaseIterable {
                 .dot(center: CGPoint(x: 3.5, y: 10.8), radius: 0.7)
             ]
         case .folder:
-            return [Self.line([(0.6, 2.0), (0.6, 0.6), (5.6, 0.6),
-                               (7.5, 3.0), (14.4, 3.0), (14.4, 13.4),
-                               (0.6, 13.4)], closed: true)]
+            // Rounded folder outline with a raised tab, rather than a square
+            // box. Keep the 15 × 14 optical envelope used by the other glyphs.
+            return [Self.line([(0.6, 2.1), (0.75, 1.4), (1.3, 0.85), (2.1, 0.6),
+                               (5.0, 0.6), (5.75, 0.85), (7.2, 2.5), (12.9, 2.5),
+                               (13.65, 2.7), (14.2, 3.25), (14.4, 4.0), (14.4, 11.9),
+                               (14.2, 12.65), (13.65, 13.2), (12.9, 13.4), (2.1, 13.4),
+                               (1.35, 13.2), (0.8, 12.65), (0.6, 11.9)], closed: true)]
         }
     }
 }

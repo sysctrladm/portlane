@@ -1,4 +1,4 @@
-# Portlane 0.2.25 — Graphite & Mint
+# Portlane 0.2.26 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.25-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.26-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.25 - fixed creation menu glyphs"
+git commit -m "Portlane v0.2.26 - consistent interface icons"
 git push origin main
 ```
 
@@ -192,3 +192,7 @@ The creation menu uses a server rack for New Connection, a terminal for New Loca
 ## v0.2.25 fixed creation menu glyphs
 
 The three creation actions use explicit outline artwork rather than SF Symbols. New Connection is two stacked server units with left-hand indicators, not a rack/list. Terminal and closed folder outlines use the same artwork in the workspace. All three have 15 × 14 pt painted bounds and a 1.2 pt rounded stroke. Native menus use ordinary 16 × 16 pt template bitmaps with 1x and 2x representations (no extra 18 pt padding); workspace slots remain 18 × 18 pt. AppKit retains native selection tint and menu behavior and may still apply system-level sizing. The native self-test checks the actual rasterized bounds. Visual acceptance on macOS remains required.
+
+## v0.2.26 icon consistency
+
+Compact disclosure arrows share a single 10-point vector canvas and 1.4-point round stroke across Scripts, Command Composer, folder trees, dropdowns and log-folder navigation. Ordinary workspace, SFTP and form action glyphs use the existing 15 × 14 optical envelope and 18-point slot; native system controls, status marks, checkbox ticks and illustrative artwork retain their appropriate sizes. Workspace folders return to the native folder artwork used in v0.2.24, including the expanded-folder fallback and sage/accent colors. The menu folder outline uses softer rounded corners while retaining its fixed geometry; the approved server and terminal artwork is unchanged.

@@ -31,3 +31,28 @@ final class InterfaceIconMetricsTests: XCTestCase {
         XCTAssertEqual(rect, CGRect(x: 10, y: 7, width: 336, height: 20))
     }
 }
+
+extension InterfaceIconMetricsTests {
+    func testDisclosurePathsHaveMatchingCenteredOpticalBounds() {
+        for glyph in InterfaceDisclosureGlyph.allCases {
+            let xs = glyph.points.map(\.x), ys = glyph.points.map(\.y)
+            let w = xs.max()! - xs.min()!, h = ys.max()! - ys.min()!
+            XCTAssertEqual(max(w,h), 8)
+            XCTAssertEqual(min(w,h), 4)
+            XCTAssertEqual(xs.max()! + xs.min()!, 10)
+            XCTAssertEqual(ys.max()! + ys.min()!, 10)
+            XCTAssertLessThanOrEqual(max(w,h) + InterfaceDisclosureGlyph.strokeWidth, InterfaceDisclosureGlyph.canvasSize.width)
+        }
+    }
+    func testDisclosureDirectionsAreRotationsNotRescalings() {
+        let down = InterfaceDisclosureGlyph.down.points
+        XCTAssertEqual(InterfaceDisclosureGlyph.up.points, down.map { CGPoint(x: $0.x, y: 10 - $0.y) })
+        XCTAssertEqual(InterfaceDisclosureGlyph.right.points, down.map { CGPoint(x: $0.y, y: $0.x) })
+        XCTAssertEqual(InterfaceDisclosureGlyph.left.points, down.map { CGPoint(x: 10 - $0.y, y: $0.x) })
+    }
+    func testDisclosureIsSmallerThanActionEnvelope() {
+        XCTAssertLessThan(InterfaceDisclosureGlyph.canvasSize.width, InterfaceIconMetrics.opticalSize.width)
+        XCTAssertLessThan(InterfaceDisclosureGlyph.canvasSize.height, InterfaceIconMetrics.opticalSize.height)
+        XCTAssertEqual(InterfaceIconMetrics.slotSize, CGSize(width: 18, height: 18))
+    }
+}

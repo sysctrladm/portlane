@@ -162,8 +162,7 @@ struct FormChoice<Value: Hashable>: View {
             }
             Text(selectedTitle).lineLimit(1)
             Spacer(minLength: 8)
-            Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
+            DisclosureGlyphView(glyph: .down, color: .secondary)
         }
         .font(.system(size: 13))
         .modifier(FormSurface())
@@ -260,9 +259,7 @@ struct FormBrowseButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
+            SidebarGlyph(symbol: symbol, color: .secondary)
                 .frame(width: 26, height: 28)
                 .contentShape(Rectangle())
         }

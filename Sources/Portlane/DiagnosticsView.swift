@@ -111,7 +111,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.25", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
+        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.26", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
         try DiagnosticReport.write(store: store, to: directory, system: system)
     }
 
@@ -161,7 +161,7 @@ struct DiagnosticsPreferences: View {
             }.onChange(of: retention) { _, _ in Diagnostics.shared.prune(); refresh() }
             Divider()
             HStack(spacing: 10) {
-                Image(systemName: "doc.text").font(.system(size: 16)).foregroundStyle(.secondary).frame(width: 20)
+                SidebarGlyph(symbol: "doc.text", color: .secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Application Logs").fontWeight(.medium)
                     Text(enabled ? "Debug Logging Enabled" : "Debug Logging Disabled").font(.caption).foregroundStyle(.secondary)
@@ -171,9 +171,9 @@ struct DiagnosticsPreferences: View {
             }
             Button { Diagnostics.shared.openDirectory { success in if !success { report("Could Not Open Logs Folder.", error: true) } } } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "folder").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 20)
+                    SidebarGlyph(symbol: "folder", color: .secondary)
                     Text("Open Logs Folder"); Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(.secondary)
+                    DisclosureGlyphView(glyph: .right, color: .secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             HStack {
@@ -258,7 +258,7 @@ struct DiagnosticLogViewer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "terminal").font(.system(size: 16))
+                SidebarGlyph(symbol: "terminal", color: .primary)
                 Text("Application Logs").font(.title2.weight(.semibold))
                 Spacer()
                 Circle().fill(live && enabled ? Chrome(light: light, accent: accent).green : Color.secondary).frame(width: 7, height: 7)

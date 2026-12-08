@@ -284,3 +284,9 @@ Native GUI, hardware, and performance tests require macOS; core unit tests do no
 - Core tests check the shared optical geometry and the two separate server units with left-hand indicators. The existing native app self-test now checks actual 1x and 2x raster bounds, centering and template representations for each glyph.
 - Open + in light and dark appearance, compare the terminal and folder outlines with their workspace equivalents, and verify that the server is two separated horizontal units with a dot on the left of each. Verify native highlighted selection, all three actions and keyboard access. Test on Retina and non-Retina displays if available. AppKit's final onscreen image-column scaling is not covered by the raster self-test.
 - The menu's order and labels, sidebar slot sizes, expanded-folder fallback, Touch ID divider and release workflow are unchanged.
+
+## v0.2.26 icon consistency acceptance
+
+- Compare collapsed and expanded Scripts and Command Composer chevrons side by side; both use the same path and stroke. Verify folder and dropdown arrows use the same compact geometry and that hit targets are unchanged.
+- Check SFTP file rows, settings, password visibility, diagnostics and shortcut reset icons in light and dark mode. Check closed and expanded workspace folders against v0.2.24 (native SF Symbols, sage/accent colors); check the softened menu folder outline and unchanged terminal/server shapes. Check the biometric separator remains unchanged.
+- Run InterfaceIconMetricsTests for centered disclosure path bounds and rotation symmetry; native visual verification is still necessary.

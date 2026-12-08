@@ -3,7 +3,8 @@ import AppKit
 import SwiftUI
 import PortlaneCore
 
-/// The same vector path is used by the native menu and SwiftUI toolbar.
+/// Stable creation-menu artwork; the terminal also shares its path with SwiftUI.
+/// Workspace folders use their original native SF Symbols.
 enum CreationGlyphDrawing {
     static func paths(_ glyph: CreationMenuGlyph) -> (outline: CGPath, dots: CGPath) {
         let outline = CGMutablePath()

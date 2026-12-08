@@ -75,8 +75,7 @@ struct ShortcutSettingsView: View {
                 if next.restore(action) { stored = next.stored }
                 else { editor = .init(action: action, restore: true) }
             } label: {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: 13, weight: .medium)).frame(width: 14)
+                SidebarGlyph(symbol: "arrow.counterclockwise", color: .primary)
             }
             .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
             .disabled(!customized)

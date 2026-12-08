@@ -275,7 +275,7 @@ final class LocalVault: ObservableObject {
     @AppStorage("vaultLockScreen") private var screen=false
     @AppStorage("deleteHostCredentials") private var remove=true
     var body:some View {
-        HStack(spacing:12){Image(systemName:vault.unlocked ? "lock.open":"lock").font(.title2);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
+        HStack(spacing:12){SidebarGlyph(symbol:vault.unlocked ? "lock.open":"lock",color:.primary);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
         Divider()
         Text("Authentication").font(.headline)
         HStack(alignment:.center,spacing:12) {
