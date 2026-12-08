@@ -61,7 +61,7 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
     public var component: String {
         let s = rawValue
         if s.hasPrefix("ssh") { return "SSH" }; if s.hasPrefix("serial") { return "Serial" }
-        if s.hasPrefix("sftp") { return "SFTP" }; if s.hasPrefix("credential") { return "Keychain" }
+        if s.hasPrefix("sftp") { return "SFTP" }; if s.hasPrefix("credential") { return "Vault" }
         if s.hasPrefix("terminal") || s.hasPrefix("local") { return "Terminal" }
         if s.hasPrefix("workspace") || s.hasPrefix("import") || s.hasPrefix("export") { return "Workspace" }
         return "Application"

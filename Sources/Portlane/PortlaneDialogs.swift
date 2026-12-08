@@ -104,8 +104,8 @@ struct PortlaneDeleteHostDialog: View {
             Text("Delete Host?").font(.title2.weight(.semibold))
             Text("Remove \(host.name) from the workspace? Associated active sessions will close.").fixedSize(horizontal: false, vertical: true)
             if hasCredential {
-                Toggle("Remove Saved Credentials From Keychain", isOn: $remove).toggleStyle(PortlaneCheckboxStyle())
-                Text(remove ? "The saved password will be permanently removed." : "The saved password will remain in Keychain.")
+                Toggle("Remove Saved Credentials From Vault", isOn: $remove).toggleStyle(PortlaneCheckboxStyle())
+                Text(remove ? "The saved password will be permanently removed." : "The saved password will remain in the vault.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Divider()
@@ -144,7 +144,7 @@ struct PortlaneDeleteFolderDialog: View {
                     .pickerStyle(.radioGroup).labelsHidden()
                 }
                 if hasCredential {
-                    Toggle("Remove Saved Credentials From Keychain", isOn: Binding(get: { mode == .deleteContents && remove }, set: { remove = $0 }))
+                    Toggle("Remove Saved Credentials From Vault", isOn: Binding(get: { mode == .deleteContents && remove }, set: { remove = $0 }))
                         .toggleStyle(PortlaneCheckboxStyle()).disabled(mode == .keepHosts)
                 }
                 Text(detail(plan))
@@ -168,7 +168,7 @@ struct PortlaneDeleteFolderDialog: View {
     private func detail(_ plan: FolderDeletionPlan) -> String {
         if plan.containedHosts.isEmpty && plan.subfolderCount == 0 { return "The empty folder will be removed." }
         if mode == .deleteContents {
-            return "All contained hosts and subfolders will be permanently removed. Their SSH, SFTP and serial sessions will close." + (hasCredential ? (remove ? " Saved passwords will be removed from Keychain." : " Saved passwords will be retained in Keychain.") : "")
+            return "All contained hosts and subfolders will be permanently removed. Their SSH, SFTP and serial sessions will close." + (hasCredential ? (remove ? " Saved passwords will be removed from the vault." : " Saved passwords will be retained in the vault.") : "")
         }
         let destination = plan.parent.isEmpty ? "the workspace root" : "“\(plan.parent)”"
         return "The folder and its subfolders will be removed. All contained hosts will move to \(destination), retaining their passwords and active sessions."

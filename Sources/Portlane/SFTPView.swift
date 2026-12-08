@@ -51,13 +51,13 @@ final class FileWorkspace: ObservableObject {
             env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
             guard let helper=Bundle.main.executableURL?.path else{throw HostError.invalid("Missing SSH authentication helper.")}
             env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1"
-            if useSaved,let expected=host.passwordPrompt,let password=try Credentials.password(for:host),!password.isEmpty {let b=try PasswordBroker(password:password,expected:expected);b.environment(&env,helper:helper);broker=b}
+            if let b=try Credentials.broker(for:host,useSaved:useSaved){b.environment(&env,helper:helper);broker=b}
             var args=try host.arguments(savedPassword:broker != nil,test:true)
             args.removeLast() // remove test command
             if let i=args.firstIndex(of:"--") {args.insert(contentsOf:["-s","-o","ControlMaster=no","-o","ControlPath=none","-o","ClearAllForwardings=yes","-o","PermitLocalCommand=no"],at:i)}
             args.append("sftp")
             let proc=Process(),inPipe=Pipe(),outPipe=Pipe(),errPipe=Pipe()
-            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=HostKeyVerification.arguments(args,helper:helper,host:host);proc.environment=env
+            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=HostKeyVerification.arguments(broker?.arguments(args,helper:helper) ?? args,helper:helper,host:host);proc.environment=env
             proc.standardInput=inPipe;proc.standardOutput=outPipe;proc.standardError=errPipe
             stderrPipe=errPipe;process=proc
             errPipe.fileHandleForReading.readabilityHandler={ [weak self] handle in

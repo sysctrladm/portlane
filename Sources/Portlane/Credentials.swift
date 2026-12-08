@@ -1,116 +1,50 @@
 import AppKit
-import Security
 import Foundation
 import Darwin
 import PortlaneCore
 
-struct SavedCredential: Identifiable {
-    let account: String
-    let label: String
-    let services: Set<String>
-    var id: String { account }
-}
-
 enum Credentials {
-    static let service = "Portlane - Terminal Credentials"
-    static let legacyService = "com.portlane.client.ssh-password"
-    static let services = [service, legacyService]
-    static func query(_ account: String, service: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+    private static var accounts=Set<String>()
+    private static var revisions:[String:UUID]=[:]
+    static func synchronize(_ workspace:Workspace) {
+        let next=Set(workspace.hosts.filter{$0.passwordPrompt != nil && $0.rememberPassword != false}.map(\.credentialAccount))
+        for account in accounts.subtracting(next) {revisions[account]=UUID()}
+        accounts=next
     }
-    private static func status(_ account: String, service: String) -> OSStatus {
-        var q = query(account, service: service)
-        q[kSecReturnAttributes as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &result)
+    static func exists(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.has(host.credentialAccount)}
+    static func mayHaveCredential(_ host:PortlaneCore.Host)->Bool {host.serial == nil && LocalVault.shared.mayHave(host.credentialAccount)}
+    // Never switch a host with custom trust sources or proxies into the isolated
+    // password transport merely to enable saving. Leave it in native SSH mode.
+    private static func standardDirectTrust(_ host:PortlaneCore.Host)->Bool {
+        guard let helper=Bundle.main.executableURL?.path,let base=try? host.arguments(),host.passwordPrompt != nil else{return false}
+        let configured=HostKeyVerification.arguments(base,helper:helper,host:host)
+        return configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})
     }
-    static func exists(_ host: PortlaneCore.Host) -> Bool {
-        host.serial == nil && services.contains { status(host.credentialAccount, service: $0) == errSecSuccess }
+    static func password(for host:PortlaneCore.Host)throws->String? {
+        guard host.passwordPrompt != nil,host.rememberPassword != false, LocalVault.shared.created,standardDirectTrust(host),try LocalVault.shared.ensureUnlocked(createIfMissing:false) else{return nil}
+        return try LocalVault.shared.password(host.credentialAccount)
     }
-    // If access is denied, still offer deletion rather than hiding the option.
-    static func mayHaveCredential(_ host: PortlaneCore.Host) -> Bool {
-        host.serial == nil && services.contains { status(host.credentialAccount, service: $0) != errSecItemNotFound }
+    static func prepareRemoval(_ hosts:[PortlaneCore.Host])throws {
+        if hosts.contains(where:{mayHaveCredential($0)}),try !LocalVault.shared.ensureUnlocked(createIfMissing:false) {throw HostError.invalid("Credential removal cancelled; no hosts were deleted.")}
     }
-    private static func read(_ account: String, service: String) throws -> String? {
-        var q = query(account, service: service)
-        q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        if status != errSecSuccess { Diagnostics.shared.record(.credentialReadFailed,.error,code:Int(status)) }
-        try check(status)
-        guard let data = result as? Data, let value = String(data: data, encoding: .utf8) else { throw HostError.invalid("Could not read saved password.") }
-        return value
-    }
-    static func password(for host: PortlaneCore.Host) throws -> String? {
-        guard host.serial == nil else { return nil }
-        let account = host.credentialAccount
-        let value = try CredentialMigration.read(current: { try read(account, service: service) },
-            legacy: { try read(account, service: legacyService) }, create: { password in
-                // Add only: never overwrite a current entry created concurrently.
-                try add(password, for: host)
-            }, removeLegacy: { try remove(account, service: legacyService) },
-            migrationFailed: { _ in Diagnostics.shared.record(.credentialWriteFailed,.warning) })
-        Diagnostics.shared.record(value == nil ? .credentialMissing : .credentialFound,.debug)
-        return value
-    }
-    private static func label(_ host: PortlaneCore.Host) -> String { "\(service): \(host.name)" }
-    private static func add(_ password: String, for host: PortlaneCore.Host) throws {
-        var item = query(host.credentialAccount, service: service)
-        item[kSecValueData as String] = Data(password.utf8)
-        item[kSecAttrLabel as String] = label(host)
-        try check(SecItemAdd(item as CFDictionary, nil))
-    }
-    static func save(_ password: String, for host: PortlaneCore.Host) throws {
-        guard host.serial == nil, !password.isEmpty, password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Enter a nonempty password without line breaks.") }
-        let q = query(host.credentialAccount, service: service)
-        let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: Data(password.utf8), kSecAttrLabel as String: label(host)] as CFDictionary)
-        if status == errSecItemNotFound { try add(password, for: host) } else { try check(status) }
-        // Retire any legacy duplicate only after the current value is verified.
-        do {
-            if try read(host.credentialAccount, service: service) == password { try remove(host.credentialAccount, service: legacyService) }
-        } catch { Diagnostics.shared.record(.credentialWriteFailed,.warning) }
-    }
-    private static func remove(_ account: String, service: String) throws {
-        let status = SecItemDelete(query(account, service: service) as CFDictionary)
-        if status != errSecItemNotFound { try check(status) }
-    }
-    static func removeAccount(_ account: String) throws {
-        var failure: Error?
-        // Legacy first, so a failed cleanup cannot resurrect an obsolete password.
-        for name in [legacyService, service] {
-            do { try remove(account, service: name) } catch { failure = failure ?? error; break }
-        }
-        if let failure { throw failure }
-    }
-    static func remove(_ host: PortlaneCore.Host) throws { try removeAccount(host.credentialAccount) }
-    static func list() throws -> [SavedCredential] {
-        var entries: [String: SavedCredential] = [:]
-        for name in services {
-            let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name,
-                                   kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(q as CFDictionary, &result)
-            if status == errSecItemNotFound { continue }
-            try check(status)
-            guard let items = result as? [[String: Any]] else { throw HostError.invalid("Could not read credential metadata.") }
-            for item in items {
-                guard let account = item[kSecAttrAccount as String] as? String else { continue }
-                let old = entries[account]
-                let label = old?.label ?? (item[kSecAttrLabel as String] as? String ?? "Saved Credential")
-                entries[account] = SavedCredential(account: account, label: label, services: (old?.services ?? []).union([name]))
+    static func remove(_ host:PortlaneCore.Host)throws {try LocalVault.shared.remove(host.credentialAccount);revisions[host.credentialAccount]=UUID()}
+    static func broker(for host:PortlaneCore.Host,useSaved:Bool)throws->PasswordBroker? {
+        guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardDirectTrust(host),try LocalVault.shared.ensureUnlocked(createIfMissing:true) else{return nil}
+        let account=host.credentialAccount,epoch=LocalVault.shared.epoch,revision=revisions[account]
+        let secret=useSaved ? try LocalVault.shared.password(account):nil
+        Diagnostics.shared.record(secret == nil ? .credentialMissing:.credentialFound,.debug)
+        return try PasswordBroker(password:secret,expected:expected,onAuthenticated:{candidate in
+            DispatchQueue.main.async {
+                guard accounts.contains(account),LocalVault.shared.epoch==epoch,revisions[account]==revision else{return}
+                do {try LocalVault.shared.save(candidate,account:account);revisions[account]=UUID()}
+                catch {Diagnostics.shared.record(.credentialWriteFailed,.error);let alert=NSAlert();alert.messageText="Password Not Saved";alert.informativeText="SSH authentication succeeded, but the vault could not save the password. The connection remains open.";alert.runModal()}
             }
-        }
-        return entries.values.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
-    }
-    static func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else { Diagnostics.shared.record(.credentialWriteFailed,.error,code:Int(status));throw HostError.invalid("Keychain: \(SecCopyErrorMessageString(status, nil) as String? ?? String(status))") }
+        })
     }
 }
 
 // One-use, per-session password transport. No password in argv, environment, or files.
-// The helper cannot access Keychain; only the parent app reads credentials.
+// The helper cannot access the vault; only the parent app reads credentials.
 private func unixAddress(_ path: String) throws -> sockaddr_un {
     var address = sockaddr_un()
     let bytes = Array(path.utf8) + [0]
@@ -158,10 +92,19 @@ final class PasswordBroker {
     private let queue = DispatchQueue(label:"com.portlane.password-broker")
     private let source: DispatchSourceRead
     private var secret: Data?
-    init(password: String, expected: String) throws {
-        guard !password.isEmpty, password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0"), password.utf8.count <= 4096 else { throw HostError.invalid("Invalid password for automatic authentication.") }
+    private var pending=PasswordAcceptance()
+    private var ambiguous=false
+    private var sawPasswordPrompt=false
+    private let onAuthenticated: ((String)->Void)?
+    var hasSavedPassword:Bool { initialSecret }
+    private let initialSecret:Bool
+    private var lockObserver:NSObjectProtocol?
+    init(password: String?, expected: String, onAuthenticated: ((String)->Void)? = nil) throws {
+        if let password {guard !password.isEmpty, password.utf8.count <= 4096, AuthenticationPrompt.validResponse(password) else {throw HostError.invalid("Invalid password for automatic authentication.")}}
         self.expected = expected
-        self.secret = Data(password.utf8)
+        self.secret = password.map{Data($0.utf8)}
+        self.initialSecret=password != nil
+        self.onAuthenticated=onAuthenticated
         var template = Array("/tmp/portlane.XXXXXXXX".utf8CString)
         guard let dir = template.withUnsafeMutableBufferPointer({ ptr -> String? in
             guard let value = mkdtemp(ptr.baseAddress!) else { return nil }; return String(cString:value)
@@ -180,7 +123,8 @@ final class PasswordBroker {
         source.setCancelHandler { Darwin.close(fd); try? FileManager.default.removeItem(atPath:dir) }
         source.setEventHandler { [weak self] in self?.acceptOne(fd) }
         source.resume()
-        queue.asyncAfter(deadline:.now()+120) { [weak self] in self?.secret = nil; self?.source.cancel() }
+        if onAuthenticated != nil {lockObserver=NotificationCenter.default.addObserver(forName:LocalVault.didLock,object:nil,queue:nil){[weak self] _ in self?.stop()}}
+        queue.asyncAfter(deadline:.now()+300) { [weak self] in self?.secret = nil; self?.pending.cancel(); self?.source.cancel() }
     }
     private func acceptOne(_ listener: Int32) {
         let fd = accept(listener,nil,nil)
@@ -189,18 +133,39 @@ final class PasswordBroker {
         _ = fcntl(fd, F_SETFL, 0); _ = fcntl(fd,F_SETFD,FD_CLOEXEC)
         configureSocket(fd)
         var uid: uid_t = 0; var gid: gid_t = 0
-        guard getpeereid(fd,&uid,&gid) == 0, uid == getuid(),
-              let request = readSocket(fd,limit:4096), request == Data((token+"\n"+expected).utf8), let data = secret else { return }
-        secret = nil
-        _ = writeSocket(fd,data)
-        source.cancel()
+        guard getpeereid(fd,&uid,&gid)==0,uid==getuid(),let request=readSocket(fd,limit:8192),let text=String(data:request,encoding:.utf8) else{return}
+        let prefix=token+"\n"
+        guard text.hasPrefix(prefix) else{return}
+        let command=String(text.dropFirst(prefix.count))
+        if command==expected {
+            // A new exact password prompt means any previous attempt failed.
+            sawPasswordPrompt=true;pending.attempt(nil,save:false)
+            guard let data=secret else{return};secret=nil
+            if !writeSocket(fd,data) {pending.cancel()}
+            if onAuthenticated==nil {source.cancel()}
+        } else if onAuthenticated != nil, command=="invalidate" {
+            if sawPasswordPrompt {ambiguous=true;pending.attempt(nil,save:false);secret=nil};_ = writeSocket(fd,Data("ok".utf8))
+        } else if onAuthenticated != nil, command.hasPrefix("candidate\n"+expected+"\n") {
+            let value=String(command.dropFirst(("candidate\n"+expected+"\n").count))
+            pending.attempt(value,save:!ambiguous);_ = writeSocket(fd,Data("ok".utf8))
+        } else if onAuthenticated != nil,command=="authenticated" {
+            let value=pending.authenticated();secret=nil;_ = writeSocket(fd,Data("ok".utf8));source.cancel()
+            if let value {onAuthenticated?(value)}
+        }
     }
-    func stop() { source.cancel(); queue.async { [weak self] in self?.secret = nil } }
-    deinit { source.cancel() }
+    func stop() { source.cancel(); queue.async { [weak self] in self?.secret = nil;self?.pending.cancel() } }
+    deinit { if let lockObserver {NotificationCenter.default.removeObserver(lockObserver)};source.cancel() }
     func environment(_ env: inout [String:String], helper: String) {
         env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"
         env["PORTLANE_ASKPASS"] = "1"; env["PORTLANE_ASKPASS_SOCKET"] = path
         env["PORTLANE_ASKPASS_TOKEN"] = token; env["PORTLANE_ASKPASS_EXPECTED"] = expected
+        if onAuthenticated != nil {env["PORTLANE_ASKPASS_VAULT"]="1"}
+    }
+    // The hook is set only on isolated, password-only direct SSH sessions.
+    // It executes locally after successful authentication; no remote output is parsed.
+    func arguments(_ base:[String],helper:String)->[String] {
+        guard onAuthenticated != nil else{return base}
+        return ["-o","PermitLocalCommand=yes","-o","LocalCommand=\"$SSH_ASKPASS\" --portlane-password-accepted --local-command","-o","EnableEscapeCommandline=no","-o","NumberOfPasswordPrompts=3","-o","PreferredAuthentications=password","-o","PasswordAuthentication=yes","-o","KbdInteractiveAuthentication=no","-o","GSSAPIAuthentication=no","-o","HostbasedAuthentication=no"]+base
     }
     static func request(path: String, token: String, prompt: String) -> String? {
         guard var address = try? unixAddress(path) else { return nil }
@@ -217,6 +182,7 @@ final class PasswordBroker {
 // The bundled executable is invoked by OpenSSH in helper mode, not as a second workspace.
 // Unknown prompts (including host-key checks) always require explicit user input.
 enum AskPass {
+    private final class AcceptedPasswordTestCapture: @unchecked Sendable {var value:String?}
     static func selfTest() throws {
         let sample = "portlane-test-secret-" + UUID().uuidString
         let prompt = "test@127.0.0.1's password:"
@@ -234,7 +200,29 @@ enum AskPass {
         let output = pipe.fileHandleForReading.readDataToEndOfFile()
         guard child.terminationStatus == 0, output == Data((sample+"\n").utf8) else { throw HostError.invalid("Askpass helper did not return the test password.") }
         guard PasswordBroker.request(path:broker.path,token:broker.token,prompt:prompt) == nil else { throw HostError.invalid("Broker allowed password reuse.") }
-        print("Password helper self-test passed (wrong token, wrong prompt, real child process, one-use delivery).")
+        let signal=DispatchSemaphore(value:0)
+        let capture=AcceptedPasswordTestCapture()
+        let pending=try PasswordBroker(password:nil,expected:prompt,onAuthenticated:{value in capture.value=value;signal.signal()})
+        defer{pending.stop()}
+        guard PasswordBroker.request(path:pending.path,token:pending.token,prompt:prompt)==nil,
+              PasswordBroker.request(path:pending.path,token:pending.token,prompt:"candidate\n"+prompt+"\nwrong")=="ok",
+              PasswordBroker.request(path:pending.path,token:pending.token,prompt:prompt)==nil,
+              PasswordBroker.request(path:pending.path,token:pending.token,prompt:"candidate\n"+prompt+"\ncorrect")=="ok",
+              signal.wait(timeout:.now()+0.05) == .timedOut else{throw HostError.invalid("Password candidate was accepted before authentication.")}
+        let callback=Process();callback.executableURL=executable;callback.arguments=["--portlane-password-accepted","--local-command"]
+        var callbackEnv=ProcessInfo.processInfo.environment;pending.environment(&callbackEnv,helper:executable.path);callback.environment=callbackEnv
+        callback.standardOutput=FileHandle.nullDevice;callback.standardError=FileHandle.standardError
+        try callback.run();callback.waitUntilExit()
+        guard callback.terminationStatus==0,signal.wait(timeout:.now()+2) == .success,capture.value=="correct" else{throw HostError.invalid("Post-authentication broker callback failed.")}
+        let host=PortlaneCore.Host(name:"Vault Test",address:"127.0.0.1",username:"test",authentication:.password)
+        let (code,config)=try HostKeyVerification.capture("/usr/bin/ssh",["-G"]+pending.arguments(try host.arguments(savedPassword:true),helper:executable.path))
+        guard code==0,config.contains("preferredauthentications password"),config.contains("localcommand "),config.contains("kbdinteractiveauthentication no") || config.contains("kbdinteractiveauthentication false") else {throw HostError.invalid("OpenSSH did not resolve isolated password authentication.")}
+        print("Password helper self-test passed (one-use delivery and authenticated-candidate callback).")
+    }
+    static func authenticated() -> Int32 {
+        let env=ProcessInfo.processInfo.environment
+        guard env["PORTLANE_ASKPASS_VAULT"]=="1",let path=env["PORTLANE_ASKPASS_SOCKET"],let token=env["PORTLANE_ASKPASS_TOKEN"] else{return 1}
+        return PasswordBroker.request(path:path,token:token,prompt:"authenticated")=="ok" ? 0:1
     }
     @MainActor static func run() -> Int32 {
         let env = ProcessInfo.processInfo.environment
@@ -247,7 +235,15 @@ enum AskPass {
             FileHandle.standardOutput.write(Data((password+"\n").utf8)); return 0
         }
         if env["PORTLANE_ASKPASS_TEST"] == "1" { return 1 }
-        guard let response = AuthenticationDialog.request(prompt: prompt, hint: hint) else { return 1 }
+        let eligible = hint != "confirm" && hint != "none" && env["PORTLANE_ASKPASS_VAULT"] == "1" && trimmed == env["PORTLANE_ASKPASS_EXPECTED"] && AuthenticationPrompt(prompt:prompt,hint:hint) == .password
+        var remember=false
+        if !eligible, env["PORTLANE_ASKPASS_VAULT"]=="1", let path=env["PORTLANE_ASKPASS_SOCKET"],let token=env["PORTLANE_ASKPASS_TOKEN"] {
+            _ = PasswordBroker.request(path:path,token:token,prompt:"invalidate")
+        }
+        guard let response = AuthenticationDialog.request(prompt: prompt, hint: hint, offerSave:eligible, saveChoice:{remember=$0}) else { return 1 }
+        if eligible, remember, !response.isEmpty, response.utf8.count<=4096,AuthenticationPrompt.validResponse(response),let path=env["PORTLANE_ASKPASS_SOCKET"],let token=env["PORTLANE_ASKPASS_TOKEN"] {
+            _ = PasswordBroker.request(path:path,token:token,prompt:"candidate\n"+trimmed+"\n"+response)
+        }
         // Informational prompts acknowledge by exit status alone. Other prompts
         // return exactly one response line; the helper never logs the response.
         if hint != "none" {

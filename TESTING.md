@@ -143,3 +143,12 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Check known_hosts.portlane-backup before any edits and manager removal confirmation. Check decoded exit 255 for SSH failure.
 - Native compilation, real OpenSSH KnownHostsCommand behavior and UI not tested on Linux (no OpenSSH executables).
 - The existing native --portlane-self-test now also validates the real OpenSSH effective configuration, hashed-host lookup and SHA-256 fingerprint against a generated disposable test key.
+
+## v0.2.9 local vault acceptance (supersedes legacy Keychain tests)
+
+- Create a new vault, reject a short/mismatched master password, unlock with the correct one and reject the wrong one. Confirm previous Keychain entries remain untouched. Test on a throwaway workspace first.
+- Connect to a test SSH server with password mode and saving enabled. Enter a wrong password, then the correct password; only the accepted password should persist. Repeat with a changed server password, opt-out, Cancel, timeout, host-key rejection, MFA and password-expiry challenges. Check SFTP too. Confirm Test Connection never changes the vault.
+- Test Never, timed locking, manual lock, quit/reopen, optional sleep and screen-lock policies, and in-flight authentication during lock. Active SSH/SFTP sessions should remain open.
+- Enable Touch ID, lock/unlock, cancel biometric authorization and fall back to the master password. Test a changed enrollment and master-password rotation. Confirm exported backups require the master password on another Mac.
+- Export and restore using the correct master password. Tamper with a copy and verify restore fails without modifying current credentials. Test deleting hosts and nested folders with both credential options and cancellation while locked. Verify `0700` directory and `0600` file permissions.
+- Native crypto tests and callback helper self-test must pass in CI; Linux runs only platform-independent acceptance-state tests. No claim is made of completed hardware testing or live SSH authentication testing.

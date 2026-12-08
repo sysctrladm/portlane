@@ -46,15 +46,7 @@ struct HostEditor: View {
     private var canTest: Bool {
         !connectionTest.running && (try? normalized(forTest: true)) != nil
     }
-    private var canSave: Bool {
-        guard !connectionTest.running, let candidate = try? normalized() else { return false }
-        if candidate.serial != nil { return true }
-        do {
-            try HostDraftValidation.validatePasswordForSave(candidate, password: password, remember: remember,
-                hasMatchingCredential: hasMatchingCredential(candidate))
-            return true
-        } catch { return false }
-    }
+    private var canSave: Bool { !connectionTest.running && (try? normalized()) != nil }
     // Keep each section and generic choice separately type-checked by Swift.
     private var themeSelection: Binding<String> {
         Binding(get: { host.terminalTheme ?? "Default" }, set: { host.terminalTheme = $0 == "Default" ? nil : $0 })
@@ -110,7 +102,7 @@ struct HostEditor: View {
         .sheet(isPresented:$confirmingSerialTest){
             PortlaneConfirmationDialog(title:"Test Serial Port?",message:"Opening this serial device can toggle DTR/RTS or reset attached equipment. Test only if it is safe to do so. No remote command is sent.",confirmTitle:"Test Port",cancel:{confirmingSerialTest=false},confirm:{confirmingSerialTest=false;testConnection()})
         }
-        .onAppear { hadPassword = original.serial == nil && Credentials.exists(original); remember = hadPassword }
+        .onAppear { hadPassword = original.serial == nil && Credentials.mayHaveCredential(original); remember = original.rememberPassword ?? true }
         .onDisappear { connectionTest.reset() }
         .onChange(of: host) { _, _ in connectionTest.reset() }
         .onChange(of: portText) { _, _ in connectionTest.reset() }
@@ -186,12 +178,12 @@ struct HostEditor: View {
 
     private var passwordFields: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FormRow("Password") {
-                SecureField(canKeep ? "Saved; enter to replace" : "Password", text: $password)
+            FormRow("Test Password") {
+                SecureField("Optional Test Password", text: $password)
                     .portlaneField().accessibilityLabel("Password")
             }
-            Toggle("Save Password In macOS Keychain", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
-            Text(eligible ? "Saved passwords are used automatically for direct password authentication. Leave blank to use the terminal prompt." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
+            Toggle("Save Password In Local Vault", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
+            Text(eligible ? "Passwords are saved only after successful direct password authentication. Turn saving off for keyboard-interactive or MFA connections. The optional test password is never saved." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -283,24 +275,12 @@ struct HostEditor: View {
     private func saveHost() {
         guard canSave else { return }
         do {
-            let h = try normalized()
-            let shouldSave = h.serial == nil && h.passwordPrompt != nil && remember
-            try HostDraftValidation.validatePasswordForSave(h, password: password, remember: remember,
-                hasMatchingCredential: shouldSave && Credentials.exists(h))
-            let changingPassword = shouldSave && !password.isEmpty
-            let previous = changingPassword ? try Credentials.password(for:h) : nil
-            if changingPassword { try Credentials.save(password,for:h) }
-            do { try save(h) } catch {
-                if changingPassword {
-                    do { if let previous { try Credentials.save(previous,for:h) } else { try Credentials.remove(h) } }
-                    catch { message = "Workspace save and Keychain rollback failed. Check the saved credential in Keychain Access."; return }
-                }
-                throw error
-            }
-            do {
-                if h.serial == nil && !shouldSave { try Credentials.remove(h) }
-                if original.serial == nil && original.credentialAccount != h.credentialAccount { try Credentials.remove(original) }
-            } catch { message="Host saved, but obsolete Keychain credential cleanup failed. Check Keychain Access."; return }
+            var h = try normalized()
+            h.rememberPassword=h.passwordPrompt != nil && remember
+            let retire = !original.name.isEmpty && original.serial == nil && (original.credentialAccount != h.credentialAccount || h.rememberPassword == false)
+            if retire {try Credentials.prepareRemoval([original])}
+            try save(h)
+            if retire {do{try Credentials.remove(original)}catch{message="Host saved, but obsolete vault credential cleanup failed. \(error.localizedDescription)";return}}
             password=""; dismiss()
         } catch { message=error.localizedDescription }
     }
@@ -320,8 +300,6 @@ struct SettingsView: View {
     @AppStorage("allowAgentForwarding") private var agentForwarding=false
     @AppStorage("allowX11Forwarding") private var x11Forwarding=false
     @AppStorage("allowConfiguredForwarding") private var configuredForwarding=false
-    @AppStorage("deleteHostCredentials") private var deleteHostCredentials = true
-    @State private var managingCredentials = false
     @State private var managingTrustedHosts = false
     @State private var restoreTarget:String?
     @State private var section = "General"
@@ -332,19 +310,18 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","network"),("SFTP","folder"),("Serial","portlane.console"),("Security","shield"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("Diagnostics","ant"),("About","info.circle")]
+    private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","network"),("SFTP","folder"),("Serial","portlane.console"),("Security","shield"),("Vault","lock"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("Diagnostics","ant"),("About","info.circle")]
     var body:some View {
         HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){SidebarGlyph(symbol:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).preferredColorScheme(light ? .light:.dark)
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
         .sheet(isPresented:Binding(get:{restoreTarget != nil},set:{if !$0 {restoreTarget=nil}})){
             if let target=restoreTarget {
-                PortlaneConfirmationDialog(title:"Restore Previous Backup?",message:"Replace saved \(target) with the previous local snapshot? The current file is preserved separately. Active sessions and Keychain entries are not changed.",confirmTitle:"Restore",destructive:true,cancel:{restoreTarget=nil},confirm:{
+                PortlaneConfirmationDialog(title:"Restore Previous Backup?",message:"Replace saved \(target) with the previous local snapshot? The current file is preserved separately. Active sessions and vault credentials are not changed.",confirmTitle:"Restore",destructive:true,cancel:{restoreTarget=nil},confirm:{
                     restoreTarget=nil
                     do {try state.restorePrevious(scripts:target=="scripts");notice="Backup restored. Saved passwords are not included in backups."} catch {notice=error.localizedDescription}
                 })
             }
         }
-        .sheet(isPresented: $managingCredentials) { SavedCredentialsView(state: state) }
         .sheet(isPresented: $managingTrustedHosts) { TrustedHostsView() }
         .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
@@ -384,17 +361,12 @@ struct SettingsView: View {
             Text("Only enable forwarding for connections you trust. Tests and SFTP remain restricted.").font(.caption).foregroundStyle(.secondary)
             Button("Manage Trusted Hosts…") { managingTrustedHosts = true }
             Divider()
-            Text("Credential Management").font(.headline)
-            Toggle("Remove Saved Credentials When Deleting Hosts", isOn: $deleteHostCredentials).toggleStyle(PortlaneCheckboxStyle())
-            Text("Sets the default selection in host and folder deletion dialogs.").font(.caption).foregroundStyle(.secondary)
-            FormRow("Credential Storage") { Text("macOS Keychain").foregroundStyle(.secondary) }
-            FormRow("Service Name") { Text(Credentials.service).textSelection(.enabled).foregroundStyle(.secondary) }
-            Button("Manage Saved Credentials…") { managingCredentials = true }
-            Divider()
             Text("Local Recovery").font(.headline)
-            Text("Portlane keeps one previous validated snapshot of saved hosts and scripts. Backups do not include Keychain passwords.").foregroundStyle(.secondary)
+            Text("Portlane keeps one previous validated snapshot of saved hosts and scripts. Backups do not include vault passwords.").foregroundStyle(.secondary)
             Button("Restore Workspace Backup…"){restoreTarget="hosts"}.disabled(!state.hasWorkspaceBackup)
             Button("Restore Script Backup…"){restoreTarget="scripts"}.disabled(!state.hasScriptBackup)
+        case "Vault":
+            VaultPreferences()
         case "SFTP":
             FormRow("Local Directory") {
                 FormAccessoryField(title: "Local Directory", placeholder: "Default Local Directory", text: $localDirectory) {
@@ -406,7 +378,7 @@ struct SettingsView: View {
             Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
         case "Connections":
             Text("System OpenSSH").font(.headline)
-            Text("Portlane uses /usr/bin/ssh for terminal and SFTP subsystem sessions. Host keys must be verified at first connection. Passwords may be saved in macOS Keychain for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary)
+            Text("Portlane uses /usr/bin/ssh for terminal and SFTP subsystem sessions. Host keys must be verified at first connection. Passwords may be saved in the local encrypted vault for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary)
             Divider()
             Text("SSH Configuration").font(.headline)
             Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Forwarding is disabled by default; enable it in Security only when needed. Only trust configurations you control.").foregroundStyle(.secondary)
@@ -429,7 +401,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.8 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.9 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

@@ -15,6 +15,7 @@ if CommandLine.arguments.dropFirst().first == "--portlane-host-key" {
     let status = MainActor.assumeIsolated { HostKeyVerification.run(Array(CommandLine.arguments.dropFirst(2))) }
     exit(status)
 }
+if Array(CommandLine.arguments.dropFirst()) == ["--portlane-password-accepted","--local-command"] {exit(AskPass.authenticated())}
 if ProcessInfo.processInfo.environment["PORTLANE_ASKPASS"] == "1" && CommandLine.arguments.count > 1 {
     // The executable starts on the main thread; AppKit prompts require the main actor.
     let status = MainActor.assumeIsolated { AskPass.run() }

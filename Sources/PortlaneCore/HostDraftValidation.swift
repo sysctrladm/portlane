@@ -35,7 +35,7 @@ public enum HostDraftValidation {
             guard password.utf8.count <= 4096, !password.contains("\n"), !password.contains("\r"), !password.contains("\0") else { throw HostError.invalid("Saved passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.") }
         }
         if host.passwordPrompt != nil && remember && password.isEmpty && !hasMatchingCredential {
-            throw HostError.invalid("Enter a password to save in Keychain, or turn off password saving.")
+            throw HostError.invalid("Enter a password, or turn off password saving.")
         }
     }
 }

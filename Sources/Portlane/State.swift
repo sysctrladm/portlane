@@ -78,17 +78,15 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
                 guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
                 env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"
-                if allowSavedPassword, let expected = host.passwordPrompt,
-                   let password = try Credentials.password(for:host), !password.isEmpty {
-                    let newBroker = try PasswordBroker(password:password,expected:expected)
-                    newBroker.environment(&env,helper:helper); broker = newBroker; usedSavedPassword = true
+                if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword) {
+                    newBroker.environment(&env,helper:helper);broker=newBroker;usedSavedPassword=newBroker.hasSavedPassword
                 }
                 let defaults=UserDefaults.standard
                 let args = try host.arguments(savedPassword:broker != nil,
                     allowAgentForwarding:defaults.bool(forKey:"allowAgentForwarding"),
                     allowX11Forwarding:defaults.bool(forKey:"allowX11Forwarding"),
                     allowConfiguredForwarding:defaults.bool(forKey:"allowConfiguredForwarding"))
-                terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:HostKeyVerification.arguments(args,helper:helper,host:host),environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+                terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:HostKeyVerification.arguments(broker?.arguments(args,helper:helper) ?? args,helper:helper,host:host),environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
             } catch {
                 broker?.stop(); broker = nil
                 startupError = error.localizedDescription; ended = true; Diagnostics.shared.record(.sshStartFailed,.error)
@@ -113,7 +111,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }
 struct Snippet: Codable, Identifiable, Equatable { var id = UUID(); var name: String; var text: String }
 final class AppState: ObservableObject {
-    @Published var workspace = Workspace()
+    @Published var workspace = Workspace() {didSet {Credentials.synchronize(workspace)}}
     @Published var snippets: [Snippet] = []
     @Published var panes = [Pane()]
     @Published var activePane: UUID?
@@ -146,6 +144,7 @@ final class AppState: ObservableObject {
             let url = directory.appendingPathComponent("hosts.json")
             if FileManager.default.fileExists(atPath:url.path) { workspace = try Transfer.decode(Data(contentsOf:url),format:.json) }; Diagnostics.shared.record(.workspaceLoaded,.debug)
         } catch { Diagnostics.shared.record(.workspaceLoadFailed,.error); loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
+        Credentials.synchronize(workspace)
         recordAddedOrder(workspace)
         do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
     }
@@ -173,11 +172,12 @@ final class AppState: ObservableObject {
     }
     func delete(_ host: PortlaneCore.Host, deleteCredentials: Bool) {
         do {
+            if deleteCredentials {try Credentials.prepareRemoval([host])}
             var w = workspace; w.hosts.removeAll{$0.id == host.id}; try persistChecked(w)
             closeSessions(for: [host.id])
             if deleteCredentials && host.serial == nil && !w.hosts.contains(where: { $0.serial == nil && $0.credentialAccount == host.credentialAccount }) {
                 do { try Credentials.remove(host) }
-                catch { self.error = "Host deleted, but the saved credential could not be removed. Check Keychain Access.\n\(error.localizedDescription)" }
+                catch { self.error = "Host deleted, but the saved credential could not be removed. Check Vault settings.\n\(error.localizedDescription)" }
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -185,11 +185,12 @@ final class AppState: ObservableObject {
     func deleteFolder(_ path: String, mode: FolderDeletionMode, deleteCredentials: Bool) {
         do {
             let plan = try FolderDeletionPlan(path: path, mode: mode, from: workspace)
+            if deleteCredentials && mode == .deleteContents {try Credentials.prepareRemoval(plan.credentialHosts)}
             let failures = try plan.apply(deleteCredentials: deleteCredentials, persist: { try self.persistChecked($0) },
                 disconnect: { self.closeSessions(for: $0) },
                 removeCredential: { try Credentials.remove($0) })
             if !failures.isEmpty {
-                self.error = "The folder and its contents were deleted, but \(failures.count) saved Keychain credential(s) could not be removed. Check Keychain Access.\n\(failures[0].localizedDescription)"
+                self.error = "The folder and its contents were deleted, but \(failures.count) saved vault credential(s) could not be removed. Check Vault settings.\n\(failures[0].localizedDescription)"
             }
         } catch {
             Diagnostics.shared.record(.workspaceSaveFailed, .error)

@@ -18,6 +18,7 @@ public struct Host: Codable, Identifiable, Equatable {
     public var identityFile: String
     public var jumpHost: String
     public var authentication: Authentication?
+    public var rememberPassword: Bool?
     public var serial: SerialProfile?
     public var terminalTheme: String?
     public var terminalFont: String?
@@ -99,10 +100,10 @@ public enum Transfer {
         _ = try workspace.validated()
         if format == .json { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; let data=try e.encode(workspace);guard data.count<=64*1024*1024 else {throw HostError.invalid("Workspace exceeds 64 MiB.")};return data }
         if format == .csv {
-            let headers = ["name","address","port","username","folder","identityFile","jumpHost","authentication","serialProfile"]
+            let headers = ["name","address","port","username","folder","identityFile","jumpHost","authentication","serialProfile","rememberPassword"]
             let lines = try workspace.hosts.map { h in
                 let serial = try h.serial.map { try JSONEncoder().encode($0).base64EncodedString() } ?? ""
-                return [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? "",serial].map { value in
+                return [h.name,h.address,String(h.port),h.username,h.folder,h.identityFile,h.jumpHost,h.authentication?.rawValue ?? "",serial,h.rememberPassword.map { $0 ? "true" : "false" } ?? ""].map { value in
                     let trimmed=value.trimmingCharacters(in:.whitespacesAndNewlines)
                     let dangerous=trimmed.first.map{ "=+-@".contains($0) } ?? false
                     let safe=spreadsheetSafe && dangerous ? "'"+value : value
@@ -153,6 +154,7 @@ public enum Transfer {
             let auth = d["authentication"] ?? ""
             guard auth.isEmpty || Authentication(rawValue:auth) != nil else { throw HostError.invalid("Invalid authentication mode on CSV row \(index+2).") }
             var host = Host(name:d["name"] ?? "",address:d["address"] ?? "",port:Int(p) ?? 22,username:d["username"] ?? "",folder:d["folder"] ?? "",identityFile:d["identityfile"] ?? "",jumpHost:d["jumphost"] ?? "",authentication:Authentication(rawValue:auth))
+            if let value=d["rememberpassword"],!value.isEmpty {guard value=="true" || value=="false" else {throw HostError.invalid("Invalid password-saving preference in CSV.")};host.rememberPassword=value=="true"}
             if let value = d["serialprofile"], !value.isEmpty {
                 guard let data = Data(base64Encoded:value) else { throw HostError.invalid("Invalid serial profile in CSV.") }
                 host.serial = try JSONDecoder().decode(SerialProfile.self,from:data)

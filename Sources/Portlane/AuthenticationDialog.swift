@@ -6,7 +6,7 @@ import PortlaneCore
 /// Runs inside the separate askpass helper process, never on the workspace's
 /// UI thread. It only returns the user's response to the existing protocol.
 @MainActor enum AuthenticationDialog {
-    static func request(prompt: String, hint: String) -> String? {
+    static func request(prompt: String, hint: String, offerSave:Bool=false, saveChoice:(Bool)->Void={_ in}) -> String? {
         // A stopped SSH or SFTP process must not leave an orphaned modal.
         let watchParent = true
         let parent = getppid()
@@ -22,13 +22,14 @@ import PortlaneCore
             .flatMap { NSImage(contentsOf: $0) } ?? app.applicationIconImage ?? NSImage(size: NSSize(width: 48, height: 48))
         let kind = AuthenticationPrompt(prompt: prompt, hint: hint)
         var response: String?
+        var remember=false
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
                             styleMask: [.titled], backing: .buffered, defer: false)
         panel.title = "Portlane — SSH"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-        let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, icon: image) { value in
+        let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, icon: image, offerSave:offerSave, saveChoice:{remember=$0}) { value in
             response = value
             app.stopModal(withCode: value == nil ? .cancel : .OK)
         }
@@ -49,6 +50,7 @@ import PortlaneCore
         panel.orderOut(nil)
         panel.contentView = nil
         panel.close()
+        if result == .OK {saveChoice(remember)}
         return result == .OK ? response : nil
     }
 }
@@ -59,7 +61,10 @@ private struct AuthenticationDialogView: View {
     let light: Bool
     let accent: String
     let icon: NSImage
+    let offerSave:Bool
+    let saveChoice:(Bool)->Void
     let complete: (String?) -> Void
+    @State private var remember=true
     @State private var response = ""
     @State private var revealed = false
     @State private var completed = false
@@ -115,6 +120,7 @@ private struct AuthenticationDialogView: View {
                 }.buttonStyle(PortlaneButtonStyle(height:34))
             } else {
                 if kind != .information { inputSection }
+                if offerSave {Toggle("Save or Update Password After Successful Authentication",isOn:$remember).toggleStyle(PortlaneCheckboxStyle());Text("A rejected password will not replace the saved password.").font(.caption).foregroundStyle(.secondary)}
                 actions
             }
         }
@@ -200,6 +206,7 @@ private struct AuthenticationDialogView: View {
     private func finish(_ value: String?) {
         guard !completed else { return }
         completed = true
+        saveChoice(offerSave && remember)
         response = ""
         complete(value)
     }

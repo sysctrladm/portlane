@@ -111,7 +111,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.8", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
+        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.9", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
         try DiagnosticReport.write(store: store, to: directory, system: system)
     }
 
@@ -244,7 +244,7 @@ struct DiagnosticLogViewer: View {
     @State private var failed = false
     @State private var copied = false
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
-    private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Keychain", "Terminal", "Workspace"]
+    private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Vault", "Terminal", "Workspace"]
     private var filtered: [DiagnosticRecord] {
         records.filter { r in
             (component == "All Components" || r.event.component == component) && severity.matches(r.level) &&

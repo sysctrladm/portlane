@@ -5,7 +5,7 @@ import PortlaneCore
 final class AppDelegate:NSObject,NSApplicationDelegate {
     weak var state:AppState?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { true }
-    func applicationWillTerminate(_ notification:Notification){state?.stopAll()}
+    func applicationWillTerminate(_ notification:Notification){state?.stopAll();LocalVault.shared.lock()}
 }
 struct PortlaneApp:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate

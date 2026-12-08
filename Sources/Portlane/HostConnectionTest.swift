@@ -32,7 +32,7 @@ final class HostConnectionTest: ObservableObject {
     func start(host: PortlaneCore.Host, password: String?, useSaved: Bool) {
         reset()
         do {
-            // Read Keychain on the UI thread; no credential is saved by a test.
+            // Read the vault on the UI thread; no credential is saved by a test.
             let secret = try password ?? (useSaved && host.passwordPrompt != nil ? Credentials.password(for: host) : nil)
             guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
             let current = ProbeJob()
