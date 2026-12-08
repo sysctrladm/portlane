@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'This build must run on macOS.' >&2; exit 1; }
+bash Scripts/prepare-lucide.sh
 mkdir -p dist
 # Independent architecture builds avoid requiring an Intel runner.
 for arch in arm64 x86_64; do
@@ -27,7 +28,7 @@ license=$(find .build -path '*/checkouts/SwiftTerm/LICENSE*' -type f -print -qui
 if [[ -z "$license" ]]; then license=$(find .build -ipath '*/checkouts/swiftterm/license*' -type f -print -quit); fi
 if [[ -z "$license" ]]; then echo 'SwiftTerm license not found; aborting distribution.' >&2; exit 1; fi
 cp "$license" "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
-cp Resources/InterfaceIcons-LICENSE.txt "$app/Contents/Resources/InterfaceIcons-LICENSE.txt"
+cp .build/lucide-inputs/InterfaceIcons-LICENSE.txt "$app/Contents/Resources/InterfaceIcons-LICENSE.txt"
 bash Scripts/bundle-fonts.sh "$app/Contents/Resources/Fonts"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"

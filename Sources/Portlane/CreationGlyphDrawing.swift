@@ -4,11 +4,12 @@ import AppKit
 import SwiftUI
 import PortlaneCore
 
-/// The one filled-vector renderer used by SwiftUI, AppKit menus and CI.
+/// The single Lucide renderer used by SwiftUI, AppKit menus and CI.
+/// Apply the original 2-unit round stroke on the 24-unit design grid, then scale uniformly.
 enum InterfaceGlyphDrawing {
     static func sourcePath(_ glyph: InterfaceGlyph) -> CGPath {
         let path = CGMutablePath()
-        for command in glyph.commands {
+        for command in LucideArtwork.commands(for: glyph) {
             switch command {
             case let .move(point): path.move(to: point)
             case let .line(point): path.addLine(to: point)
@@ -17,7 +18,11 @@ enum InterfaceGlyphDrawing {
             case .close: path.closeSubpath()
             }
         }
-        return path
+        let stroked = path.copy(strokingWithWidth: InterfaceGlyph.sourceStrokeWidth,
+                                lineCap: .round, lineJoin: .round, miterLimit: 10)
+        let factor = glyph.canvas / InterfaceGlyph.sourceCanvas
+        var transform = CGAffineTransform(scaleX: factor, y: factor)
+        return stroked.copy(using: &transform) ?? stroked
     }
 
 
@@ -54,7 +59,7 @@ enum InterfaceGlyphDrawing {
             let vector = path(glyph).boundingBoxOfPath
             try require(!vector.isEmpty && vector.minX >= -0.01 && vector.minY >= -0.01
                         && vector.maxX <= canvas + 0.01 && vector.maxY <= canvas + 0.01,
-                        "Codicon outside design grid: \(glyph.rawValue)")
+                        "Lucide artwork outside display grid: \(glyph.rawValue)")
             for scale in [1, 2] {
                 guard let raster = bitmap(glyph, scale: scale), let data = raster.dataProvider?.data,
                       let bytes = CFDataGetBytePtr(data) else {
@@ -83,8 +88,15 @@ enum InterfaceGlyphDrawing {
                         "Incorrect menu template: \(glyph.rawValue)")
             try require(image.representations.count == 2, "Missing Retina representation: \(glyph.rawValue)")
         }
-        try require(InterfaceGlyph.split.commands != InterfaceGlyph.splitDown.commands, "Missing split direction")
-        print("Native Codicon renderer self-test passed (\(InterfaceGlyph.allCases.count) glyphs, 1x and 2x).")
+        try require(LucideArtwork.commands(for: .split) != LucideArtwork.commands(for: .splitDown), "Missing split direction")
+        try require(LucideArtwork.commands(for: .folder) != LucideArtwork.commands(for: .folderOpen), "Missing open folder artwork")
+        try require(LucideArtwork.commands(for: .close) != LucideArtwork.commands(for: .closePane), "Missing close pane artwork")
+        for glyph in InterfaceGlyph.allCases where glyph.isDisclosure {
+            let bounds = path(glyph).boundingBoxOfPath
+            try require(max(bounds.width, bounds.height) <= 11 && min(bounds.width, bounds.height) <= 6,
+                        "Disclosure icon unexpectedly enlarged: \(glyph.rawValue)")
+        }
+        print("Native Lucide renderer self-test passed (\(InterfaceGlyph.allCases.count) glyphs, 1x and 2x).")
     }
 
     /// Review sheet from the actual native renderer: 1x/2x, light/dark.

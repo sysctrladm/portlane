@@ -177,6 +177,7 @@ final class AppState: ObservableObject {
     @Published var snippets: [Snippet] = []
     @Published var panes = [Pane()]
     @Published var activePane: UUID?
+    @Published private(set) var pendingCloseRequest: WorkspaceCloseRequest?
     @Published var vertical = false
     @Published var error: String?
     @Published var search = ""
@@ -370,18 +371,48 @@ final class AppState: ObservableObject {
         session.stop(); panes = updated; activePane = pane
     }
     func select(_ session:Session,in pane:UUID) { guard let i = panes.firstIndex(where:{$0.id == pane}) else {return}; panes[i].selected = session.id; activePane = pane; DispatchQueue.main.async { if let terminal=session.terminalIfLoaded {terminal.window?.makeFirstResponder(terminal)} } }
-    func close(_ session:Session,in pane:UUID) {
-        guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else {return}
-        stopSession(session); observers.removeValue(forKey:session.id); panes[i].sessions.remove(at:j)
-        if panes[i].selected == session.id { panes[i].selected = panes[i].sessions.isEmpty ? nil : panes[i].sessions[min(j,panes[i].sessions.count-1)].id }
+    func requestClose(_ session: Session, in pane: UUID) {
+        guard pendingCloseRequest == nil,
+              panes.contains(where: { $0.id == pane && $0.sessions.contains(where: { $0.id == session.id }) }) else { return }
+        pendingCloseRequest = WorkspaceCloseRequest(paneID: pane, target: .tab(sessionID: session.id, title: session.title))
+    }
+    func requestClosePane(_ id: UUID) {
+        guard pendingCloseRequest == nil, panes.count > 1, let pane = panes.first(where: { $0.id == id }) else { return }
+        pendingCloseRequest = WorkspaceCloseRequest(paneID: id, target: .pane(sessionIDs: pane.sessions.map(\.id)))
+    }
+    func cancelCloseRequest() { pendingCloseRequest = nil }
+    func confirmCloseRequest(_ request: WorkspaceCloseRequest) {
+        // Ignore an old confirmation callback or a target that has been removed/replaced.
+        guard pendingCloseRequest == request else { return }
+        pendingCloseRequest = nil
+        guard let i = panes.firstIndex(where: { $0.id == request.paneID }),
+              request.matches(paneID: panes[i].id, sessionIDs: panes[i].sessions.map(\.id)) else { return }
+        switch request.target {
+        case let .tab(id, _):
+            guard let j = panes[i].sessions.firstIndex(where: { $0.id == id }) else { return }
+            var updated = panes
+            let selection = WorkspaceCloseRequest.selectionAfterClosing(id, selected: updated[i].selected, orderedIDs: updated[i].sessions.map(\.id))
+            let session = updated[i].sessions.remove(at: j)
+            updated[i].selected = selection
+            observers.removeValue(forKey: id)
+            panes = updated
+            stopSession(session)
+        case .pane:
+            guard panes.count > 1 else { return }
+            var updated = panes
+            let closing = updated.remove(at: i)
+            for session in closing.sessions { observers.removeValue(forKey: session.id) }
+            panes = updated
+            if activePane == closing.id { activePane = updated.first?.id }
+            for session in closing.sessions { stopSession(session) }
+        }
     }
     func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminalIfLoaded != nil && $0.terminalIfLoaded === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
-    func closeSelected() { if let s = selectedSession,let p = activePane { close(s,in:p) } }
+    func closeSelected() { if let s = selectedSession,let p = activePane { requestClose(s,in:p) } }
     func split(sideBySide:Bool) {
         if panes.count == 2 { vertical = sideBySide; return }
         let selectedHost = selectedSession?.host; let host = selectedHost?.serial != nil ? nil : selectedHost; vertical = sideBySide; let p = Pane(); panes.append(p); activePane = p.id; open(host,in:p.id)
     }
-    func closePane(_ id:UUID) { guard panes.count > 1, let i = panes.firstIndex(where:{$0.id == id}) else {return}; panes[i].sessions.forEach{observers.removeValue(forKey:$0.id);stopSession($0)}; panes.remove(at:i); activePane = panes[0].id }
     private func recordAddedOrder(_ w:Workspace) {
         let ids=w.hosts.map{$0.id.uuidString};hostAddedOrder=hostAddedOrder.filter{ids.contains($0)};for id in ids where !hostAddedOrder.contains(id){hostAddedOrder.append(id)}
         let paths=w.folders+w.hosts.map(\.folder).filter{!$0.isEmpty};folderAddedOrder=folderAddedOrder.filter{paths.contains($0)};for path in paths where !folderAddedOrder.contains(path){folderAddedOrder.append(path)}

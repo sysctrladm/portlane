@@ -20,46 +20,18 @@ final class InterfaceIconMetricsTests: XCTestCase {
 }
 
 extension InterfaceIconMetricsTests {
-    private func bounds(_ glyph: InterfaceGlyph) -> CGRect {
-        let p = glyph.commands.flatMap { command -> [CGPoint] in
-            switch command {
-            case let .move(p), let .line(p): return [p]
-            case let .quad(a,b): return [a,b]
-            case let .cubic(a,b,c): return [a,b,c]
-            case .close: return []
-            }
-        }
-        let xs = p.map(\.x), ys = p.map(\.y)
-        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    func testLucideOriginalSourceGridAndStroke() {
+        XCTAssertEqual(InterfaceGlyph.sourceCanvas, 24)
+        XCTAssertEqual(InterfaceGlyph.sourceStrokeWidth, 2)
+        XCTAssertEqual(InterfaceGlyph.actionCanvas / InterfaceGlyph.sourceCanvas, 2.0 / 3.0, accuracy: 0.00001)
     }
-
-    func testDisclosureArtworkIsCompactInsideStandardSlot() {
-        for glyph in InterfaceGlyph.allCases where glyph.isDisclosure {
-            let b = bounds(glyph)
-            XCTAssertEqual(glyph.canvas, 16)
-            XCTAssertLessThanOrEqual(max(b.width, b.height), 10.1)
-            XCTAssertLessThanOrEqual(min(b.width, b.height), 5.4)
-            XCTAssertLessThan(abs(b.midX - 8), 0.6)
-            XCTAssertLessThan(abs(b.midY - 8), 0.6)
-        }
+    func testDisclosureArtworkUsesDedicatedOriginalGlyphs() {
+        let glyphs = InterfaceGlyph.allCases.filter(\.isDisclosure)
+        XCTAssertEqual(Set(glyphs.map(\.lucideName)), Set(["chevron-up", "chevron-down", "chevron-left", "chevron-right"]))
+        XCTAssertTrue(glyphs.allSatisfy { $0.canvas == InterfaceGlyph.actionCanvas })
     }
-
-    func testDisclosureDirectionsPreserveNativeProportions() {
-        let up = bounds(.chevronUp), down = bounds(.chevronDown)
-        let left = bounds(.chevronLeft), right = bounds(.chevronRight)
-        XCTAssertEqual(up.width, down.width, accuracy: 0.06)
-        XCTAssertEqual(up.height, down.height, accuracy: 0.06)
-        XCTAssertEqual(left.width, right.width, accuracy: 0.06)
-        XCTAssertEqual(left.height, right.height, accuracy: 0.06)
-        XCTAssertEqual(up.width, left.height, accuracy: 0.06)
-        XCTAssertEqual(up.height, left.width, accuracy: 0.06)
-    }
-
-    func testFolderAndTerminalUseOriginalNativeGeometryWithoutInflation() {
-        let folder = bounds(.folder), open = bounds(.folderOpen), terminal = bounds(.terminal)
-        XCTAssertEqual(folder.width, terminal.width, accuracy: 0.06)
-        XCTAssertEqual(folder.height, open.height, accuracy: 0.06)
-        XCTAssertLessThan(folder.height, terminal.height)
-        XCTAssertLessThan(bounds(.chevronRight).height, folder.height)
+    func testSameHitAreaForEveryToolbarAction() {
+        XCTAssertEqual(InterfaceGlyph.toolbarHitWidth, 28)
+        XCTAssertEqual((InterfaceGlyph.toolbarHitWidth - InterfaceGlyph.actionCanvas) / 2, 6)
     }
 }

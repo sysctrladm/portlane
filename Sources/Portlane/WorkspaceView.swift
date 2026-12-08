@@ -21,10 +21,10 @@ struct ToolButton: View {
     let symbol:InterfaceGlyph; let title:String; var color:Color = .secondary; var action:()->Void
     @State private var hover = false
     @Environment(\.isEnabled) private var enabled
-    var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:color).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth).contentShape(Rectangle()).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:color).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42).contentShape(Rectangle()) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 private enum WorkspaceDialogRoute: String, Identifiable {
-    case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, notice
+    case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, closeSession, notice
     var id: String { rawValue }
 }
 struct WorkspaceView: View {
@@ -97,6 +97,7 @@ struct WorkspaceView: View {
                     PortlaneIcon(glyph: .settings, color: c.muted).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)
                         .background(settingsHover ? Color.primary.opacity(0.08) : Color.clear,
                                     in: RoundedRectangle(cornerRadius:4))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help(shortcutHint("Settings", .settings))
                 .accessibilityLabel("Settings").onHover { settingsHover = $0 }
@@ -120,6 +121,7 @@ struct WorkspaceView: View {
         if confirmFolder != nil {result.append(.deleteFolder)}
         if confirmSnippet != nil {result.append(.deleteScript)}
         if pendingCommand != nil {result.append(.sendCommands)}
+        if state.pendingCloseRequest != nil {result.append(.closeSession)}
         if state.error != nil {result.append(.notice)}
         return result
     }
@@ -141,6 +143,7 @@ struct WorkspaceView: View {
             case .deleteFolder:confirmFolder=nil
             case .deleteScript:confirmSnippet=nil
             case .sendCommands:clearPendingCommand()
+            case .closeSession:state.cancelCloseRequest()
             case .notice:state.error=nil
             }
         }
@@ -161,6 +164,12 @@ struct WorkspaceView: View {
             if let f=confirmFolder {PortlaneDeleteFolderDialog(path:f,workspace:state.workspace,cancel:{confirmFolder=nil},confirm:{mode,remove in confirmFolder=nil;state.deleteFolder(f,mode:mode,deleteCredentials:remove)})}
         case .deleteScript:
             if let snippet=confirmSnippet {PortlaneConfirmationDialog(title:"Delete Script?",message:snippet.name,confirmTitle:"Delete",destructive:true,cancel:{confirmSnippet=nil},confirm:{confirmSnippet=nil;state.saveSnippets(state.snippets.filter{$0.id != snippet.id})})}
+        case .closeSession:
+            if let request = state.pendingCloseRequest {
+                PortlaneConfirmationDialog(title: request.title, message: request.message, confirmTitle: request.confirmTitle,
+                    destructive: true, cancel: { state.cancelCloseRequest() }, confirm: { state.confirmCloseRequest(request) })
+                    .onExitCommand { state.cancelCloseRequest() }
+            }
         case .notice: PortlaneNoticeDialog(title:"Portlane",message:state.error ?? "",close:{state.error=nil})
         case .sendCommands:
             PortlaneConfirmationDialog(title:"Send Commands To Terminal?",message:"Target: \(pendingSession?.title ?? "terminal"). Confirm that the target is at a shell prompt. Commands will execute immediately.",confirmTitle:"Send",destructive:true,cancel:clearPendingCommand,confirm:{if let command=pendingCommand,let session=pendingSession,session.canSend {session.stage(command)};clearPendingCommand()})
@@ -411,7 +420,7 @@ struct WorkspaceView: View {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:0) {
                     ForEach(p.sessions) { s in
-                        SessionTab(session:s,selected:p.selected==s.id,c:c,select:{state.select(s,in:p.id)},close:{state.close(s,in:p.id)})
+                        SessionTab(session:s,selected:p.selected==s.id,c:c,select:{state.select(s,in:p.id)},close:{state.requestClose(s,in:p.id)})
                             .fixedSize(horizontal:true,vertical:false)
                     }
                 }.fixedSize(horizontal:true,vertical:false)
@@ -426,9 +435,9 @@ struct WorkspaceView: View {
                 state.activePane = p.id; state.split(sideBySide: false)
             }
             if state.panes.count > 1 {
-                ToolButton(symbol: .closePane, title: "Close Pane", color: c.muted) { state.closePane(p.id) }
+                ToolButton(symbol: .closePane, title: "Close Pane", color: c.muted) { state.requestClosePane(p.id) }
             }
-        }.frame(maxWidth:.infinity).frame(height:32).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1)}.clipped()
+        }.frame(maxWidth:.infinity).frame(height:32).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}.clipped()
     }
     func emptyTerminal(_ p: Pane) -> some View {
         VStack(spacing:12) {
@@ -521,7 +530,60 @@ struct HostRow:View {
     private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.lifecycle.phase == .failed}){return c.red};return c.muted}
     var body:some View{HStack(spacing:8){Color.clear.frame(width:InterfaceGlyph.disclosureCanvas).accessibilityHidden(true);PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
 }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){PortlaneIcon(glyph:session.isSerial ? .serial : session.isSFTP ? .folder : .terminal,color:session.phase == .failed ? c.red : session.phase == .disconnected ? c.muted : session.phase == .connected || session.phase == .running ? c.green:c.amber);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(session.title).accessibilityValue(session.phase.title).accessibilityAddTraits(selected ? .isSelected : []);Button(action:close){PortlaneIcon(glyph:.close,color:c.muted).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)}.buttonStyle(.plain).help("Close Session").accessibilityLabel("Close Session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
+struct SessionTab: View {
+    @ObservedObject var session: Session
+    let selected: Bool
+    let c: Chrome
+    let select: () -> Void
+    let close: () -> Void
+    @State private var hover = false
+
+    private var symbol: InterfaceGlyph { session.isSerial ? .serial : session.isSFTP ? .folder : .terminal }
+    private var symbolColor: Color {
+        switch session.phase {
+        case .failed: return c.red
+        case .disconnected: return c.muted
+        case .connected, .running: return c.green
+        default: return c.amber
+        }
+    }
+    var body: some View {
+        HStack(spacing: 7) {
+            Button(action: select) {
+                HStack(spacing: 7) {
+                    PortlaneIcon(glyph: symbol, color: symbolColor)
+                    Text(session.title).font(.system(size: 12, weight: selected ? .medium : .regular))
+                        .foregroundStyle(selected ? c.text : c.muted).lineLimit(1)
+                }
+                .padding(.leading, 10)
+                .frame(height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(session.title)
+            .accessibilityValue(session.phase.title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+
+            // Use the same full 28-point hit area and hover behavior as every toolbar action.
+            // Selection and closing are sibling buttons, not a nested gesture.
+            ToolButton(symbol: .close, title: "Close Tab: \(session.title)", color: c.muted, action: close)
+                .fixedSize(horizontal: true, vertical: true)
+                .zIndex(1)
+        }
+        .padding(.trailing, 4)
+        .frame(height: 32)
+        .background(selected ? c.terminal : hover ? c.selection : c.panel)
+        .overlay(alignment: .bottom) {
+            if selected { c.green.frame(height: 2).allowsHitTesting(false) }
+        }
+        .overlay(alignment: .trailing) { c.border.frame(width: 1).allowsHitTesting(false) }
+        .onHover { hover = $0 }
+        .contextMenu {
+            if session.isSerial { Button("Send Break") { session.sendBreak() }.disabled(!session.serialReady || session.ended) }
+            Button("Close Tab", action: close)
+        }
+    }
+}
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome

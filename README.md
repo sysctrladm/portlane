@@ -1,4 +1,4 @@
-# Portlane 0.2.28 — Graphite & Mint
+# Portlane 0.2.29 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,14 +7,26 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.28-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.29-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.28 - Codicon interface migration"
+git commit -m "Portlane v0.2.29 - Lucide icons and confirmed tab close"
 git push origin main
 ```
 
 After a successful main build, the separate release job publishes `v<CFBundleShortVersionString>` to [GitHub Releases](https://github.com/sysctrladm/portlane/releases), with `Portlane-Universal.dmg` as the only uploaded asset and generated release notes. The existing `Portlane-macOS` Actions artifact remains available for 14 days. The release job uses the built-in GitHub token; no personal access token is required. It skips already published versions rather than replacing assets. Increment the application version for each new release. If a draft remains after a failed upload, review it in Releases before retrying. Only main builds publish; repository or organization policies must permit release creation. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
+
+### Lucide build assets
+
+The macOS CI workflow and `Scripts/build.sh` run `bash Scripts/prepare-lucide.sh` automatically before compilation. It acquires the pinned official `lucide-static@0.468.0` npm package without running package scripts, verifies its name/version, and converts the mapped SVGs using pinned fontTools. It also retains the original ISC/Feather MIT attribution. The archive and Python environment are cached in `.build/lucide-inputs`. The application uses native Core Graphics paths and has no runtime npm, Python, font, or network dependency for icons. Generated Swift artwork is deliberately not checked in; do not use `swift build` or macOS `swift test` directly before running preparation once. For a local developer build use Node.js/npm, Python 3 and network access to npm and PyPI, then:
+
+```sh
+bash Scripts/prepare-lucide.sh
+swift test --force-resolved-versions
+swift build --force-resolved-versions --product Portlane
+```
+
+The Linux core package tests do not require the artwork. A normal CI build fails rather than falling back to Codicons or manually recreated artwork if the pinned package cannot be retrieved or converted. The native icon review gallery is produced after the native build.
 
 ## DMG installer (v0.2.14)
 
@@ -36,7 +48,7 @@ Right-click a folder → Delete Folder. Choose Delete folder and all contents (d
 
 ## Workspace
 
-- Graphite & Mint by default: mint workspace title and active tabs, muted sage closed folders, accent-colored open folders, gray secondary controls, amber warnings and red errors. Microsoft Codicons for ordinary interface artwork. Native Touch ID and application branding remain separate.
+- Graphite & Mint by default: mint workspace title and active tabs, muted sage closed folders, accent-colored open folders, gray secondary controls, amber warnings and red errors. Original Lucide outline icons for ordinary interface artwork. Native Touch ID and application branding remain separate.
 - Click a host once to select, double-click to connect, or use its context menu. A mint terminal icon indicates a running SSH process, **not proof that SSH authentication has finished**. SFTP mint indicates a completed protocol handshake.
 - Sort menu: A–Z, Z–A, added order, recently opened, manual. Folders remain above hosts. In manual mode, drag a host onto a host to insert before it, onto a folder to move it inside, or into the root area. Drag folders onto sibling folders to reorder them. Added order for old workspaces is inferred from pre-update storage order, not original creation timestamps.
 - Quick Connect (`Command-K`): accepts `ssh username@address`, `username@address`, bare host and optional `-p port`. Does not run shell commands. Saving a quick connection is optional.
@@ -204,6 +216,12 @@ A single typed vector registry supplies all ordinary action, folder, menu and di
 ### v0.2.27 revised build (39): SFTP connection lifecycle
 
 SFTP starts automatically on first display of a new tab. The toolbar retains Hidden Files, progress/status and Reconnect only after an unsuccessful or ended connection. Closing the tab ends the transport; the standalone Connect, Disconnect and Manual Login actions are removed. A failed connection remains failed even after dismissing unrelated file-operation errors. Connection details are shown inline. Cancel an authentication prompt or close the tab to stop opening; cancelling an existing-vault unlock retains the prior close-tab policy. Reconnect uses the same current-profile lookup and validation as SSH (including rejecting deleted or serial-converted profiles), creates a fresh session only after previous transport and queued work have finished, and preserves the local directory and Hidden Files setting. The remote browser starts again at the server's initial directory with no stale selection. Saved-password delivery, host-key checks and post-authentication password updates are unchanged. Transfer cancellation and interrupted connections do not replay operations; inspect incomplete destination files or folders before manually retrying. Normal connected file-operation failures retain their existing notice behavior. Native macOS GUI and authentication acceptance remain required. Marketing version remains 0.2.27; the internal bundle build is 39. The release workflow will not replace an already published v0.2.27 release.
+
+## v0.2.29 — Lucide outline icons and safe tab closure (build 41)
+
+Replaces v0.2.28's Codicons with a registry of 42 selected original Lucide SVGs. Preserve the 24-unit design grid and original 2-unit rounded stroke, uniformly scale to 16 points, and use the same vector renderer in SwiftUI and AppKit menus. No optical stretching or individual glyph redraws. Existing theme colors, app branding, both visible split controls and the 28-point toolbar targets are retained. The official assets and license are obtained during macOS build preparation rather than being included in this source archive; native artwork acceptance remains pending CI.
+
+Tab selection and closing are separate sibling buttons. The close button uses the shared toolbar hit area, a hover affordance and an accessibility label including the tab name. Decorative borders do not intercept clicks. The X button, Workspace → Close Tab, configured close shortcut and tab context menu all request the same destructive confirmation. Cancel or Escape leaves sessions untouched. The request captures the pane and exact session identity; stale confirmations cannot close a replacement session. Closing the active tab selects its neighbor; closing an inactive tab preserves selection. Closing a split pane also requires confirmation, and will not close newly added tabs that were absent from the request. Existing host deletion and application shutdown flows are separate. Native click responsiveness, sheet presentation, cancellation and keyboard behavior must be checked on macOS.
 
 ## v0.2.28 — Microsoft Codicons (build 40)
 

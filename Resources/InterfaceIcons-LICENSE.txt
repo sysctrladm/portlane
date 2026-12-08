@@ -1,54 +1,9 @@
-Current artwork — Microsoft Codicons
-Copyright (c) Microsoft Corporation and contributors.
-Source: https://github.com/microsoft/vscode-codicons
-License: Creative Commons Attribution 4.0 International (CC BY 4.0)
-License text: https://creativecommons.org/licenses/by/4.0/legalcode
-The artwork is provided as-is, without warranties; see sections 5 and 6 of the license.
+Portlane v0.2.29 — Lucide interface artwork
+Source: https://github.com/lucide-icons/lucide
+Pinned distribution: lucide-static@0.468.0 (ISC and Feather MIT attribution)
 
-Portlane uses selected Codicon outlines extracted from the Codicon font
-(internal version 1.11; 300 units per em), found in the installed
-Microsoft Playwright recorder asset codicon-DCmgc-ay.ttf.
-Input SHA-256: 0f1d5219934e96e83b8db162d60b4d8c09b5de1e7d38031cbafe4a3c0f2889c9
-Changes: selected glyphs converted from TrueType contours into Swift
-vector commands on a common 16-point canvas, with a flipped Y axis and
-six-decimal coordinate rounding. Semantic names and theme colors are
-Portlane-specific. The original font file is not distributed.
-No Microsoft endorsement is implied.
-
-Historical notices retained for the superseded v0.2.27 outline artwork:
------------------------------------------------------------------------
-Portlane interface artwork: locally defined, adapted in the Lucide/Feather outline style.
-This is not a verbatim or complete upstream Lucide asset distribution.
-Upstream design references: https://lucide.dev and https://github.com/feathericons/feather.
-The following upstream license notices are retained for the adapted artwork.
-
-ISC License
-Copyright (c) 2026 Lucide Icons and Contributors
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-MIT License (Feather-derived icons)
-Copyright (c) 2013-present Cole Bemis
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+The original assets are fetched and converted at build time by Scripts/prepare-lucide.sh.
+That script generates the complete original license from the upstream package,
+plus the archive digest, under .build/lucide-inputs. The generated full license is
+included in the distributed application.
+No Codicon artwork is used by v0.2.29. The source archive does not contain downloaded Lucide assets.

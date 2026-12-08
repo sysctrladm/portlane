@@ -34,6 +34,9 @@ jobs:
           xcodebuild -version
           swift --version
           sw_vers
+      - name: Prepare pinned original Lucide artwork
+        timeout-minutes: 5
+        run: bash Scripts/prepare-lucide.sh
       - name: Test host model, Quick Connect, themes and SFTP protocol
         timeout-minutes: 8
         run: swift test --force-resolved-versions

@@ -4,3 +4,5 @@
 DerivedData/
 dist/
 *.xcuserstate
+Sources/Portlane/LucideArtwork.generated.swift
+Scripts/__pycache__/
