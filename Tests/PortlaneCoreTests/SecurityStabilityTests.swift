@@ -135,7 +135,7 @@ final class SecurityStabilityTests: XCTestCase {
         }
     }
     func testSSHDiagnosticClassificationDoesNotReturnRawDetails()throws {
-        let samples:[(String,DiagnosticEvent)]=[("ssh: connect to host secret.example port 22: Connection refused",.sshConnectionRefused),("Could not resolve hostname private.example",.sshDNSFailed),("user@private: Permission denied (publickey,password).",.sshAuthenticationRejected),("REMOTE HOST IDENTIFICATION HAS CHANGED",.sshHostKeyRejected),("Connection timed out",.sshConnectionTimeout),("Unable to negotiate with private.example",.sshNegotiationFailed)]
+        let samples:[(String,DiagnosticEvent)]=[("ssh: connect to host secret.example port 22: Connection refused",.sshConnectionRefused),("Could not resolve hostname private.example",.sshDNSFailed),("user@private: Permission denied (publickey,password).",.sshAuthenticationRejected),("REMOTE HOST IDENTIFICATION HAS CHANGED",.sshHostKeyChanged),("Connection timed out",.sshConnectionTimeout),("Unable to negotiate with private.example",.sshNegotiationFailed)]
         for (text,event) in samples {XCTAssertEqual(DiagnosticEvent.sshError(text),event)}
         let record=DiagnosticRecord(level:.error,event:DiagnosticEvent.sshError(samples[0].0)!)
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(record),as:UTF8.self).contains("secret.example"))

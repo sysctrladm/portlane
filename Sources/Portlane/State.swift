@@ -88,7 +88,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                     allowAgentForwarding:defaults.bool(forKey:"allowAgentForwarding"),
                     allowX11Forwarding:defaults.bool(forKey:"allowX11Forwarding"),
                     allowConfiguredForwarding:defaults.bool(forKey:"allowConfiguredForwarding"))
-                terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:args,environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+                terminal.startProcess(executable:isSFTP ? "/usr/bin/sftp" : "/usr/bin/ssh",args:HostKeyVerification.arguments(args,helper:helper,host:host),environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
             } catch {
                 broker?.stop(); broker = nil
                 startupError = error.localizedDescription; ended = true; Diagnostics.shared.record(.sshStartFailed,.error)
@@ -107,8 +107,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { Diagnostics.shared.record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
-    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.broker?.stop(); self?.broker = nil; self?.exitCode = exitCode; self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial()
-        if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; Diagnostics.shared.record(event,exitCode == 0 ? .info : .error,code:exitCode.map(Int.init)) } } }
+    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial()
+        if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; Diagnostics.shared.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }
 struct Snippet: Codable, Identifiable, Equatable { var id = UUID(); var name: String; var text: String }

@@ -57,7 +57,7 @@ final class FileWorkspace: ObservableObject {
             if let i=args.firstIndex(of:"--") {args.insert(contentsOf:["-s","-o","ControlMaster=no","-o","ControlPath=none","-o","ClearAllForwardings=yes","-o","PermitLocalCommand=no"],at:i)}
             args.append("sftp")
             let proc=Process(),inPipe=Pipe(),outPipe=Pipe(),errPipe=Pipe()
-            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=args;proc.environment=env
+            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=HostKeyVerification.arguments(args,helper:helper,host:host);proc.environment=env
             proc.standardInput=inPipe;proc.standardOutput=outPipe;proc.standardError=errPipe
             stderrPipe=errPipe;process=proc
             errPipe.fileHandleForReading.readabilityHandler={ [weak self] handle in

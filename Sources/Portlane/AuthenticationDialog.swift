@@ -63,6 +63,7 @@ private struct AuthenticationDialogView: View {
     @State private var response = ""
     @State private var revealed = false
     @State private var completed = false
+    @State private var verified = false
     @FocusState private var fieldFocused: Bool
 
     private var verifiesServerKey: Bool {
@@ -103,15 +104,26 @@ private struct AuthenticationDialogView: View {
                 Text("Verify the fingerprint with a trusted source before accepting the server key.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if kind != .information { inputSection }
-            actions
+            if verifiesServerKey {
+                Toggle("I Have Verified the New Fingerprint",isOn:$verified).toggleStyle(PortlaneCheckboxStyle())
+                Text("This connection uses OpenSSH’s configured trust policy. Accept Once is unavailable for this configuration.").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing:10) {
+                    Button("Reject") { finish(nil) }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Accept Once") {}.disabled(true)
+                    Button("Accept") { finish("yes") }.buttonStyle(PortlaneButtonStyle(height:34,accent:uiColor(accent))).disabled(!verified)
+                }.buttonStyle(PortlaneButtonStyle(height:34))
+            } else {
+                if kind != .information { inputSection }
+                actions
+            }
         }
         .padding(22).frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .windowBackgroundColor))
         .preferredColorScheme(light ? .light : .dark)
         .onAppear {
-            if kind != .information { DispatchQueue.main.async { fieldFocused = true } }
+            if kind != .information && !verifiesServerKey { DispatchQueue.main.async { fieldFocused = true } }
         }
         .onExitCommand { finish(kind == .information ? "" : nil) }
     }

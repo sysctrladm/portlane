@@ -1,4 +1,4 @@
-# Portlane 0.2.7 — Graphite & Mint
+# Portlane 0.2.8 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.7-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.8-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.7 - consistent checkboxes"
+git commit -m "Portlane v0.2.8 - SSH host key verification"
 git push origin main
 ```
 
@@ -86,3 +86,7 @@ Custom shortcuts require Command (Shift, Option and Control are optional), prese
 ## Checkbox consistency (v0.2.7)
 
 All app-owned binary Toggle controls use the shared flat Portlane checkbox (16 × 16 pt, 7 pt label spacing, accent-aware contrast and disabled appearance). Diagnostics uses the same checkbox, with its description aligned under the label. Logging preferences and behavior are unchanged. Native system dialogs, radio buttons and dropdowns retain their existing styles.
+
+## SSH trust management (v0.2.8)
+
+For direct SSH with the standard OpenSSH trust files, Portlane uses KnownHostsCommand to review the exact negotiated key. Accept Once supplies that key only to the current handshake; Accept saves the key to ~/.ssh/known_hosts. Changed keys require independent fingerprint verification. The old file is backed up to known_hosts.portlane-backup before editing. Hashed entries stay hashed. Custom trust files, aliases, jump hosts, certificate/revocation rules and nonstandard trust policies retain OpenSSH behavior; Accept Once is unavailable for those configurations. Settings → Security → Manage Trusted Hosts manages only the standard user file. Removal operates on an entire explicitly selected line.

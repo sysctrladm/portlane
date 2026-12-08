@@ -322,6 +322,7 @@ struct SettingsView: View {
     @AppStorage("allowConfiguredForwarding") private var configuredForwarding=false
     @AppStorage("deleteHostCredentials") private var deleteHostCredentials = true
     @State private var managingCredentials = false
+    @State private var managingTrustedHosts = false
     @State private var restoreTarget:String?
     @State private var section = "General"
     @State private var format = HostFormat.json
@@ -344,6 +345,7 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $managingCredentials) { SavedCredentialsView(state: state) }
+        .sheet(isPresented: $managingTrustedHosts) { TrustedHostsView() }
         .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
     @ViewBuilder var settingsContent: some View {
@@ -380,6 +382,7 @@ struct SettingsView: View {
             Toggle("Allow Forwarding Configured In SSH Config",isOn:$configuredForwarding).toggleStyle(PortlaneCheckboxStyle())
             Toggle("Confirm Multiline Terminal Paste",isOn:$confirmMultilinePaste).toggleStyle(PortlaneCheckboxStyle())
             Text("Only enable forwarding for connections you trust. Tests and SFTP remain restricted.").font(.caption).foregroundStyle(.secondary)
+            Button("Manage Trusted Hosts…") { managingTrustedHosts = true }
             Divider()
             Text("Credential Management").font(.headline)
             Toggle("Remove Saved Credentials When Deleting Hosts", isOn: $deleteHostCredentials).toggleStyle(PortlaneCheckboxStyle())
@@ -426,7 +429,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.7 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.8 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

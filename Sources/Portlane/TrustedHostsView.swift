@@ -1,0 +1,42 @@
+import SwiftUI
+import PortlaneCore
+
+struct TrustedHostsView:View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text=""
+    @State private var query=""
+    @State private var problem:String?
+    @State private var pending:TrustedHosts.Entry?
+    @State private var loaded=false
+    private var entries:[TrustedHosts.Entry] {TrustedHosts.entries(text).filter {query.isEmpty || ($0.hosts+" "+$0.type+" "+HostKeyVerification.fingerprint($0.key)).localizedCaseInsensitiveContains(query)}}
+    var body:some View {
+        VStack(alignment:.leading,spacing:12){
+            Text("Trusted Hosts").font(.title2.weight(.semibold))
+            Text("Entries from ~/.ssh/known_hosts. Hashed names remain hashed. Global and custom trust files are managed by OpenSSH.").font(.caption).foregroundStyle(.secondary)
+            TextField("Search Trusted Hosts…",text:$query).portlaneField()
+            if let problem {Text(problem).foregroundStyle(.red).font(.caption)}
+            ScrollView {LazyVStack(alignment:.leading,spacing:10){
+                ForEach(entries){entry in
+                    HStack(alignment:.center,spacing:10){
+                        Image(systemName:"shield").foregroundStyle(.secondary).frame(width:18)
+                        VStack(alignment:.leading,spacing:4){
+                            Text(entry.hosts.hasPrefix("|1|") ? "Hashed Host — Line \(entry.line)":entry.hosts).font(.system(size:13,weight:.medium)).textSelection(.enabled)
+                            Text(entry.type+" · "+HostKeyVerification.fingerprint(entry.key)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            if !entry.editable {Text("Protected Entry").font(.caption).foregroundStyle(.secondary)}
+                        };Spacer();Button("Remove…"){pending=entry}.disabled(!loaded || !entry.editable)
+                    };Divider()
+                }
+                if entries.isEmpty {Text("No Matching Trusted Hosts").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(20)}
+            }}
+            if let entry=pending {
+                Divider();Text("Remove Trusted Key?").font(.headline)
+                Text("Remove this entire entry (line \(entry.line)), including all hostnames on it? The server will require verification again unless another matching trusted key exists.").fixedSize(horizontal:false,vertical:true)
+                PortlaneDialogActions(confirmTitle:"Remove",destructive:true,defaultAction:false,cancel:{pending=nil},confirm:{remove(entry)})
+            } else {
+                HStack {Button("Refresh",action:refresh);Spacer();Button("Close"){dismiss()}}
+            }
+        }.padding(22).frame(width:650,height:470).buttonStyle(PortlaneButtonStyle(height:34)).onAppear(perform:refresh)
+    }
+    private func refresh(){do{text=try HostKeyVerification.read(HostKeyVerification.userFile);problem=nil;loaded=true}catch{problem=error.localizedDescription;loaded=false}}
+    private func remove(_ entry:TrustedHosts.Entry){pending=nil;do{try HostKeyVerification.save(TrustedHosts.removing(text,entry:entry),expected:text);refresh()}catch{problem=error.localizedDescription;loaded=false}}
+}

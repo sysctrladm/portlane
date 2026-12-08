@@ -96,7 +96,7 @@ private final class ProbeJob {
                 broker = value
             }
             process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-            process.arguments = try ConnectionProbe.arguments(for: host, socketPath: path, savedPassword: broker != nil)
+            process.arguments = HostKeyVerification.arguments(try ConnectionProbe.arguments(for: host, socketPath: path, savedPassword: broker != nil),helper:helper,host:host)
             process.environment = env
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice

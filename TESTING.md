@@ -134,3 +134,12 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - In both themes, compare Enable Debug Logging with Show Sidebar, Save Password, Local Echo, Security options, import/export options, SFTP Hidden Files, Quick Connect, credential deletion and log-viewer Auto-Scroll. Confirm the common 16 × 16 pt mark, 7 pt spacing, focus ring, accent contrast and disabled appearance. The Diagnostics description aligns with its label.
 - Verify clicking the checkbox or title toggles logging, keyboard activation and VoiceOver announce its state and hint, and Log Level is disabled only when logging is off. Confirm retention, log viewing, clearing, exports and existing preferences are unaffected.
 - Radio buttons, dropdowns, native system dialogs and accessibility representations retain their existing behavior. Native SwiftUI visual and keyboard acceptance remains required.
+
+## v0.2.8 SSH verification — manual macOS acceptance
+- Direct standard SSH, SFTP and Test Connection: unknown key offers Reject / Accept Once / Accept. Verify all acceptance buttons require the independent verification checkbox; Escape rejects and Enter never accepts implicitly.
+- Accept Once then reconnect: confirm known_hosts is unchanged and dialog reappears. Accept then reconnect: verify saved key is used. Reject: confirm no change.
+- Rotate a test server key; verify both fingerprints, Accept Once retains old key, permanent acceptance replaces only old same-type matching host entries. Confirm unrelated aliases, hashed entries and other key algorithms survive. Test nonstandard ports.
+- Test global, revoked, CA, wildcard and custom known_hosts policies, jump host, CheckHostIP and custom alias: never bypass native trust. Verify custom configuration fallback explicitly disables Accept Once.
+- Check known_hosts.portlane-backup before any edits and manager removal confirmation. Check decoded exit 255 for SSH failure.
+- Native compilation, real OpenSSH KnownHostsCommand behavior and UI not tested on Linux (no OpenSSH executables).
+- The existing native --portlane-self-test now also validates the real OpenSSH effective configuration, hashed-host lookup and SHA-256 fingerprint against a generated disposable test key.

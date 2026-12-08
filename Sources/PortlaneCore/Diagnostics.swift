@@ -21,12 +21,13 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
     case sshTestStarted, sshTestPassed, sshTestFailed, sshTestCancelled
     case sftpStarted, sftpConnected, sftpExited, sftpFailed, sftpTransferStarted, sftpTransferCompleted, sftpTransferFailed, sftpTransferCancelled, sftpOperationFailed
     case credentialFound, credentialMissing, credentialReadFailed, credentialWriteFailed
-    case sshConnectionTimeout, sshConnectionRefused, sshDNSFailed, sshHostKeyRejected, sshAuthenticationRejected, sshNegotiationFailed
+    case sshConnectionTimeout, sshConnectionRefused, sshDNSFailed, sshHostKeyRejected, sshHostKeyChanged, sshAuthenticationRejected, sshNegotiationFailed
     case terminalResized, importPassed, importFailed, exportPassed, exportFailed
     /// Best-effort classification of OpenSSH stderr; never return or store the input.
     public static func sshError(_ text:String)->Self? {
         let s=text.lowercased()
-        if s.contains("remote host identification has changed") || s.contains("host key verification failed") {return .sshHostKeyRejected}
+        if s.contains("remote host identification has changed") {return .sshHostKeyChanged}
+        if s.contains("host key verification failed") {return .sshHostKeyRejected}
         if s.contains("permission denied") && (s.contains("publickey") || s.contains("password") || s.contains("keyboard-interactive")) {return .sshAuthenticationRejected}
         if s.contains("could not resolve hostname") || s.contains("name or service not known") {return .sshDNSFailed}
         if s.contains("connection refused") {return .sshConnectionRefused}
@@ -44,6 +45,7 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
         case .sshStarted: return "SSH Process Started"
         case .sshExited: return "SSH Process Exited"
         case .sshHostKeyRejected: return "SSH Host Key Rejected"
+        case .sshHostKeyChanged: return "HOST_KEY_CHANGED"
         case .sshDNSFailed: return "SSH DNS Resolution Failed"
         case .sshAuthenticationRejected: return "SSH Authentication Rejected"
         case .sshConnectionTimeout: return "SSH Connection Timed Out"

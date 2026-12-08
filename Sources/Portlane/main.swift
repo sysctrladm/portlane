@@ -11,13 +11,17 @@ if CommandLine.arguments.dropFirst().first == "--portlane-serial" {
         exit(status == 0 ? 0 : min(125,status))
     } catch { FileHandle.standardError.write(Data("Serial configuration failed.\r\n".utf8));exit(2) }
 }
+if CommandLine.arguments.dropFirst().first == "--portlane-host-key" {
+    let status = MainActor.assumeIsolated { HostKeyVerification.run(Array(CommandLine.arguments.dropFirst(2))) }
+    exit(status)
+}
 if ProcessInfo.processInfo.environment["PORTLANE_ASKPASS"] == "1" && CommandLine.arguments.count > 1 {
     // The executable starts on the main thread; AppKit prompts require the main actor.
     let status = MainActor.assumeIsolated { AskPass.run() }
     exit(status)
 }
 if CommandLine.arguments.dropFirst().first == "--portlane-self-test" {
-    do { try AskPass.selfTest(); exit(0) }
+    do { try AskPass.selfTest(); try HostKeyVerification.selfTest(); exit(0) }
     catch { FileHandle.standardError.write(Data((error.localizedDescription+"\n").utf8)); exit(1) }
 }
 // A closed SSH pipe must produce an I/O error, not terminate the application.
