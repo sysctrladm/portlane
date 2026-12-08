@@ -5,11 +5,90 @@ No existing user keys or known_hosts are read or modified. No password setup.
 import os
 import pathlib
 import pwd
+import select
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
+
+def negotiate_sftp(command, timeout=12):
+    """Keep the bidirectional transport open until SSH_FXP_VERSION arrives."""
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=errors, bufsize=0) as child:
+            def read_exact(count):
+                data = bytearray()
+                while len(data) < count:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([child.stdout], [], [], remaining)[0]:
+                        raise TimeoutError('Timed out waiting for SFTP VERSION packet')
+                    chunk = os.read(child.stdout.fileno(), count - len(data))
+                    if not chunk:
+                        raise RuntimeError(f'Unexpected EOF in SFTP VERSION packet ({len(data)}/{count} bytes)')
+                    data.extend(chunk)
+                return bytes(data)
+
+            try:
+                child.stdin.write(struct.pack('>IBI', 5, 1, 3))
+                child.stdin.flush()
+                length, = struct.unpack('>I', read_exact(4))
+                if not 5 <= length <= 256 * 1024:
+                    raise RuntimeError(f'Invalid SFTP VERSION packet length: {length}')
+                payload = read_exact(length)
+                kind, version = struct.unpack('>BI', payload[:5])
+                if (kind, version) != (2, 3):
+                    raise RuntimeError(f'Expected SSH_FXP_VERSION 3, received type={kind}, version={version}')
+                child.stdin.close()
+                status = child.wait(timeout=max(0.01, deadline - time.monotonic()))
+                if status != 0:
+                    raise RuntimeError(f'SFTP subsystem exited with status {status}')
+            except Exception as exc:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+                errors.seek(0, os.SEEK_END)
+                errors.seek(max(0, errors.tell() - 4000))
+                detail = errors.read().decode('utf-8', errors='replace').strip()
+                raise RuntimeError(f'SFTP negotiation failed: {exc}; exit={child.returncode}; stderr={detail or "(empty)"}') from exc
+
+
+def test_negotiation_transport():
+    # A peer deliberately waits for an open input stream before replying. This
+    # catches the regression where subprocess.run(input=...) sends EOF early.
+    peer = """
+import os, select, struct, sys, time
+assert sys.stdin.buffer.read(9) == struct.pack('>IBI', 5, 1, 3)
+assert not select.select([sys.stdin], [], [], 0.1)[0], 'Client closed input too early'
+packet = struct.pack('>IBI', 5, 2, 3)
+os.write(1, packet[:2])
+time.sleep(0.02)
+os.write(1, packet[2:])
+assert sys.stdin.buffer.read() == b''
+"""
+    negotiate_sftp([sys.executable, '-c', peer], timeout=3)
+    failures = [
+        ("import os; os.read(0,9); os.write(1, b'\\x00\\x00')", 'Unexpected EOF'),
+        ("import os,struct; os.read(0,9); os.write(1,struct.pack('>IBI',5,2,4))", 'version=4'),
+        ("import os,struct; os.read(0,9); os.write(1,struct.pack('>I',999999))", 'Invalid SFTP VERSION packet length'),
+        ("import os,time; os.read(0,9); time.sleep(10)", 'Timed out'),
+    ]
+    for code, expected in failures:
+        try:
+            negotiate_sftp([sys.executable, '-c', code], timeout=3)
+        except RuntimeError as exc:
+            assert expected in str(exc), str(exc)
+        else:
+            raise AssertionError(f'Expected negotiation failure: {expected}')
+    print('SFTP negotiation transport self-tests passed (open stdin, fragmented reply, EOF, wrong version, oversized packet, timeout).')
+
+
+test_negotiation_transport()
+if sys.argv[1:] == ['--self-test']:
+    raise SystemExit(0)
+
 
 SSH, KEYGEN, SSHD = '/usr/bin/ssh', '/usr/bin/ssh-keygen', '/usr/sbin/sshd'
 if not all(os.access(p, os.X_OK) for p in (SSH, KEYGEN, SSHD)):
@@ -88,10 +167,7 @@ Subsystem sftp internal-sftp
             assert hostfile.read_text().startswith('|1|')
             assert connect().returncode == 0
             # The same isolated trust policy must support the SFTP v3 subsystem.
-            result=subprocess.run(options()+['-s','-l',user,'127.0.0.1','sftp'],input=struct.pack('>IBI',5,1,3),capture_output=True,timeout=12)
-            assert result.returncode == 0 and len(result.stdout)>=9, result.stderr
-            length,kind,version=struct.unpack('>IBI',result.stdout[:9])
-            assert length>=5 and kind==2 and version==3 and len(result.stdout)>=4+length, result.stdout[:32]
+            negotiate_sftp(options()+['-s','-l',user,'127.0.0.1','sftp'])
 
             pin('other')
             result=connect()

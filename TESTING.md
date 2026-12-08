@@ -260,3 +260,8 @@ Use a disposable workspace and exported encrypted backup. Verify an interruption
 6. Compare memory and UI responsiveness with many tabs and a large SFTP transfer. Verify scrollback remains intact when switching tabs and VoiceOver reads session status.
 
 Native GUI, hardware, and performance tests require macOS; core unit tests do not establish GUI behavior or measured speedups.
+
+### v0.2.22 CI build fix 01
+
+- Run `python3 Scripts/test-ssh-loopback.py --self-test` to exercise the SFTP negotiation transport without OpenSSH. The peer must receive INIT while stdin stays open, and the reader must accept fragmented packets and reject truncated, invalid, oversized or timed-out replies.
+- The full native loopback test now keeps stdin open until the complete SFTP VERSION 3 packet arrives, then closes it and checks the process exit status. Failures report the stage, exit status and stderr. All existing SSH trust and authentication assertions remain mandatory.
