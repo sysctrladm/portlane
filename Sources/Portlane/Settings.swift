@@ -192,7 +192,7 @@ struct HostEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             FormRow("Identity File") {
                 FormAccessoryField(title: "Identity File", placeholder: "Private Key Path", text: $host.identityFile) {
-                    FormBrowseButton(title: "Choose Private Key File", symbol: "doc", action: chooseKey)
+                    FormBrowseButton(title: "Choose Private Key File", symbol: .file, action: chooseKey)
                 }
             }
             Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.")
@@ -243,9 +243,9 @@ struct HostEditor: View {
             HStack(spacing: 5) { ProgressView().controlSize(.small); Text("Testing…").font(.caption) }
                 .foregroundStyle(.secondary)
         case .success:
-            Label("Success", systemImage: "checkmark.circle").font(.caption).foregroundStyle(Color.green)
+            Label { Text("Success") } icon: { InterfaceGlyphView(glyph: .checkCircle, color: .green) }.font(.caption).foregroundStyle(Color.green)
         case .failed(let detail):
-            Label("Failed", systemImage: "xmark.circle").font(.caption).foregroundStyle(Color.red)
+            Label { Text("Failed") } icon: { InterfaceGlyphView(glyph: .closeCircle, color: .red) }.font(.caption).foregroundStyle(Color.red)
                 .help(detail).accessibilityHint(detail)
         }
     }
@@ -314,7 +314,7 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections = [("General","gearshape"),("Appearance","paintbrush"),("Terminal","terminal"),("Connections","network"),("SFTP","folder"),("Serial","portlane.console"),("Security","shield"),("Vault","lock"),("Import & Export","arrow.left.arrow.right"),("Keyboard Shortcuts","keyboard"),("Diagnostics","ant"),("About","info.circle")]
+    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("Connections",.network),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
         HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){SidebarGlyph(symbol:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
@@ -445,7 +445,7 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.26 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.27 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)

@@ -290,3 +290,19 @@ Native GUI, hardware, and performance tests require macOS; core unit tests do no
 - Compare collapsed and expanded Scripts and Command Composer chevrons side by side; both use the same path and stroke. Verify folder and dropdown arrows use the same compact geometry and that hit targets are unchanged.
 - Check SFTP file rows, settings, password visibility, diagnostics and shortcut reset icons in light and dark mode. Check closed and expanded workspace folders against v0.2.24 (native SF Symbols, sage/accent colors); check the softened menu folder outline and unchanged terminal/server shapes. Check the biometric separator remains unchanged.
 - Run InterfaceIconMetricsTests for centered disclosure path bounds and rotation symmetry; native visual verification is still necessary.
+
+## v0.2.27 unified icon system acceptance
+
+- Compare the Quick Connect, Sort, Add, Scripts Add, Settings and Sidebar buttons: common 18 pt canvas, 1.5 pt stroke, 28 pt targets. The Sort menu now uses the same native menu anchor as Add; check all sort choices and current-choice checkmarks.
+- Expand and collapse a workspace folder, and compare with the New Folder menu and SFTP folders. All are outlines from the same registry, with matching scale and sage/accent state colors. Check host and nested-folder indentation, both panel headers and all keyboard shortcuts.
+- Check the creation menu in light/dark mode: Terminal, two-unit Server, Folder. Actual AppKit image-column scaling and native appearance remain manual acceptance items.
+- Native self-test accepts a gallery output path after `--portlane-self-test`. It checks all glyphs at 1x/2x and native creation-menu template representations. The gallery is a renderer review sheet, not a screenshot of the app. The CI workflow generates it in runner temporary storage; only the DMG is published as the application artifact.
+- Check password visibility, serial, settings, SFTP and diagnostics icons; Touch ID and its separator remain unchanged. Core tests validate registry commands, dimensions, server structure and arrow rotation.
+
+### v0.2.27 build 39 SFTP lifecycle acceptance
+
+- Open SFTP: verify it connects once on first display, shows an opening spinner, and exposes no Connect, Disconnect or Manual Login buttons. Switch tabs during opening and after success; verify no duplicate launches. Close a pending tab and verify no later process launch.
+- Test an unreachable host, rejected trust, a closed connection and a dropped transport. Verify inline details, stable failed/disconnected status and Reconnect only when ended (temporarily disabled while the old process/worker drains). Dismissing a local file-operation notice must not change the transport phase.
+- Edit a saved host's endpoint or username before Reconnect. Verify the latest profile is used; a removed or converted serial profile must not launch SFTP. Verify vault lock/unlock, cancellation, rejected saved password prompting and confirmed replacement saving, and unchanged host-key verification.
+- Reconnect with Hidden Files enabled and a non-default local directory: verify both persist, remote directory is freshly enumerated, and selections do not carry over. Disconnect during an upload/download, including via Cancel Transfer; inspect the interruption warning, confirm the previous worker retires, and verify no file operation resumes automatically. Test only with disposable data. Verify remote actions and transfers stay disabled until connection initialization succeeds.
+- Core tests cover one-shot startup, failure, cancellation before startup and readiness transitions; native GUI, actual SSH authentication and interruption scenarios require macOS.

@@ -1,4 +1,4 @@
-# Portlane 0.2.26 — Graphite & Mint
+# Portlane 0.2.27 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.26-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.27-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.26 - consistent interface icons"
+git commit -m "Portlane v0.2.27 - unified interface glyphs"
 git push origin main
 ```
 
@@ -196,3 +196,11 @@ The three creation actions use explicit outline artwork rather than SF Symbols. 
 ## v0.2.26 icon consistency
 
 Compact disclosure arrows share a single 10-point vector canvas and 1.4-point round stroke across Scripts, Command Composer, folder trees, dropdowns and log-folder navigation. Ordinary workspace, SFTP and form action glyphs use the existing 15 × 14 optical envelope and 18-point slot; native system controls, status marks, checkbox ticks and illustrative artwork retain their appropriate sizes. Workspace folders return to the native folder artwork used in v0.2.24, including the expanded-folder fallback and sage/accent colors. The menu folder outline uses softer rounded corners while retaining its fixed geometry; the approved server and terminal artwork is unchanged.
+
+## v0.2.27 unified interface icons
+
+A single typed vector registry supplies all ordinary action, folder, menu and disclosure artwork. Local Lucide/Feather-style outlines are bundled as Swift path data (not a verified import of the upstream icon package); attribution and license notices are included. Actions use a centered 16 pt dominant painted span on an 18 pt canvas, 1.5 pt rounded strokes, and 28 pt toolbar hit targets. Disclosures use a 12 pt canvas with 9 pt painted span. Native menu images use the same normalized geometry at 1x and 2x. The workspace uses the same folder family as the creation menu and SFTP, with an outlined open variant and unchanged sage/accent colors. System Touch ID, checkbox ticks and application branding retain their existing specialized artwork. The macOS self-test checks actual rasterized bounds and writes an optional gallery for visual inspection; AppKit menu rendering and full GUI appearance still require on-device acceptance. No runtime network access or new package dependency is introduced. DMG-only application distribution is unchanged.
+
+### v0.2.27 revised build (39): SFTP connection lifecycle
+
+SFTP starts automatically on first display of a new tab. The toolbar retains Hidden Files, progress/status and Reconnect only after an unsuccessful or ended connection. Closing the tab ends the transport; the standalone Connect, Disconnect and Manual Login actions are removed. A failed connection remains failed even after dismissing unrelated file-operation errors. Connection details are shown inline. Cancel an authentication prompt or close the tab to stop opening; cancelling an existing-vault unlock retains the prior close-tab policy. Reconnect uses the same current-profile lookup and validation as SSH (including rejecting deleted or serial-converted profiles), creates a fresh session only after previous transport and queued work have finished, and preserves the local directory and Hidden Files setting. The remote browser starts again at the server's initial directory with no stale selection. Saved-password delivery, host-key checks and post-authentication password updates are unchanged. Transfer cancellation and interrupted connections do not replay operations; inspect incomplete destination files or folders before manually retrying. Normal connected file-operation failures retain their existing notice behavior. Native macOS GUI and authentication acceptance remain required. Marketing version remains 0.2.27; the internal bundle build is 39. The release workflow will not replace an already published v0.2.27 release.

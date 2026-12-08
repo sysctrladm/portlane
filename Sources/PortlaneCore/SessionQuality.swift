@@ -27,6 +27,24 @@ public enum SessionPhase: String, Equatable {
     }
 }
 
+/// A file tab gets one automatic connection attempt. Explicit reconnect creates
+/// a fresh session using the current host, never replays the old worker's operations.
+public struct SFTPConnectionLifecycle: Equatable {
+    public private(set) var phase: SessionPhase = .pending
+    public init() {}
+    public var connected: Bool { phase == .connected }
+    public var reconnectAvailable: Bool { phase == .failed || phase == .disconnected }
+    @discardableResult public mutating func begin() -> Bool {
+        guard phase == .pending else { return false }
+        phase = .opening; return true
+    }
+    @discardableResult public mutating func ready() -> Bool {
+        guard phase == .opening else { return false }
+        phase = .connected; return true
+    }
+    public mutating func end(failed: Bool = false) { phase = failed ? .failed : .disconnected }
+}
+
 /// The workspace needs only tab/menu state, not per-file progress or directory data.
 public struct FileSessionSummary: Equatable {
     public let phase: SessionPhase

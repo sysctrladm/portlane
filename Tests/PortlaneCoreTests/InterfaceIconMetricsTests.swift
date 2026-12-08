@@ -2,19 +2,6 @@ import XCTest
 @testable import PortlaneCore
 
 final class InterfaceIconMetricsTests: XCTestCase {
-    func testWideSymbolFillsOpticalWidthAndCenters() throws {
-        let rect = try XCTUnwrap(InterfaceIconMetrics.fittedRect(for: CGSize(width: 30, height: 15)))
-        XCTAssertEqual(rect, CGRect(x: 1.5, y: 5.25, width: 15, height: 7.5))
-    }
-    func testTallSymbolFillsOpticalHeightAndCenters() throws {
-        let rect = try XCTUnwrap(InterfaceIconMetrics.fittedRect(for: CGSize(width: 10, height: 20)))
-        XCTAssertEqual(rect, CGRect(x: 5.5, y: 2, width: 7, height: 14))
-    }
-    func testInvalidSymbolSizesAreRejected() {
-        for size in [CGSize.zero, CGSize(width: -1, height: 4), CGSize(width: CGFloat.nan, height: 4), CGSize(width: 4, height: CGFloat.infinity)] {
-            XCTAssertNil(InterfaceIconMetrics.fittedRect(for: size))
-        }
-    }
     func testBiometricDividerHasClearanceAndDoesNotReduceButton() {
         let text = VaultFieldAccessoryLayout.textFrame(width: 356, height: 34, textHeight: 20, hasBiometric: true)
         let button = VaultFieldAccessoryLayout.buttonFrame(width: 356, height: 34)
@@ -33,26 +20,32 @@ final class InterfaceIconMetricsTests: XCTestCase {
 }
 
 extension InterfaceIconMetricsTests {
-    func testDisclosurePathsHaveMatchingCenteredOpticalBounds() {
-        for glyph in InterfaceDisclosureGlyph.allCases {
-            let xs = glyph.points.map(\.x), ys = glyph.points.map(\.y)
-            let w = xs.max()! - xs.min()!, h = ys.max()! - ys.min()!
-            XCTAssertEqual(max(w,h), 8)
-            XCTAssertEqual(min(w,h), 4)
-            XCTAssertEqual(xs.max()! + xs.min()!, 10)
-            XCTAssertEqual(ys.max()! + ys.min()!, 10)
-            XCTAssertLessThanOrEqual(max(w,h) + InterfaceDisclosureGlyph.strokeWidth, InterfaceDisclosureGlyph.canvasSize.width)
+    private func points(_ glyph: InterfaceGlyph) -> [CGPoint] {
+        glyph.commands.compactMap { command in
+            switch command { case let .move(p), let .line(p): return p; default: return nil }
+        }
+    }
+    func testDisclosurePathsHaveMatchingCenteredSourceBounds() {
+        for glyph in InterfaceGlyph.allCases where glyph.isDisclosure {
+            let p = points(glyph)
+            let xs = p.map(\.x), ys = p.map(\.y)
+            XCTAssertEqual(max(xs.max()! - xs.min()!, ys.max()! - ys.min()!), 12)
+            XCTAssertEqual(xs.max()! + xs.min()!, 24)
+            XCTAssertEqual(ys.max()! + ys.min()!, 24)
         }
     }
     func testDisclosureDirectionsAreRotationsNotRescalings() {
-        let down = InterfaceDisclosureGlyph.down.points
-        XCTAssertEqual(InterfaceDisclosureGlyph.up.points, down.map { CGPoint(x: $0.x, y: 10 - $0.y) })
-        XCTAssertEqual(InterfaceDisclosureGlyph.right.points, down.map { CGPoint(x: $0.y, y: $0.x) })
-        XCTAssertEqual(InterfaceDisclosureGlyph.left.points, down.map { CGPoint(x: 10 - $0.y, y: $0.x) })
+        let down = points(.chevronDown)
+        XCTAssertEqual(points(.chevronUp), down.map { CGPoint(x: $0.x, y: 24 - $0.y) })
+        XCTAssertEqual(points(.chevronRight), down.map { CGPoint(x: $0.y, y: $0.x) })
+        XCTAssertEqual(points(.chevronLeft), down.map { CGPoint(x: 24 - $0.y, y: $0.x) })
     }
     func testDisclosureIsSmallerThanActionEnvelope() {
-        XCTAssertLessThan(InterfaceDisclosureGlyph.canvasSize.width, InterfaceIconMetrics.opticalSize.width)
-        XCTAssertLessThan(InterfaceDisclosureGlyph.canvasSize.height, InterfaceIconMetrics.opticalSize.height)
-        XCTAssertEqual(InterfaceIconMetrics.slotSize, CGSize(width: 18, height: 18))
+        for glyph in [InterfaceGlyph.chevronUp, .chevronDown, .chevronLeft, .chevronRight] {
+            XCTAssertEqual(glyph.canvas, 12)
+            XCTAssertEqual(glyph.stroke, 1.4)
+            XCTAssertEqual(glyph.paintedSpan, 9)
+            XCTAssertLessThan(glyph.canvas, InterfaceGlyph.actionCanvas)
+        }
     }
 }

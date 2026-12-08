@@ -151,7 +151,7 @@ struct QuickConnectView: View {
     private var valid:Bool { kind=="SSH" ? !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty : (try? serial.validate()) != nil }
     var body:some View {
         VStack(alignment:.leading,spacing:14){
-            Label("Quick Connect",systemImage:"terminal").font(.title2.weight(.semibold))
+            Label { Text("Quick Connect") } icon: { InterfaceGlyphView(glyph: .terminal, color: .primary) }.font(.title2.weight(.semibold))
             FormChoice(title:"Connection Type",selection:$kind,options:[("SSH","SSH"),("Serial","Serial")])
             if kind=="SSH" {
                 TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect)

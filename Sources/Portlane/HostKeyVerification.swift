@@ -184,7 +184,7 @@ private struct HostKeyDecisionView:View {
         VStack(alignment:.leading,spacing:14){
             HStack(spacing:12){
                 if previous.isEmpty, let url=Bundle.main.url(forResource:"Onyx",withExtension:"png"),let image=NSImage(contentsOf:url){Image(nsImage:image).resizable().frame(width:48,height:48).accessibilityHidden(true)}
-                else {Image(systemName:previous.isEmpty ? "shield":"exclamationmark.shield").font(.system(size:30)).foregroundStyle(previous.isEmpty ? Color.secondary:Color.red)}
+                else {InterfaceGlyphView(glyph: previous.isEmpty ? .shield : .warningShield, color: previous.isEmpty ? .secondary : .red, size: 30)}
                 Text(previous.isEmpty ? "Verify SSH Server":"Host Key Changed").font(.title2.weight(.semibold))
             }
             Text(endpoint).font(.headline).textSelection(.enabled)

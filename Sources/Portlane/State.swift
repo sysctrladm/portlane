@@ -71,12 +71,12 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     @Published private(set) var cancelled = false
     var canSend: Bool { !isSFTP && processLaunched && !ended && (!isSerial || serialReady) }
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") + (isSerial ? " — Serial" : "") }
-    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true) {
+    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true, fileBrowserPreferences:FileBrowserPreferences?=nil) {
         let sessionID=UUID(); self.id=sessionID
         self.allowSavedPassword = allowSavedPassword
         self.host = host; self.isSFTP = sftp
         historyLimit = ScrollbackPreference.read()
-        files = sftp ? host.map { FileWorkspace(host:$0,sessionID:sessionID) } : nil
+        files = sftp ? host.map { FileWorkspace(host:$0,sessionID:sessionID,browserPreferences:fileBrowserPreferences) } : nil
         super.init()
         fileSummary = files?.summary
         fileObserver = files?.objectWillChange.sink { [weak self] _ in
@@ -350,6 +350,10 @@ final class AppState: ObservableObject {
         panes = updated; activePane = updated[i].id
     }
     func reconnect(_ session:Session,in pane:UUID) {
+        if let files=session.files {
+            guard files.reconnectAvailable else{return}
+            if files.previousConnectionClosing {self.error="The previous SFTP connection is closing. Try reconnecting again.";return}
+        }
         let currentHost:PortlaneCore.Host?
         do {currentHost=try ReconnectPolicy.resolve(session.host,wasSaved:session.savedProfile,workspace:workspace)}
         catch {self.error=error.localizedDescription;return}
@@ -357,9 +361,9 @@ final class AppState: ObservableObject {
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else { return }
         if session.isSerial && session.started && !session.ended {session.stop()}
         if session.serialStopping {self.error="The previous serial session is closing. Reconnect after the port has been released.";return}
-        if session.isSFTP && currentHost?.serial != nil {self.error="This host is now a serial profile. Open it from the host list.";return}
+        if session.isSFTP && (currentHost == nil || currentHost?.serial != nil) {self.error="This host is now a serial profile. Open it from the host list.";return}
         do {try currentHost?.validate()} catch {self.error=error.localizedDescription;return}
-        let replacement = Session(host:currentHost,sftp:session.isSFTP,allowSavedPassword:true)
+        let replacement = Session(host:currentHost,sftp:session.isSFTP,allowSavedPassword:true,fileBrowserPreferences:session.files?.browserPreferences)
         replacement.savedProfile=session.savedProfile
         observers.removeValue(forKey:session.id);observe(replacement)
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id

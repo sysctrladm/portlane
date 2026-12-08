@@ -161,7 +161,7 @@ struct DiagnosticsPreferences: View {
             }.onChange(of: retention) { _, _ in Diagnostics.shared.prune(); refresh() }
             Divider()
             HStack(spacing: 10) {
-                SidebarGlyph(symbol: "doc.text", color: .secondary)
+                SidebarGlyph(symbol: .fileText, color: .secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Application Logs").fontWeight(.medium)
                     Text(enabled ? "Debug Logging Enabled" : "Debug Logging Disabled").font(.caption).foregroundStyle(.secondary)
@@ -171,9 +171,9 @@ struct DiagnosticsPreferences: View {
             }
             Button { Diagnostics.shared.openDirectory { success in if !success { report("Could Not Open Logs Folder.", error: true) } } } label: {
                 HStack(spacing: 10) {
-                    SidebarGlyph(symbol: "folder", color: .secondary)
+                    SidebarGlyph(symbol: .folder, color: .secondary)
                     Text("Open Logs Folder"); Spacer()
-                    DisclosureGlyphView(glyph: .right, color: .secondary)
+                    InterfaceGlyphView(glyph: .chevronRight, color: .secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             HStack {
@@ -258,7 +258,7 @@ struct DiagnosticLogViewer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                SidebarGlyph(symbol: "terminal", color: .primary)
+                SidebarGlyph(symbol: .terminal, color: .primary)
                 Text("Application Logs").font(.title2.weight(.semibold))
                 Spacer()
                 Circle().fill(live && enabled ? Chrome(light: light, accent: accent).green : Color.secondary).frame(width: 7, height: 7)

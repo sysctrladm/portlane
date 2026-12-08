@@ -27,6 +27,7 @@ license=$(find .build -path '*/checkouts/SwiftTerm/LICENSE*' -type f -print -qui
 if [[ -z "$license" ]]; then license=$(find .build -ipath '*/checkouts/swiftterm/license*' -type f -print -quit); fi
 if [[ -z "$license" ]]; then echo 'SwiftTerm license not found; aborting distribution.' >&2; exit 1; fi
 cp "$license" "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
+cp Resources/InterfaceIcons-LICENSE.txt "$app/Contents/Resources/InterfaceIcons-LICENSE.txt"
 bash Scripts/bundle-fonts.sh "$app/Contents/Resources/Fonts"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"

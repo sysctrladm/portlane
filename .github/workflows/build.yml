@@ -40,11 +40,12 @@ jobs:
       - name: Test serial transport with virtual ports
         timeout-minutes: 2
         run: python3 Scripts/test-serial.py
-      - name: Test native password helper
+      - name: Test native password helper and interface glyphs
         timeout-minutes: 3
         run: |
           swift build --force-resolved-versions --product Portlane
-          "$(swift build --force-resolved-versions --show-bin-path)/Portlane" --portlane-self-test
+          "$(swift build --force-resolved-versions --show-bin-path)/Portlane" --portlane-self-test "$RUNNER_TEMP/Portlane-Icon-Gallery.png"
+          test -s "$RUNNER_TEMP/Portlane-Icon-Gallery.png"
       - name: Test isolated native SSH handshakes
         timeout-minutes: 2
         run: python3 Scripts/test-ssh-loopback.py

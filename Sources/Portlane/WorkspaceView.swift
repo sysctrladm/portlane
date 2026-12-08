@@ -18,10 +18,10 @@ struct Chrome {
     var amber: Color { light ? Color(red:0.56,green:0.35,blue:0.05) : Color(red:0.85,green:0.64,blue:0.30) }
 }
 struct ToolButton: View {
-    let symbol:String; let title:String; var color:Color = .secondary; var action:()->Void
+    let symbol:InterfaceGlyph; let title:String; var color:Color = .secondary; var action:()->Void
     @State private var hover = false
     @Environment(\.isEnabled) private var enabled
-    var body: some View { Button(action:action) { SidebarGlyph(symbol:symbol,color:color).frame(width:30,height:28).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    var body: some View { Button(action:action) { SidebarGlyph(symbol:symbol,color:color).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 private enum WorkspaceDialogRoute: String, Identifiable {
     case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, notice
@@ -48,6 +48,7 @@ struct WorkspaceView: View {
     @AppStorage("customTerminalForeground") private var customFG = "D4D4D4"
     @AppStorage("customTerminalANSI") private var customANSI = TerminalPalette.all[0].ansi.joined(separator:" ")
     @StateObject private var addMenuAnchor = FormMenuAnchor()
+    @StateObject private var sortMenuAnchor = FormMenuAnchor()
     @State private var settingsHover = false
     @State private var resizeStart:Double?
     @State private var snippetName = ""
@@ -93,14 +94,14 @@ struct WorkspaceView: View {
             }
             HStack(spacing:6) {
                 SettingsLink {
-                    SidebarGlyph(symbol: "gearshape", color: c.muted).frame(width:30,height:28)
+                    SidebarGlyph(symbol: .settings, color: c.muted).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)
                         .background(settingsHover ? Color.primary.opacity(0.08) : Color.clear,
                                     in: RoundedRectangle(cornerRadius:4))
                 }
                 .buttonStyle(.plain).help(shortcutHint("Settings", .settings))
                 .accessibilityLabel("Settings").onHover { settingsHover = $0 }
                 Rectangle().fill(c.border).frame(width:1,height:16)
-                ToolButton(symbol:"sidebar.left",title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
+                ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
                 Spacer()
                 Text("\(state.panes.flatMap(\.sessions).count) \(state.panes.flatMap(\.sessions).count == 1 ? "Session" : "Sessions")").font(.system(size:10)).foregroundStyle(c.muted)
                 Rectangle().fill(c.border).frame(width:1,height:12)
@@ -239,9 +240,9 @@ struct WorkspaceView: View {
 
     private var connectionActions: some View {
         HStack(spacing:0) {
-            ToolButton(symbol:"terminal",title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true}
+            ToolButton(symbol:.terminal,title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true}
             sortMenu
-            ToolButton(symbol:"plus",title:"Create New",color:c.muted,action:openAddMenu)
+            ToolButton(symbol:.plus,title:"Create New",color:c.muted,action:openAddMenu)
             .background(FormMenuAnchorView(anchor:addMenuAnchor).allowsHitTesting(false).accessibilityHidden(true))
             .accessibilityHint("Opens the creation menu.")
         }.fixedSize(horizontal:true,vertical:false)
@@ -274,8 +275,8 @@ struct WorkspaceView: View {
             .buttonStyle(.plain)
             .help(title)
             .accessibilityLabel(title)
-            ToolButton(symbol: "plus", title: "New Script", color: c.muted) { state.newSnippet = true }
-            ToolButton(symbol: scriptsExpanded ? "chevron.down" : "chevron.up", title: title, color: c.muted, action: toggleScripts)
+            ToolButton(symbol: .plus, title: "New Script", color: c.muted) { state.newSnippet = true }
+            ToolButton(symbol: scriptsExpanded ? .chevronDown : .chevronUp, title: title, color: c.muted, action: toggleScripts)
         }
         .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
         .overlay(alignment: .top) {
@@ -325,10 +326,10 @@ struct WorkspaceView: View {
                 }
                 ForEach(state.snippets) { s in
                     HStack(spacing: 8) {
-                        SidebarGlyph(symbol: "doc.text", color: c.green)
+                        SidebarGlyph(symbol: .fileText, color: c.green)
                         Text(s.name).lineLimit(1)
                         Spacer()
-                        ToolButton(symbol: "arrow.up.doc", title: "Open In Composer", color: c.muted) {
+                        ToolButton(symbol: .fileUp, title: "Open In Composer", color: c.muted) {
                             state.composer = s.text; state.composerOpen = true
                         }
                     }
@@ -341,8 +342,16 @@ struct WorkspaceView: View {
             }
         }
     }
-    private var sortMenu:some View {
-        Menu { Picker("Sort Folders and Hosts",selection:$state.sortMode){ForEach(ConfigurationReset.sortOptions,id:\.self){Text(ConfigurationReset.sortTitle($0)).tag($0)}} } label:{SidebarGlyph(symbol:"arrow.up.arrow.down",color:c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort Folders and Hosts").accessibilityLabel("Sort Folders and Hosts")
+    private var sortMenu: some View {
+        ToolButton(symbol: .sort, title: "Sort Folders and Hosts", color: c.muted, action: openSortMenu)
+            .background(FormMenuAnchorView(anchor: sortMenuAnchor).allowsHitTesting(false).accessibilityHidden(true))
+            .accessibilityHint("Opens the workspace sorting menu.")
+    }
+    @MainActor private func openSortMenu() {
+        sortMenuAnchor.show(ConfigurationReset.sortOptions.map { option in
+            .init(title: ConfigurationReset.sortTitle(option), selected: state.sortMode == option,
+                  action: { state.sortMode = option })
+        }, extra: nil)
     }
     var filteredHosts:[PortlaneCore.Host] {
         let hosts=state.workspace.hosts.filter{state.search.isEmpty || [$0.name,$0.address,$0.username,$0.folder].contains{$0.localizedCaseInsensitiveContains(state.search)}}
@@ -392,7 +401,7 @@ struct WorkspaceView: View {
         VStack(spacing:0) {
             tabBar(p).frame(height:32).layoutPriority(2)
             if let selected = p.sessions.first(where:{$0.id==p.selected}) {
-                if let files=selected.files { SFTPWorkspaceView(model:files,c:c).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)}).id(selected.id)
+                if let files=selected.files { SFTPWorkspaceView(model:files,c:c,reconnect:{state.reconnect(selected,in:p.id)}).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)}).id(selected.id)
                     .frame(maxWidth:.infinity,maxHeight:.infinity).clipped() }
             } else { emptyTerminal(p) }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
@@ -408,19 +417,19 @@ struct WorkspaceView: View {
                 }.fixedSize(horizontal:true,vertical:false)
             }.frame(maxWidth:.infinity)
             if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host, host.serial == nil {
-                ToolButton(symbol:"folder",title:"Open SFTP File Manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
+                ToolButton(symbol:.folder,title:"Open SFTP File Manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
             }
             Menu {
                 Button("Split Left / Right"){state.activePane=p.id;state.split(sideBySide:true)}
                 Button("Split Top / Bottom"){state.activePane=p.id;state.split(sideBySide:false)}
                 if state.panes.count>1 {Button("Close Pane",role:.destructive){state.closePane(p.id)}}
-            } label: {SidebarGlyph(symbol:"rectangle.split.2x1",color:c.muted).frame(width:32,height:28)}
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:34).help("Pane Actions").accessibilityLabel("Pane Actions")
+            } label: {SidebarGlyph(symbol:.split,color:c.muted).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)}
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:InterfaceGlyph.toolbarHitWidth).help("Pane Actions").accessibilityLabel("Pane Actions")
         }.frame(maxWidth:.infinity).frame(height:32).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1)}.clipped()
     }
     func emptyTerminal(_ p: Pane) -> some View {
         VStack(spacing:12) {
-            Image(systemName:"terminal").font(.system(size:35,weight:.ultraLight)).foregroundStyle(c.muted)
+            InterfaceGlyphView(glyph:.terminal,color:c.muted,size:35)
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
             HStack {Button("New Local Terminal"){state.open(in:p.id)};Button("New Connection"){state.editing=PortlaneCore.Host()};Button("Quick Connect"){state.activePane=p.id;state.quickConnect=true}}.controlSize(.small)
@@ -428,8 +437,8 @@ struct WorkspaceView: View {
     }
     private var composerHeader: some View {
         Button { state.composerOpen.toggle() } label: {
-            HStack(spacing: 7) {
-                DisclosureGlyphView(glyph: state.composerOpen ? .down : .up, color: c.muted)
+            HStack(spacing: InterfaceGlyph.labelSpacing) {
+                InterfaceGlyphView(glyph: state.composerOpen ? .chevronDown : .chevronUp, color: c.muted)
                 Text("Command Composer").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
                 Spacer(minLength: 0)
                 if state.composerOpen {
@@ -480,47 +489,13 @@ struct WorkspaceView: View {
     }
 
 }
-/// Shared compact chevron, independent of SF Symbol font bearings and scaling.
-struct DisclosureGlyphView: View {
-    let glyph: InterfaceDisclosureGlyph
-    let color: Color
-    var body: some View {
-        Path { path in
-            guard let first = glyph.points.first else { return }
-            path.move(to: first)
-            for point in glyph.points.dropFirst() { path.addLine(to: point) }
-        }
-        .stroke(color, style: StrokeStyle(lineWidth: InterfaceDisclosureGlyph.strokeWidth, lineCap: .round, lineJoin: .round))
-        .frame(width: InterfaceDisclosureGlyph.canvasSize.width, height: InterfaceDisclosureGlyph.canvasSize.height)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Action and row symbols share an optical bounding box, weight and row alignment.
+/// All ordinary workspace glyphs are drawn by the shared vector renderer.
 struct SidebarGlyph: View {
-    let symbol: String
+    let symbol: InterfaceGlyph
     let color: Color
     var body: some View {
-        Group {
-            if let disclosure = InterfaceDisclosureGlyph(rawValue: symbol) {
-                DisclosureGlyphView(glyph: disclosure, color: color)
-            } else if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
-            else if let glyph = CreationMenuGlyph(rawValue: symbol), glyph != .folder {
-                CreationGlyphView(glyph: glyph, color: color)
-                    .frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height)
-            }
-            else { Image(systemName:symbol).resizable().aspectRatio(contentMode:.fit).font(.system(size:InterfaceIconMetrics.symbolPointSize,weight:.regular)).foregroundStyle(color).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
-        }.frame(width:InterfaceIconMetrics.slotSize.width,height:InterfaceIconMetrics.slotSize.height).accessibilityHidden(true)
-    }
-}
-// One stable vector console-port mark for all supported macOS versions.
-struct ConsolePortGlyph: Shape {
-    func path(in rect:CGRect)->Path {
-        let sx=rect.width/15, sy=rect.height/14
-        var p=Path();p.addRoundedRect(in:CGRect(x:0.8*sx,y:1.3*sy,width:13.4*sx,height:11.4*sy),cornerSize:CGSize(width:1.8*sx,height:1.8*sy))
-        p.move(to:CGPoint(x:3.6*sx,y:4.0*sy));p.addLine(to:CGPoint(x:11.4*sx,y:4.0*sy));p.addLine(to:CGPoint(x:11.4*sx,y:8.0*sy));p.addLine(to:CGPoint(x:9.5*sx,y:8.0*sy));p.addLine(to:CGPoint(x:9.5*sx,y:10.3*sy));p.addLine(to:CGPoint(x:5.5*sx,y:10.3*sy));p.addLine(to:CGPoint(x:5.5*sx,y:8.0*sy));p.addLine(to:CGPoint(x:3.6*sx,y:8.0*sy));p.closeSubpath()
-        for x in [CGFloat(5.5),7.5,9.5] {p.move(to:CGPoint(x:x*sx,y:4*sy));p.addLine(to:CGPoint(x:x*sx,y:5.6*sy))}
-        return p
+        InterfaceGlyphView(glyph: symbol, color: color)
+            .frame(width: InterfaceGlyph.actionCanvas, height: InterfaceGlyph.actionCanvas)
     }
 }
 struct FolderRow<Content: View>: View {
@@ -530,19 +505,12 @@ struct FolderRow<Content: View>: View {
     let openColor: Color
     @State var defaultOpen: Bool
     @ViewBuilder var content: () -> Content
-    // The open-folder SF Symbol is absent on some macOS versions. Never
-    // request an unavailable symbol: use the native filled folder in that case.
-    private var folderSymbol: String {
-        guard defaultOpen else { return "folder" }
-        if NSImage(systemSymbolName: "folder.open", accessibilityDescription: nil) != nil { return "folder.open" }
-        if NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil) != nil { return "folder.fill" }
-        return "folder"
-    }
+    private var folderSymbol: InterfaceGlyph { defaultOpen ? .folderOpen : .folder }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { defaultOpen.toggle() } label: {
-                HStack(spacing: 8) {
-                    DisclosureGlyphView(glyph: defaultOpen ? .down : .right, color: defaultOpen ? openColor : .secondary)
+                HStack(spacing: InterfaceGlyph.labelSpacing) {
+                    InterfaceGlyphView(glyph: defaultOpen ? .chevronDown : .chevronRight, color: defaultOpen ? openColor : .secondary)
                     SidebarGlyph(symbol: folderSymbol, color: defaultOpen ? openColor : closedColor)
                     Text(name).lineLimit(1); Spacer(minLength: 0)
                 }.font(.system(size: 12)).padding(.leading, 7 + CGFloat(depth) * 14)
@@ -556,10 +524,10 @@ struct FolderRow<Content: View>: View {
 struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
-    private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
-    var body:some View{HStack(spacing:8){Color.clear.frame(width:10).accessibilityHidden(true);SidebarGlyph(symbol:host.serial == nil ? "terminal":"portlane.console",color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
+    private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.lifecycle.phase == .failed}){return c.red};return c.muted}
+    var body:some View{HStack(spacing:8){Color.clear.frame(width:InterfaceGlyph.disclosureCanvas).accessibilityHidden(true);SidebarGlyph(symbol:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
 }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? "portlane.console" : session.isSFTP ? "folder":"terminal",color:session.phase == .failed ? c.red : session.phase == .disconnected ? c.muted : session.phase == .connected || session.phase == .running ? c.green:c.amber);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(session.title).accessibilityValue(session.phase.title).accessibilityAddTraits(selected ? .isSelected : []);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close Session").accessibilityLabel("Close Session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
+struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? .serial : session.isSFTP ? .folder : .terminal,color:session.phase == .failed ? c.red : session.phase == .disconnected ? c.muted : session.phase == .connected || session.phase == .running ? c.green:c.amber);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(session.title).accessibilityValue(session.phase.title).accessibilityAddTraits(selected ? .isSelected : []);Button(action:close){InterfaceGlyphView(glyph:.close,color:c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close Session").accessibilityLabel("Close Session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome
@@ -579,7 +547,7 @@ struct SessionContent: View {
             if session.phase == .pending || session.phase == .opening || session.ended {
             HStack(spacing:7) {
                 if !session.ended { ProgressView().controlSize(.mini).accessibilityLabel("Opening Session") }
-                SidebarGlyph(symbol:session.ended ? "info.circle" : "terminal",color:c.muted)
+                SidebarGlyph(symbol:session.ended ? .info : .terminal,color:c.muted)
                 Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
                 Spacer(minLength:4)
                 if session.ended {
@@ -590,7 +558,7 @@ struct SessionContent: View {
             TerminalSurface(session:session).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
             if let serial=session.host?.serial,session.serialReady && !session.ended {
                 HStack(spacing:8){
-                    SidebarGlyph(symbol:"portlane.console",color:c.green)
+                    SidebarGlyph(symbol:.serial,color:c.green)
                     Text("Serial · \(serial.baud) · \(serial.bits)\(["N","O","E"][serial.parity])\(serial.stops)").font(.system(size:10)).foregroundStyle(c.muted)
                     Spacer();Button("Send Break"){session.sendBreak()}.controlSize(.mini)
                 }.padding(.horizontal,8).frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}

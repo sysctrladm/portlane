@@ -56,7 +56,7 @@ final class FormMenuAnchor: NSObject, ObservableObject {
         let title: String
         let selected: Bool
         let action: () -> Void
-        var glyph: CreationMenuGlyph? = nil
+        var glyph: InterfaceGlyph? = nil
     }
 
     @MainActor func show(_ entries: [Entry], extra: Entry?) {
@@ -92,12 +92,13 @@ final class FormMenuAnchor: NSObject, ObservableObject {
 
     /// Ordinary template bitmap representations, with explicit point size.
     /// Unlike a symbol image, these have no system-symbol alignment bearings.
-    @MainActor static func menuIcon(_ glyph: CreationMenuGlyph) -> NSImage {
-        let image = NSImage(size: CreationMenuGlyph.menuCanvasSize)
+    @MainActor static func menuIcon(_ glyph: InterfaceGlyph) -> NSImage {
+        let size = CGSize(width: glyph.canvas, height: glyph.canvas)
+        let image = NSImage(size: size)
         for scale in [1, 2] {
-            if let bitmap = CreationGlyphDrawing.bitmap(glyph, scale: scale) {
+            if let bitmap = InterfaceGlyphDrawing.bitmap(glyph, scale: scale) {
                 let rep = NSBitmapImageRep(cgImage: bitmap)
-                rep.size = CreationMenuGlyph.menuCanvasSize
+                rep.size = size
                 image.addRepresentation(rep)
             }
         }
@@ -162,7 +163,7 @@ struct FormChoice<Value: Hashable>: View {
             }
             Text(selectedTitle).lineLimit(1)
             Spacer(minLength: 8)
-            DisclosureGlyphView(glyph: .down, color: .secondary)
+            InterfaceGlyphView(glyph: .chevronDown, color: .secondary)
         }
         .font(.system(size: 13))
         .modifier(FormSurface())
@@ -255,7 +256,7 @@ struct FormAccessoryField<Accessory: View>: View {
 /// A borderless action inside a FormAccessoryField.
 struct FormBrowseButton: View {
     let title: String
-    var symbol: String = "folder"
+    var symbol: InterfaceGlyph = .folder
     let action: () -> Void
     var body: some View {
         Button(action: action) {

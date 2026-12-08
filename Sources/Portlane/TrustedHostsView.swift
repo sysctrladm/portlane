@@ -18,7 +18,7 @@ struct TrustedHostsView:View {
             ScrollView {LazyVStack(alignment:.leading,spacing:10){
                 ForEach(entries){entry in
                     HStack(alignment:.center,spacing:10){
-                        SidebarGlyph(symbol:"shield",color:.secondary)
+                        SidebarGlyph(symbol:.shield,color:.secondary)
                         VStack(alignment:.leading,spacing:4){
                             Text(entry.hosts.hasPrefix("|1|") ? "Hashed Host — Line \(entry.line)":entry.hosts).font(.system(size:13,weight:.medium)).textSelection(.enabled)
                             Text(entry.type+" · "+HostKeyVerification.fingerprint(entry.key)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
