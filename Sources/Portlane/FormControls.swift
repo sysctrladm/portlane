@@ -7,6 +7,8 @@ enum FormMetrics {
     static let labelWidth: CGFloat = 142
     static let gap: CGFloat = 14
     static let radius: CGFloat = 6
+    static let checkboxSize: CGFloat = 16
+    static let checkboxSpacing: CGFloat = 7
 }
 
 struct FormRow<Content: View>: View {
@@ -303,7 +305,7 @@ private struct PortlaneCheckbox: View {
                         .foregroundStyle(scheme == .light ? Color.white : Color.black.opacity(0.88))
                 }
             }
-            .frame(width: 16, height: 16)
+            .frame(width: FormMetrics.checkboxSize, height: FormMetrics.checkboxSize)
             .overlay {
                 if focused {
                     RoundedRectangle(cornerRadius: 5)
@@ -317,7 +319,7 @@ private struct PortlaneCheckbox: View {
         Button {
             configuration.isOn.toggle()
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: FormMetrics.checkboxSpacing) {
                 mark
                 configuration.label
             }

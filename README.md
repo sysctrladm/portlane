@@ -1,4 +1,4 @@
-# Portlane 0.2.6 — Graphite & Mint
+# Portlane 0.2.7 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.6-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.7-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.6 - diagnostics redesign"
+git commit -m "Portlane v0.2.7 - consistent checkboxes"
 git push origin main
 ```
 
@@ -82,3 +82,7 @@ New Keychain service: `Portlane - Terminal Credentials`. Existing `com.portlane.
 Settings → Keyboard Shortcuts lists all ten existing Portlane commands, including New Connection. Click the key field to record a combination, then Save. Choose Unassign Shortcut to disable its key binding without disabling the menu action. If the combination belongs to another Portlane command, Reassign explicitly unassigns that command. The 34 pt reset icon beside each row restores its individual default, asking before resolving a conflict. Restore All Defaults is a text-only button and requires confirmation. Reset controls are disabled when already at default.
 
 Custom shortcuts require Command (Shift, Option and Control are optional), preserving ordinary terminal input and Control-only, Option-only and unmodified function keys. Supported keys are ASCII letters, digits, common punctuation and F1–F20. Known macOS/editing combinations are rejected. System-level shortcuts and keyboard layouts can affect which combinations AppKit delivers; test custom assignments on your actual layout. Recording uses a temporary local event monitor scoped to the recording sheet and never records credentials or writes key events to diagnostics. Preferences store only saved combinations, not keystroke history. Changes are shared with the menu and workspace hints via UserDefaults. Close Window remains a text menu command without its competing default Command-W binding; Close Terminal Tab owns the configurable binding. Native modal Cancel and Save shortcuts remain unchanged.
+
+## Checkbox consistency (v0.2.7)
+
+All app-owned binary Toggle controls use the shared flat Portlane checkbox (16 × 16 pt, 7 pt label spacing, accent-aware contrast and disabled appearance). Diagnostics uses the same checkbox, with its description aligned under the label. Logging preferences and behavior are unchanged. Native system dialogs, radio buttons and dropdowns retain their existing styles.

@@ -111,7 +111,7 @@ final class Diagnostics {
         #else
         let architecture = "x86_64"
         #endif
-        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.6", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
+        let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.7", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
         try DiagnosticReport.write(store: store, to: directory, system: system)
     }
 
@@ -121,7 +121,6 @@ struct DiagnosticsPreferences: View {
     @AppStorage("diagnosticEnabled") private var enabled = false
     @AppStorage("diagnosticLevel") private var level = LogLevel.debug.rawValue
     @AppStorage("diagnosticRetentionDays") private var retention = DiagnosticRetention.defaultDays
-    @AppStorage("accentColor") private var accent = "54DFBB"
     @State private var showing = false
     @State private var clearing = false
     @State private var busy = false
@@ -131,19 +130,23 @@ struct DiagnosticsPreferences: View {
     @State private var notice: String?
     @State private var noticeError = false
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
-    private var accentColor: Color { uiColor(AppAppearance.accents.contains { $0.1 == accent } ? accent : "54DFBB") }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Toggle(isOn: $enabled) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(isOn: $enabled) {
                     Text("Enable Debug Logging").fontWeight(.medium)
-                    Text("Record detailed application activity for troubleshooting.").font(.caption).foregroundStyle(.secondary)
                 }
-            }.toggleStyle(.switch).tint(accentColor)
+                .toggleStyle(PortlaneCheckboxStyle())
+                .accessibilityHint("Record detailed application activity for troubleshooting.")
                 .onChange(of: enabled) { _, value in
                     if value { Diagnostics.shared.record(.loggingEnabled) }
                     refresh()
                 }
+                Text("Record detailed application activity for troubleshooting.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.leading, FormMetrics.checkboxSize + FormMetrics.checkboxSpacing)
+                    .accessibilityHidden(true)
+            }
             Divider()
             HStack {
                 Text("Log Level"); Spacer()

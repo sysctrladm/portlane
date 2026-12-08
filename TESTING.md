@@ -124,7 +124,13 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 
 ## v0.2.6 diagnostics — manual acceptance (macOS)
 
-- Confirm the Diagnostics page matches the approved layout in light/dark mode, 34 pt fields/buttons, native accent-tinted switch, and disabled Log Level when logging is off. Verify 1/3/7/14/30-day selection persists; shortening retention prunes old chunks even with logging off. Check size indicator, Open Logs Folder and Clear Logs confirmation.
+- Confirm the Diagnostics page matches the approved layout in light/dark mode, 34 pt fields/buttons, shared accent-aware checkbox (as of v0.2.7), and disabled Log Level when logging is off. Verify 1/3/7/14/30-day selection persists; shortening retention prunes old chunks even with logging off. Check size indicator, Open Logs Folder and Clear Logs confirmation.
 - Generate SSH, SFTP, serial and Keychain events; inspect color-coded Application Logs, search and all six severity tabs, component filtering, pause/resume, auto-scroll toggle, text selection and filtered Copy Logs. Verify logged messages do not imply an SSH process start proves authentication.
 - With more than 2,000 retained events, verify the viewer limit and direct export of all retained events, regardless of filters. Inspect ZIP entries and parse both JSON arrays, including an empty log export. Check retention and 50 MB limit, no credentials or terminal contents, and restrictive report permissions. Verify export failures are reported and the UI remains responsive.
 - Native SwiftUI layout, Finder opening and ditto export require macOS acceptance. Core tests cover retention policy, full record traversal, storage usage and event vocabulary.
+
+## v0.2.7 checkbox consistency — manual acceptance (macOS)
+
+- In both themes, compare Enable Debug Logging with Show Sidebar, Save Password, Local Echo, Security options, import/export options, SFTP Hidden Files, Quick Connect, credential deletion and log-viewer Auto-Scroll. Confirm the common 16 × 16 pt mark, 7 pt spacing, focus ring, accent contrast and disabled appearance. The Diagnostics description aligns with its label.
+- Verify clicking the checkbox or title toggles logging, keyboard activation and VoiceOver announce its state and hint, and Log Level is disabled only when logging is off. Confirm retention, log viewing, clearing, exports and existing preferences are unaffected.
+- Radio buttons, dropdowns, native system dialogs and accessibility representations retain their existing behavior. Native SwiftUI visual and keyboard acceptance remains required.
