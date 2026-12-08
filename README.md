@@ -1,4 +1,4 @@
-# Portlane 0.2.13 — Graphite & Mint
+# Portlane 0.2.14 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,18 +7,18 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.13-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.14-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.13 - collapsible Scripts panel"
+git commit -m "Portlane v0.2.14 - aligned bottom headers and refined DMG"
 git push origin main
 ```
 
 After a successful main build, the separate release job publishes `v<CFBundleShortVersionString>` to [GitHub Releases](https://github.com/sysctrladm/portlane/releases), with `Portlane-Universal.dmg` as the only uploaded asset and generated release notes. The existing `Portlane-macOS` Actions artifact remains available for 14 days. The release job uses the built-in GitHub token; no personal access token is required. It skips already published versions rather than replacing assets. Increment the application version for each new release. If a draft remains after a failed upload, review it in Releases before retrying. Only main builds publish; repository or organization policies must permit release creation. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
 
-## DMG installer (v0.2.4)
+## DMG installer (v0.2.14)
 
-Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 320 pt window, 128 pt icons, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Onyx bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. The build records the DMG SHA-256 digest and the release job verifies it before publishing. No separate application ZIP or checksum asset is uploaded. GitHub may provide its own source archives and Actions artifact wrapper automatically.
+Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 270 pt window, 96 pt icons, 14 pt labels, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Onyx bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. The build records the DMG SHA-256 digest and the release job verifies it before publishing. No separate application ZIP or checksum asset is uploaded. GitHub may provide its own source archives and Actions artifact wrapper automatically.
 
 ## Serial console (v0.2.0)
 
@@ -112,3 +112,7 @@ Vault password dialogs use a borderless native secure field inside a 34 pt custo
 ## v0.2.13 Scripts sidebar
 
 The Scripts section starts expanded at one-third of the sidebar height. Click its heading or chevron to collapse it downward to a 34 pt header; the plus button still opens New Script. Drag the horizontal divider to change the expanded fraction from 20% to 50%; double-click to restore one-third. Size and visibility persist locally and resizing the window maintains the fraction. Collapsing does not delete or execute scripts. The divider is adjustable through accessibility actions.
+
+## v0.2.14 bottom headers and installer
+
+Scripts and Command Composer now share a 34 pt header height and aligned bottom baseline. Both collapse independently above the status bar. Scripts retains its one-third default, resize limits and saved preferences. The Finder installer uses a compact 600 × 270 pt layout with 96 pt icons, a centered arrow and Retina background. The source PNG dimensions are checked before packaging. Only the DMG is published.

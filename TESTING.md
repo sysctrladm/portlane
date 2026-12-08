@@ -191,3 +191,9 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 - Drag the horizontal divider up and down; it should track the pointer, respect the 20–50% range and save the final fraction. Double-click the divider to restore one-third. Test at minimum window size and both sidebar width limits.
 - Quit and reopen in both expanded and minimized states, and hide/show the full sidebar. Verify the fraction and minimized state persist. Test with multiple scripts and scroll both lists. Verify New Script, Open In Composer, and Delete retain their original behavior. No script executes by collapsing or resizing.
 - Check keyboard navigation, VoiceOver divider adjustment/reset and light/dark appearance. Native gesture routing and animation require macOS acceptance testing.
+
+## v0.2.14 bottom alignment and DMG acceptance
+
+- Collapse both Scripts and Command Composer. Their 34 pt headers and top/bottom borders should form one continuous bottom row above the status bar; verify at minimum window size, normal window size, both sidebar width limits and light/dark themes.
+- Expand either section independently, confirm the other stays minimized at the bottom; verify the Scripts plus button, divider, script insertion into the composer, and explicit command confirmation. Switch to SFTP and back and hide/show the sidebar; no extra empty footer should appear.
+- Open the newly built DMG. Confirm 600 × 270 pt Finder layout, 96 pt icons, 14 pt labels, centered gray arrow, Onyx app and native Applications shortcut. Test both Retina and non-Retina if available. Finder owns its title bar and exact rendered positions. Verify the final mounted image and DMG-only release as before.

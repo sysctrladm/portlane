@@ -38,6 +38,7 @@ py="$work/venv/bin/python"
 ditto dist/Portlane.app "$work/stage/Portlane.app"
 ln -s /Applications "$work/stage/Applications"
 # Finder uses a multi-resolution TIFF, with only the arrow drawn into the background.
+"$py" Scripts/dmg-layout.py check-assets Resources/DMG
 tiffutil -cathidpicheck Resources/DMG/background.png Resources/DMG/background@2x.png -out "$work/stage/.background.tiff"
 hdiutil create -volname Portlane -fs HFS+ -srcfolder "$work/stage" -format UDRW -ov "$work/writable.dmg"
 hdiutil attach "$work/writable.dmg" -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"

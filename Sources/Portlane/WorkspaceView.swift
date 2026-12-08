@@ -66,7 +66,8 @@ struct WorkspaceView: View {
     }
     private var workspaceLayout: some View {
         VStack(spacing:0) {
-            HStack(spacing:0) {
+            // Both bottom headers share the same vertical baseline.
+            HStack(alignment: .bottom, spacing:0) {
                 if sidebar {
                     sidebarView.frame(width:sidebarWidth)
                     Rectangle().fill(c.border).frame(width:1).overlay { Color.clear.frame(width:7).contentShape(Rectangle()).gesture(DragGesture(coordinateSpace:.global).onChanged { v in if resizeStart == nil { resizeStart = sidebarWidth }; sidebarWidth = min(420,max(175,(resizeStart ?? sidebarWidth)+Double(v.translation.width))) }.onEnded{_ in resizeStart=nil}) }.zIndex(2)
@@ -194,7 +195,7 @@ struct WorkspaceView: View {
         return HStack(spacing: 0) {
             Button(action: toggleScripts) {
                 HStack(spacing: 0) {
-                    Text("Scripts").font(.system(size: 12, weight: .medium)).foregroundStyle(c.muted)
+                    Text("Scripts").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 12)
@@ -357,7 +358,60 @@ struct WorkspaceView: View {
             HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New Connection…"){state.editing=PortlaneCore.Host()};Button("Quick Connect…"){state.quickConnect=true}}.controlSize(.small)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal)
     }
-    var composerView:some View { VStack(spacing:0){Button{state.composerOpen.toggle()}label:{HStack(spacing:7){Image(systemName:state.composerOpen ? "chevron.down":"chevron.up").font(.system(size:10,weight:.semibold));Text("Command Composer").font(.system(size:12,weight:.semibold));Spacer();Text("Review Before Sending").font(.system(size:10)).foregroundStyle(c.muted)}.padding(.horizontal,12).frame(height:30).contentShape(Rectangle())}.buttonStyle(.plain);if state.composerOpen{TextEditor(text:$state.composer).font(.system(size:13,design:.monospaced)).scrollContentBackground(.hidden).frame(height:100).padding(6).background(c.terminal);HStack{Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted);Spacer();Button("Clear"){state.composer=""};Button("Copy"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(state.composer,forType:.string)};Button("Send To Terminal"){pendingSession=state.selectedSession;pendingCommand=state.composer.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\n",with:"\r")+"\r"}.disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)}.controlSize(.small).padding(8)}}.background(c.panel).overlay(alignment:.top){c.border.frame(height:1)} }
+    private var composerHeader: some View {
+        Button { state.composerOpen.toggle() } label: {
+            HStack(spacing: 7) {
+                Image(systemName: state.composerOpen ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(c.muted)
+                Text("Command Composer").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
+                Spacer(minLength: 0)
+                if state.composerOpen {
+                    Text("Review Before Sending").font(.system(size: 10)).foregroundStyle(c.muted)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(state.composerOpen ? "Collapse Command Composer" : "Expand Command Composer")
+        .accessibilityValue(state.composerOpen ? "Expanded" : "Collapsed")
+        .overlay(alignment: .bottom) {
+            if state.composerOpen { c.border.frame(height: 1).allowsHitTesting(false) }
+        }
+    }
+
+    var composerView: some View {
+        VStack(spacing: 0) {
+            composerHeader
+            if state.composerOpen {
+                TextEditor(text: $state.composer)
+                    .font(.system(size: 13, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 100).padding(6).background(c.terminal)
+                HStack {
+                    Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted)
+                    Spacer()
+                    Button("Clear") { state.composer = "" }
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(state.composer, forType: .string)
+                    }
+                    Button("Send To Terminal") {
+                        pendingSession = state.selectedSession
+                        pendingCommand = state.composer.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r") + "\r"
+                    }
+                    .disabled(state.selectedSession == nil || state.selectedSession?.ended == true || state.composer.isEmpty)
+                }.controlSize(.small).padding(8)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(c.panel)
+        .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
+    }
+
 }
 /// SF Symbols share an optical bounding box, weight and row alignment.
 struct SidebarGlyph: View {

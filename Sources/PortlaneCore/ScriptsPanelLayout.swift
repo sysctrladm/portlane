@@ -6,6 +6,7 @@ public enum ScriptsPanelLayout {
     public static let defaultFraction = 1.0 / 3.0
     public static let minimumFraction = 0.20
     public static let maximumFraction = 0.50
+    /// Shared height for the Scripts and Command Composer bottom headers.
     public static let headerHeight = 34.0
     public static let dividerHeight = 7.0
 
