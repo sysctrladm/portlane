@@ -75,7 +75,7 @@ struct ShortcutSettingsView: View {
                 if next.restore(action) { stored = next.stored }
                 else { editor = .init(action: action, restore: true) }
             } label: {
-                SidebarGlyph(symbol: .reset, color: .primary)
+                PortlaneIcon(glyph: .reset, color: .primary)
             }
             .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
             .disabled(!customized)

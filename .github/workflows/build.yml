@@ -46,6 +46,13 @@ jobs:
           swift build --force-resolved-versions --product Portlane
           "$(swift build --force-resolved-versions --show-bin-path)/Portlane" --portlane-self-test "$RUNNER_TEMP/Portlane-Icon-Gallery.png"
           test -s "$RUNNER_TEMP/Portlane-Icon-Gallery.png"
+      - name: Upload native icon review gallery
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned v4
+        with:
+          name: Portlane-Icon-Gallery
+          path: ${{ runner.temp }}/Portlane-Icon-Gallery.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Test isolated native SSH handshakes
         timeout-minutes: 2
         run: python3 Scripts/test-ssh-loopback.py

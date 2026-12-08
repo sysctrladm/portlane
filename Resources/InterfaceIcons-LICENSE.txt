@@ -1,3 +1,22 @@
+Current artwork — Microsoft Codicons
+Copyright (c) Microsoft Corporation and contributors.
+Source: https://github.com/microsoft/vscode-codicons
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License text: https://creativecommons.org/licenses/by/4.0/legalcode
+The artwork is provided as-is, without warranties; see sections 5 and 6 of the license.
+
+Portlane uses selected Codicon outlines extracted from the Codicon font
+(internal version 1.11; 300 units per em), found in the installed
+Microsoft Playwright recorder asset codicon-DCmgc-ay.ttf.
+Input SHA-256: 0f1d5219934e96e83b8db162d60b4d8c09b5de1e7d38031cbafe4a3c0f2889c9
+Changes: selected glyphs converted from TrueType contours into Swift
+vector commands on a common 16-point canvas, with a flipped Y axis and
+six-decimal coordinate rounding. Semantic names and theme colors are
+Portlane-specific. The original font file is not distributed.
+No Microsoft endorsement is implied.
+
+Historical notices retained for the superseded v0.2.27 outline artwork:
+-----------------------------------------------------------------------
 Portlane interface artwork: locally defined, adapted in the Lucide/Feather outline style.
 This is not a verbatim or complete upstream Lucide asset distribution.
 Upstream design references: https://lucide.dev and https://github.com/feathericons/feather.

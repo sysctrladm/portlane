@@ -163,7 +163,7 @@ struct FormChoice<Value: Hashable>: View {
             }
             Text(selectedTitle).lineLimit(1)
             Spacer(minLength: 8)
-            InterfaceGlyphView(glyph: .chevronDown, color: .secondary)
+            PortlaneIcon(glyph: .chevronDown, color: .secondary)
         }
         .font(.system(size: 13))
         .modifier(FormSurface())
@@ -260,7 +260,7 @@ struct FormBrowseButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            SidebarGlyph(symbol: symbol, color: .secondary)
+            PortlaneIcon(glyph: symbol, color: .secondary)
                 .frame(width: 26, height: 28)
                 .contentShape(Rectangle())
         }
@@ -318,9 +318,7 @@ private struct PortlaneCheckbox: View {
             }
             .overlay {
                 if configuration.isOn {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(scheme == .light ? Color.white : Color.black.opacity(0.88))
+                    PortlaneIcon(glyph: .check, color: scheme == .light ? .white : .black.opacity(0.88), size: 12)
                 }
             }
             .frame(width: FormMetrics.checkboxSize, height: FormMetrics.checkboxSize)

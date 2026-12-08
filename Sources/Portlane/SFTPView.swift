@@ -263,7 +263,7 @@ struct SFTPWorkspaceView:View {
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:8){
-                SidebarGlyph(symbol:.folder,color:model.connected ? c.green:c.muted)
+                PortlaneIcon(glyph:.folder,color:model.connected ? c.green:c.muted)
                 Text(model.host.name).font(.system(size:12,weight:.medium)).lineLimit(1)
                 if model.lifecycle.phase == .pending || model.lifecycle.phase == .opening {
                     ProgressView().controlSize(.mini).accessibilityLabel("Connecting")
@@ -276,7 +276,7 @@ struct SFTPWorkspaceView:View {
             if let detail=model.connectionFailure,model.reconnectAvailable {
                 Divider()
                 HStack(alignment:.top,spacing:8){
-                    SidebarGlyph(symbol:.info,color:c.muted)
+                    PortlaneIcon(glyph:.info,color:c.muted)
                     ScrollView {Text(detail).font(.caption).foregroundStyle(c.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(maxHeight:74)
                 }.padding(8).background(c.panel)
             }
@@ -338,7 +338,7 @@ struct SFTPWorkspaceView:View {
             TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
             ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
-                HStack(spacing:6){SidebarGlyph(symbol:item.symbol,color:item.directory ? c.sage:c.muted);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())
+                HStack(spacing:6){PortlaneIcon(glyph:item.symbol,color:item.directory ? c.sage:c.muted);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())
                     .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")").onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}.onTapGesture{guard !disabled else{return};if NSEvent.modifierFlags.contains(.command){if selection.wrappedValue.contains(item.id){selection.wrappedValue.remove(item.id)}else{selection.wrappedValue.insert(item.id)}}else{selection.wrappedValue=[item.id]}}
                     .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download…":"Upload…"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
                     .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}

@@ -159,7 +159,7 @@ private struct AuthenticationDialogView: View {
                         revealed.toggle()
                         DispatchQueue.main.async { fieldFocused = true }
                     } label: {
-                        SidebarGlyph(symbol: revealed ? .eyeOff : .eye, color: .secondary)
+                        PortlaneIcon(glyph: revealed ? .eyeOff : .eye, color: .secondary)
                             .frame(width: 24, height: 26)
                     }.buttonStyle(.plain)
                         .help(revealed ? "Hide response" : "Show response")

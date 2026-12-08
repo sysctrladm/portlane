@@ -4,8 +4,7 @@ import AppKit
 import SwiftUI
 import PortlaneCore
 
-/// One vector renderer for menus and all ordinary interface artwork. The path
-/// is uniformly scaled using its actual curve bounds, not a symbol font box.
+/// The one filled-vector renderer used by SwiftUI, AppKit menus and CI.
 enum InterfaceGlyphDrawing {
     static func sourcePath(_ glyph: InterfaceGlyph) -> CGPath {
         let path = CGMutablePath()
@@ -21,16 +20,11 @@ enum InterfaceGlyphDrawing {
         return path
     }
 
-    static func path(_ glyph: InterfaceGlyph) -> CGPath {
+
+    static func path(_ glyph: InterfaceGlyph, size: CGFloat = InterfaceGlyph.actionCanvas) -> CGPath {
         let source = sourcePath(glyph)
-        let bounds = source.boundingBoxOfPath
-        let span = max(bounds.width, bounds.height)
-        guard span > 0 else { return source }
-        let scale = (glyph.paintedSpan - glyph.stroke) / span
-        let center = glyph.canvas / 2
-        var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
-                                         tx: center - bounds.midX * scale,
-                                         ty: center - bounds.midY * scale)
+        guard size != glyph.canvas else { return source }
+        var transform = CGAffineTransform(scaleX: size / glyph.canvas, y: size / glyph.canvas)
         return source.copy(using: &transform) ?? source
     }
 
@@ -44,12 +38,9 @@ enum InterfaceGlyphDrawing {
         context.clear(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(width)))
         context.translateBy(x: 0, y: CGFloat(width))
         context.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
-        context.setStrokeColor(CGColor(gray: 0, alpha: 1))
-        context.setLineWidth(glyph.stroke)
-        context.setLineJoin(.round)
-        context.setLineCap(.round)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
         context.addPath(path(glyph))
-        context.strokePath()
+        context.fillPath()
         return context.makeImage()
     }
 
@@ -58,79 +49,77 @@ enum InterfaceGlyphDrawing {
             if !condition { throw NSError(domain: "Portlane.InterfaceGlyph", code: 1,
                                           userInfo: [NSLocalizedDescriptionKey: message]) }
         }
+        let canvas = InterfaceGlyph.actionCanvas
         for glyph in InterfaceGlyph.allCases {
             let vector = path(glyph).boundingBoxOfPath
-            try require(abs(vector.midX - glyph.canvas / 2) < 0.001 && abs(vector.midY - glyph.canvas / 2) < 0.001,
-                        "Vector not centered: \(glyph.rawValue)")
-            try require(abs(max(vector.width, vector.height) + glyph.stroke - glyph.paintedSpan) < 0.001,
-                        "Incorrect optical span: \(glyph.rawValue)")
+            try require(!vector.isEmpty && vector.minX >= -0.01 && vector.minY >= -0.01
+                        && vector.maxX <= canvas + 0.01 && vector.maxY <= canvas + 0.01,
+                        "Codicon outside design grid: \(glyph.rawValue)")
             for scale in [1, 2] {
                 guard let raster = bitmap(glyph, scale: scale), let data = raster.dataProvider?.data,
                       let bytes = CFDataGetBytePtr(data) else {
                     throw NSError(domain: "Portlane.InterfaceGlyph", code: 2,
                                   userInfo: [NSLocalizedDescriptionKey: "Could not rasterize \(glyph.rawValue)"])
                 }
-                var minX = raster.width, minY = raster.height, maxX = -1, maxY = -1
+                var minX = raster.width, minY = raster.height, maxX = -1, maxY = -1, painted = 0
                 for y in 0..<raster.height {
                     for x in 0..<raster.width where bytes[y * raster.bytesPerRow + x * 4 + 3] > 16 {
                         minX = min(minX, x); maxX = max(maxX, x)
-                        minY = min(minY, y); maxY = max(maxY, y)
+                        minY = min(minY, y); maxY = max(maxY, y); painted += 1
                     }
                 }
-                try require(minX >= 0 && minY >= 0 && maxX < raster.width && maxY < raster.height && maxX >= minX && maxY >= minY,
-                            "Empty or invalid raster: \(glyph.rawValue)")
-                // Curves and diagonal endpoints need not touch the mathematical
-                // envelope at every pixel. Allow one antialiased pixel per edge.
-                let painted = max(maxX - minX + 1, maxY - minY + 1)
-                try require(abs(CGFloat(painted) - glyph.paintedSpan * CGFloat(scale)) <= 2,
-                            "Incorrect raster size: \(glyph.rawValue) at \(scale)x")
-                try require(abs(minX + maxX - (raster.width - 1)) <= 2 && abs(minY + maxY - (raster.height - 1)) <= 2,
-                            "Off-center raster: \(glyph.rawValue) at \(scale)x")
+                try require(raster.width == Int(canvas) * scale && raster.height == Int(canvas) * scale,
+                            "Incorrect raster size: \(glyph.rawValue)")
+                try require(painted >= 4 * scale * scale && maxX >= minX && maxY >= minY,
+                            "Empty raster: \(glyph.rawValue) at \(scale)x")
+                // Preserve upstream optical offsets; do not force every glyph
+                // to the same painted extent or center its ink independently.
+                try require(abs(CGFloat(maxX - minX + 1) - vector.width * CGFloat(scale)) <= 2
+                            && abs(CGFloat(maxY - minY + 1) - vector.height * CGFloat(scale)) <= 2,
+                            "Raster envelope differs from native outline: \(glyph.rawValue)")
             }
-        }
-        for glyph in [InterfaceGlyph.terminal, .server, .folder] {
             let image = FormMenuAnchor.menuIcon(glyph)
-            try require(image.isTemplate && image.size == CGSize(width: glyph.canvas, height: glyph.canvas),
+            try require(image.isTemplate && image.size == CGSize(width: canvas, height: canvas),
                         "Incorrect menu template: \(glyph.rawValue)")
-            try require(image.representations.count == 2, "Missing Retina representation")
+            try require(image.representations.count == 2, "Missing Retina representation: \(glyph.rawValue)")
         }
-        print("Native unified icon renderer self-test passed (\(InterfaceGlyph.allCases.count) glyphs, 1x and 2x).")
+        try require(InterfaceGlyph.split.commands != InterfaceGlyph.splitDown.commands, "Missing split direction")
+        print("Native Codicon renderer self-test passed (\(InterfaceGlyph.allCases.count) glyphs, 1x and 2x).")
     }
 
-    /// Draw a CI review sheet using the actual Core Graphics renderer. Kept
-    /// out of the application bundle and GitHub Releases.
+    /// Review sheet from the actual native renderer: 1x/2x, light/dark.
     @MainActor static func writeGallery(to url: URL) throws {
         let glyphs = InterfaceGlyph.allCases
         let columns = 5, cellWidth = 144, cellHeight = 46
         let rows = (glyphs.count + columns - 1) / columns
-        let width = columns * cellWidth, height = rows * cellHeight * 2
+        let width = columns * cellWidth, height = rows * cellHeight * 4
         guard let context = CGContext(data: nil, width: width, height: height,
                                       bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        // 2x rendering of the actual 18pt/12pt glyphs, two appearance bands.
-        for mode in 0..<2 {
-            let bottom = CGFloat(mode == 0 ? rows * cellHeight : 0)
-            context.setFillColor(CGColor(gray: mode == 0 ? 0.94 : 0.14, alpha: 1))
+        for band in 0..<4 {
+            let light = band % 2 == 0
+            let scale: CGFloat = band < 2 ? 1 : 2
+            let bottom = CGFloat((3 - band) * rows * cellHeight)
+            context.setFillColor(CGColor(gray: light ? 0.94 : 0.14, alpha: 1))
             context.fill(CGRect(x: 0, y: bottom, width: CGFloat(width), height: CGFloat(rows * cellHeight)))
             for (index, glyph) in glyphs.enumerated() {
                 let x = CGFloat((index % columns) * cellWidth + 8)
                 let y = bottom + CGFloat((rows - index / columns - 1) * cellHeight + 5)
-                let size = glyph.canvas * 2
+                let size = glyph.canvas * scale
                 context.saveGState()
                 context.translateBy(x: x + (36 - size) / 2, y: y + (36 + size) / 2)
-                context.scaleBy(x: 2, y: -2)
-                context.setStrokeColor(CGColor(gray: mode == 0 ? 0.36 : 0.72, alpha: 1))
-                context.setLineWidth(glyph.stroke)
-                context.setLineCap(.round); context.setLineJoin(.round)
-                context.addPath(path(glyph)); context.strokePath()
+                context.scaleBy(x: scale, y: -scale)
+                context.setFillColor(CGColor(gray: light ? 0.36 : 0.72, alpha: 1))
+                context.addPath(path(glyph))
+                context.fillPath()
                 context.restoreGState()
-                // A fixed-width text column, independent of symbol font metrics.
-                let text = NSAttributedString(string: glyph.rawValue, attributes: [
+                let label = "\(glyph.rawValue) \(Int(scale))x"
+                let text = NSAttributedString(string: label, attributes: [
                     .font: NSFont.systemFont(ofSize: 11),
-                    .foregroundColor: mode == 0 ? NSColor.darkGray : NSColor.lightGray
+                    .foregroundColor: light ? NSColor.darkGray : NSColor.lightGray
                 ])
                 let line = CTLineCreateWithAttributedString(text as CFAttributedString)
                 context.textPosition = CGPoint(x: x + 43, y: y + 13)
@@ -145,17 +134,16 @@ enum InterfaceGlyphDrawing {
     }
 }
 
-/// The same normalized path and stroke used by the native menu renderer.
-struct InterfaceGlyphView: View {
+/// All ordinary interface icons have a 16-point slot; only illustrations use
+/// an explicit size. Native biometric/system controls retain system artwork.
+struct PortlaneIcon: View {
     let glyph: InterfaceGlyph
     let color: Color
     var size: CGFloat? = nil
     var body: some View {
         let dimension = size ?? glyph.canvas
-        Path(InterfaceGlyphDrawing.path(glyph))
-            .stroke(color, style: StrokeStyle(lineWidth: glyph.stroke, lineCap: .round, lineJoin: .round))
-            .frame(width: glyph.canvas, height: glyph.canvas)
-            .scaleEffect(dimension / glyph.canvas)
+        Path(InterfaceGlyphDrawing.path(glyph, size: dimension))
+            .fill(color, style: FillStyle(eoFill: false))
             .frame(width: dimension, height: dimension)
             .accessibilityHidden(true)
     }

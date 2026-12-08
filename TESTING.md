@@ -306,3 +306,15 @@ Native GUI, hardware, and performance tests require macOS; core unit tests do no
 - Edit a saved host's endpoint or username before Reconnect. Verify the latest profile is used; a removed or converted serial profile must not launch SFTP. Verify vault lock/unlock, cancellation, rejected saved password prompting and confirmed replacement saving, and unchanged host-key verification.
 - Reconnect with Hidden Files enabled and a non-default local directory: verify both persist, remote directory is freshly enumerated, and selections do not carry over. Disconnect during an upload/download, including via Cancel Transfer; inspect the interruption warning, confirm the previous worker retires, and verify no file operation resumes automatically. Test only with disposable data. Verify remote actions and transfers stay disabled until connection initialization succeeds.
 - Core tests cover one-shot startup, failure, cancellation before startup and readiness transitions; native GUI, actual SSH authentication and interruption scenarios require macOS.
+
+## v0.2.28 Codicon acceptance
+
+- Run `swift test` for closed paths, 16-point grid, matching folder family, native compact disclosure proportions and both split directions.
+- Run `swift build --force-resolved-versions --product Portlane` on macOS, then `$(swift build --force-resolved-versions --show-bin-path)/Portlane --portlane-self-test /tmp/Portlane-Icon-Gallery.png`. Inspect the native 1x/2x light/dark gallery, also available as the Portlane-Icon-Gallery Actions artifact.
+- In the actual app, compare all sidebar, creation-menu, SFTP, settings and toolbar glyphs at actual display size, in light/dark appearance and on Retina/non-Retina displays. Verify native menus, hover, keyboard and VoiceOver labels; arrows should remain naturally smaller in equal 16-point slots. Check narrow split panes for toolbar fit and scrolling tabs.
+- Exercise both directly visible split controls and Close Pane. With two panes, a split-direction click changes orientation rather than creating a third pane, as before. Verify SFTP auto-connect/reconnect, no Manual Login/Connect/Disconnect actions, SSH and serial behavior, vault/Touch ID and preferences are unchanged.
+- Verify build 40/version 0.2.28, universal macOS executable, signed DMG and DMG-only Release asset. The native build is not verified until CI completes.
+
+### Local v0.2.28 verification record
+
+Swift 6.2.1 Linux core package: 196 tests executed, 194 passed, 2 skipped (OpenSSH client/SFTP subsystem unavailable), 0 failures. Application Swift sources passed syntax parsing, not macOS type checking. All shell build scripts passed `bash -n`. The pinned Codicon input reproduced the generated Swift file byte for byte. Offline Cairo raster checks of the same original outlines at 1x/2x passed for all 42 glyphs (84 checks); this does not replace the native Core Graphics self-test. Original macOS Package.resolved was restored after the Linux-only package test. Native macOS universal build, packaging and GUI acceptance remain pending.

@@ -20,32 +20,46 @@ final class InterfaceIconMetricsTests: XCTestCase {
 }
 
 extension InterfaceIconMetricsTests {
-    private func points(_ glyph: InterfaceGlyph) -> [CGPoint] {
-        glyph.commands.compactMap { command in
-            switch command { case let .move(p), let .line(p): return p; default: return nil }
+    private func bounds(_ glyph: InterfaceGlyph) -> CGRect {
+        let p = glyph.commands.flatMap { command -> [CGPoint] in
+            switch command {
+            case let .move(p), let .line(p): return [p]
+            case let .quad(a,b): return [a,b]
+            case let .cubic(a,b,c): return [a,b,c]
+            case .close: return []
+            }
         }
+        let xs = p.map(\.x), ys = p.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
     }
-    func testDisclosurePathsHaveMatchingCenteredSourceBounds() {
+
+    func testDisclosureArtworkIsCompactInsideStandardSlot() {
         for glyph in InterfaceGlyph.allCases where glyph.isDisclosure {
-            let p = points(glyph)
-            let xs = p.map(\.x), ys = p.map(\.y)
-            XCTAssertEqual(max(xs.max()! - xs.min()!, ys.max()! - ys.min()!), 12)
-            XCTAssertEqual(xs.max()! + xs.min()!, 24)
-            XCTAssertEqual(ys.max()! + ys.min()!, 24)
+            let b = bounds(glyph)
+            XCTAssertEqual(glyph.canvas, 16)
+            XCTAssertLessThanOrEqual(max(b.width, b.height), 10.1)
+            XCTAssertLessThanOrEqual(min(b.width, b.height), 5.4)
+            XCTAssertLessThan(abs(b.midX - 8), 0.6)
+            XCTAssertLessThan(abs(b.midY - 8), 0.6)
         }
     }
-    func testDisclosureDirectionsAreRotationsNotRescalings() {
-        let down = points(.chevronDown)
-        XCTAssertEqual(points(.chevronUp), down.map { CGPoint(x: $0.x, y: 24 - $0.y) })
-        XCTAssertEqual(points(.chevronRight), down.map { CGPoint(x: $0.y, y: $0.x) })
-        XCTAssertEqual(points(.chevronLeft), down.map { CGPoint(x: 24 - $0.y, y: $0.x) })
+
+    func testDisclosureDirectionsPreserveNativeProportions() {
+        let up = bounds(.chevronUp), down = bounds(.chevronDown)
+        let left = bounds(.chevronLeft), right = bounds(.chevronRight)
+        XCTAssertEqual(up.width, down.width, accuracy: 0.06)
+        XCTAssertEqual(up.height, down.height, accuracy: 0.06)
+        XCTAssertEqual(left.width, right.width, accuracy: 0.06)
+        XCTAssertEqual(left.height, right.height, accuracy: 0.06)
+        XCTAssertEqual(up.width, left.height, accuracy: 0.06)
+        XCTAssertEqual(up.height, left.width, accuracy: 0.06)
     }
-    func testDisclosureIsSmallerThanActionEnvelope() {
-        for glyph in [InterfaceGlyph.chevronUp, .chevronDown, .chevronLeft, .chevronRight] {
-            XCTAssertEqual(glyph.canvas, 12)
-            XCTAssertEqual(glyph.stroke, 1.4)
-            XCTAssertEqual(glyph.paintedSpan, 9)
-            XCTAssertLessThan(glyph.canvas, InterfaceGlyph.actionCanvas)
-        }
+
+    func testFolderAndTerminalUseOriginalNativeGeometryWithoutInflation() {
+        let folder = bounds(.folder), open = bounds(.folderOpen), terminal = bounds(.terminal)
+        XCTAssertEqual(folder.width, terminal.width, accuracy: 0.06)
+        XCTAssertEqual(folder.height, open.height, accuracy: 0.06)
+        XCTAssertLessThan(folder.height, terminal.height)
+        XCTAssertLessThan(bounds(.chevronRight).height, folder.height)
     }
 }

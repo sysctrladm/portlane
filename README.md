@@ -1,16 +1,16 @@
-# Portlane 0.2.27 — Graphite & Mint
+# Portlane 0.2.28 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
 ## Build and update
 
-The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
+The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.27-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.28-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.27 - unified interface glyphs"
+git commit -m "Portlane v0.2.28 - Codicon interface migration"
 git push origin main
 ```
 
@@ -36,7 +36,7 @@ Right-click a folder → Delete Folder. Choose Delete folder and all contents (d
 
 ## Workspace
 
-- Graphite & Mint by default: mint workspace title and active tabs, muted sage closed folders, accent-colored open folders, gray secondary controls, amber warnings and red errors. Native SF Symbols. No plug icons.
+- Graphite & Mint by default: mint workspace title and active tabs, muted sage closed folders, accent-colored open folders, gray secondary controls, amber warnings and red errors. Microsoft Codicons for ordinary interface artwork. Native Touch ID and application branding remain separate.
 - Click a host once to select, double-click to connect, or use its context menu. A mint terminal icon indicates a running SSH process, **not proof that SSH authentication has finished**. SFTP mint indicates a completed protocol handshake.
 - Sort menu: A–Z, Z–A, added order, recently opened, manual. Folders remain above hosts. In manual mode, drag a host onto a host to insert before it, onto a folder to move it inside, or into the root area. Drag folders onto sibling folders to reorder them. Added order for old workspaces is inferred from pre-update storage order, not original creation timestamps.
 - Quick Connect (`Command-K`): accepts `ssh username@address`, `username@address`, bare host and optional `-p port`. Does not run shell commands. Saving a quick connection is optional.
@@ -204,3 +204,9 @@ A single typed vector registry supplies all ordinary action, folder, menu and di
 ### v0.2.27 revised build (39): SFTP connection lifecycle
 
 SFTP starts automatically on first display of a new tab. The toolbar retains Hidden Files, progress/status and Reconnect only after an unsuccessful or ended connection. Closing the tab ends the transport; the standalone Connect, Disconnect and Manual Login actions are removed. A failed connection remains failed even after dismissing unrelated file-operation errors. Connection details are shown inline. Cancel an authentication prompt or close the tab to stop opening; cancelling an existing-vault unlock retains the prior close-tab policy. Reconnect uses the same current-profile lookup and validation as SSH (including rejecting deleted or serial-converted profiles), creates a fresh session only after previous transport and queued work have finished, and preserves the local directory and Hidden Files setting. The remote browser starts again at the server's initial directory with no stale selection. Saved-password delivery, host-key checks and post-authentication password updates are unchanged. Transfer cancellation and interrupted connections do not replay operations; inspect incomplete destination files or folders before manually retrying. Normal connected file-operation failures retain their existing notice behavior. Native macOS GUI and authentication acceptance remain required. Marketing version remains 0.2.27; the internal bundle build is 39. The release workflow will not replace an already published v0.2.27 release.
+
+## v0.2.28 — Microsoft Codicons (build 40)
+
+Replaces the locally drawn Lucide/Feather-style interface glyphs with 42 genuine Microsoft Codicon outlines. The native 16-point grid is preserved; no per-icon painted-span normalization, rounded-stroke overrides, font baselines or mixed ordinary icon packs. `PortlaneIcon` and native AppKit menu templates use the same filled vector commands. Workspace and SFTP folders share the same closed/open family; disclosure arrows occupy the same 16-point slot with naturally smaller artwork. Toolbars retain 28-point targets. Both split directions have visible, separately accessible controls; Close Pane appears only when two panes exist and invokes the existing action. The prior v0.2.27 revised-build SFTP lifecycle, connection handling and all application artwork are retained.
+
+The bundled Swift path data is derived offline from a Codicon font with internal version 1.11; the input SHA-256, attribution and conversion method are recorded in Resources/InterfaceIcons-LICENSE.txt. No font file, runtime network request or new build dependency is required. The optional generator is for maintenance only. The native CI self-test checks 1x/2x raster geometry and menu template representations and uploads a separate review gallery as an Actions artifact, not a Release asset. Final macOS layout, color and interaction acceptance remains required.
