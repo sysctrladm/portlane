@@ -302,7 +302,7 @@ final class AppState: ObservableObject {
                 return (session, pane.id)
             }
         }
-        for (session, paneID) in affected { close(session, in: paneID) }
+        for (session, paneID) in affected { removeSession(session.id, in: paneID) }
         if let id = selectedHost, hostIDs.contains(id) { selectedHost = nil }
         for id in hostIDs { lastOpened.removeValue(forKey: id.uuidString) }
         UserDefaults.standard.set(lastOpened, forKey: "lastOpened")
@@ -389,14 +389,7 @@ final class AppState: ObservableObject {
               request.matches(paneID: panes[i].id, sessionIDs: panes[i].sessions.map(\.id)) else { return }
         switch request.target {
         case let .tab(id, _):
-            guard let j = panes[i].sessions.firstIndex(where: { $0.id == id }) else { return }
-            var updated = panes
-            let selection = WorkspaceCloseRequest.selectionAfterClosing(id, selected: updated[i].selected, orderedIDs: updated[i].sessions.map(\.id))
-            let session = updated[i].sessions.remove(at: j)
-            updated[i].selected = selection
-            observers.removeValue(forKey: id)
-            panes = updated
-            stopSession(session)
+            removeSession(id, in: request.paneID)
         case .pane:
             guard panes.count > 1 else { return }
             var updated = panes
@@ -406,6 +399,19 @@ final class AppState: ObservableObject {
             if activePane == closing.id { activePane = updated.first?.id }
             for session in closing.sessions { stopSession(session) }
         }
+    }
+    // Internal cleanup is already authorized (confirmed close, confirmed host/folder
+    // deletion, or cancelled authentication). Never open another confirmation here.
+    private func removeSession(_ id: UUID, in paneID: UUID) {
+        guard let i = panes.firstIndex(where: { $0.id == paneID }),
+              let j = panes[i].sessions.firstIndex(where: { $0.id == id }) else { return }
+        var updated = panes
+        let selection = WorkspaceCloseRequest.selectionAfterClosing(id, selected: updated[i].selected, orderedIDs: updated[i].sessions.map(\.id))
+        let session = updated[i].sessions.remove(at: j)
+        updated[i].selected = selection
+        observers.removeValue(forKey: id)
+        panes = updated
+        stopSession(session)
     }
     func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminalIfLoaded != nil && $0.terminalIfLoaded === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
     func closeSelected() { if let s = selectedSession,let p = activePane { requestClose(s,in:p) } }
@@ -426,7 +432,7 @@ final class AppState: ObservableObject {
             self.pendingSessionUpdates.remove(id)
             guard let session else{return}
             guard let pane=self.panes.first(where:{$0.sessions.contains(where:{$0.id==session.id})}) else{return}
-            if session.cancelled || session.files?.unlockCancelled == true {self.close(session,in:pane.id)}
+            if session.cancelled || session.files?.unlockCancelled == true {self.removeSession(session.id, in: pane.id)}
             else {self.objectWillChange.send()}
         }
     } }
