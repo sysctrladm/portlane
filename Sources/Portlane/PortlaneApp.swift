@@ -26,11 +26,11 @@ private struct SFTPCommands: Commands {
             Button("Upload Selected Items…") {
                 if let files { NotificationCenter.default.post(name: .portlaneUpload, object: files) }
             }.keyboardShortcut(ShortcutPreferences(stored: storedShortcuts).binding(for: .upload).keyboardShortcut)
-                .disabled(files.map { !$0.connected || $0.busy || $0.localSelection.isEmpty } ?? true)
+                .disabled(files.map { !$0.connected || $0.busy || $0.localLoading || $0.localSelection.isEmpty } ?? true)
             Button("Download Selected Items…") {
                 if let files { NotificationCenter.default.post(name: .portlaneDownload, object: files) }
             }.keyboardShortcut(ShortcutPreferences(stored: storedShortcuts).binding(for: .download).keyboardShortcut)
-                .disabled(files.map { !$0.connected || $0.busy || $0.remoteSelection.isEmpty } ?? true)
+                .disabled(files.map { !$0.connected || $0.busy || $0.localLoading || $0.remoteSelection.isEmpty } ?? true)
             Divider()
             Button(files?.showHiddenFiles == true ? "Hide Hidden Files" : "Show Hidden Files") {
                 guard let files, let window = NSApp.keyWindow,

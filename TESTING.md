@@ -249,3 +249,14 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 ## v0.2.21 backend recovery (macOS acceptance)
 
 Use a disposable workspace and exported encrypted backup. Verify an interruption before/after the active commit recovers the correct backup without automatically rolling back the vault. Test queued host deletion while locked, restart, unlock, and check that live matching identities are not removed. Cancel SSH/SFTP while configuration inspection is pending and verify no process launches. Change a host password while a launch is pending and verify stale brokers are discarded. Exercise Touch ID enable/disable, and a server with nonstandard SSH trust settings. With a disposable SFTP directory, test upload success, existing target, interruption, local source modification, and incomplete hidden staging files. Do not test crash or transfer failure on production credentials/files. Native CI and hardware acceptance still required.
+
+## v0.2.22 native acceptance
+
+1. Open a slow SSH connection; opening remains amber, and a pending spinner stays visible until process launch. Cancel unlock and ensure the tab disappears. Reconnect and verify new session ID.
+2. Close an active serial tab and immediately try opening the same device: the previous process must exit before reuse. Check close-pane and reconnect too.
+3. Open SFTP with a large local directory; navigate and refresh, check that only the latest listing appears, and attempt transfer during a listing. Test local and remote selection, hidden files, and shortcut enablement.
+4. Open a host editor and trigger an asynchronous workspace notice; the editor should remain until dismissed, then show the notice. Test all nine workspace sheet routes and Escape.
+5. Enable diagnostic logging, open SSH, serial, SFTP and Test Connection sessions, then search/copy/export by random session ID. Verify old logs are still readable and no endpoint or credentials are recorded.
+6. Compare memory and UI responsiveness with many tabs and a large SFTP transfer. Verify scrollback remains intact when switching tabs and VoiceOver reads session status.
+
+Native GUI, hardware, and performance tests require macOS; core unit tests do not establish GUI behavior or measured speedups.

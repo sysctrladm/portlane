@@ -16,7 +16,7 @@ public enum LogLevel: Int, Codable, CaseIterable { case error, warning, info, de
 public enum DiagnosticEvent: String, Codable, CaseIterable {
     case loggingEnabled, loggingDisabled, applicationStarted, applicationStopped
     case workspaceLoaded, workspaceLoadFailed, workspaceSaved, workspaceSaveFailed
-    case sshStarted, sshExited, sshStartFailed, localStarted, localExited, localStartFailed
+    case sshOpening, sshStarted, sshExited, sshStartFailed, localStarted, localExited, localStartFailed
     case serialStarted, serialConnected, serialExited, serialStartFailed, serialPortTestPassed, serialPortTestFailed, serialBreakRequested
     case sshTestStarted, sshTestPassed, sshTestFailed, sshTestCancelled
     case sftpStarted, sftpConnected, sftpExited, sftpFailed, sftpTransferStarted, sftpTransferCompleted, sftpTransferFailed, sftpTransferCancelled, sftpOperationFailed
@@ -72,8 +72,10 @@ public struct DiagnosticRecord: Codable, Equatable {
     public let level: LogLevel
     public let event: DiagnosticEvent
     public let code: Int?
-    public init(date: Date = Date(), level: LogLevel, event: DiagnosticEvent, code: Int? = nil) {
-        self.date = date; self.level = level; self.event = event; self.code = code
+    /// Ephemeral random connection ID, never a saved host ID or endpoint.
+    public let sessionID: UUID?
+    public init(date: Date = Date(), level: LogLevel, event: DiagnosticEvent, code: Int? = nil, sessionID: UUID? = nil) {
+        self.date = date; self.level = level; self.event = event; self.code = code; self.sessionID = sessionID
     }
 }
 /// Thread-safe local log store. Each file is bounded, with age and total-size pruning.

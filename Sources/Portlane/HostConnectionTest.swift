@@ -14,7 +14,7 @@ final class HostConnectionTest: ObservableObject {
 
     func reset() {
         job?.cancel()
-        if running && job != nil { Diagnostics.shared.record(.sshTestCancelled,.debug) }
+        if running,let job { Diagnostics.shared.record(.sshTestCancelled,.debug,sessionID:job.id) }
         serialTestID=nil
         job = nil
         result = .idle
@@ -24,8 +24,8 @@ final class HostConnectionTest: ObservableObject {
         reset(); let id=UUID();serialTestID=id;result = .testing
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let outcome:Result
-            do { try profile.testPort();outcome = .success;Diagnostics.shared.record(.serialPortTestPassed) }
-            catch {outcome = .failed(error.localizedDescription);Diagnostics.shared.record(.serialPortTestFailed,.error,code:(error as NSError).code)}
+            do { try profile.testPort();outcome = .success;Diagnostics.shared.record(.serialPortTestPassed,sessionID:id) }
+            catch {outcome = .failed(error.localizedDescription);Diagnostics.shared.record(.serialPortTestFailed,.error,code:(error as NSError).code,sessionID:id)}
             DispatchQueue.main.async { [weak self] in guard let self,self.serialTestID==id else{return};self.serialTestID=nil;self.result=outcome }
         }
     }
@@ -40,13 +40,13 @@ final class HostConnectionTest: ObservableObject {
                     let secret=try password ?? (useSaved && host.passwordPrompt != nil ? Credentials.password(for:host,standardTrust:standard):nil)
                     guard self.job === current else{return}
                     guard let helper=Bundle.main.executableURL?.path else {throw HostError.invalid("Missing SSH authentication helper.")}
-                    Diagnostics.shared.record(.sshTestStarted)
+                    Diagnostics.shared.record(.sshTestStarted,sessionID:current.id)
                     DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                         let outcome=current.run(host:host,password:secret,helper:helper)
                         DispatchQueue.main.async { [weak self] in
                             guard let self,self.job === current else{return}
                             self.job=nil;self.result=outcome
-                            if outcome == .success {Diagnostics.shared.record(.sshTestPassed)} else if case .failed = outcome {Diagnostics.shared.record(.sshTestFailed,.error)}
+                            if outcome == .success {Diagnostics.shared.record(.sshTestPassed,sessionID:current.id)} else if case .failed = outcome {Diagnostics.shared.record(.sshTestFailed,.error,sessionID:current.id)}
                         }
                     }
                 } catch {if self.job === current {self.fail(error.localizedDescription)}}
@@ -57,6 +57,7 @@ final class HostConnectionTest: ObservableObject {
 }
 
 private final class ProbeJob {
+    let id=UUID()
     private let lock = NSLock()
     private var cancelled = false
     func cancel() { lock.lock(); cancelled = true; lock.unlock() }
@@ -90,6 +91,7 @@ private final class ProbeJob {
             env["SSH_ASKPASS_REQUIRE"] = "force"
             env["PORTLANE_ASKPASS"] = "1"
             env["PORTLANE_ASKPASS_CONNECTION_TEST"] = "1"
+            env["PORTLANE_DIAGNOSTIC_SESSION"] = id.uuidString
             if let password, !password.isEmpty {
                 guard let expected = host.passwordPrompt else {
                     throw HostError.invalid("Automatic password entry requires a direct connection and username. Clear the password to enter it interactively.")

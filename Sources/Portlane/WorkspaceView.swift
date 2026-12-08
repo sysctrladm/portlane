@@ -23,6 +23,10 @@ struct ToolButton: View {
     @Environment(\.isEnabled) private var enabled
     var body: some View { Button(action:action) { SidebarGlyph(symbol:symbol,color:color).frame(width:30,height:28).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
+private enum WorkspaceDialogRoute: String, Identifiable {
+    case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, notice
+    var id: String { rawValue }
+}
 struct WorkspaceView: View {
     @ObservedObject var state:AppState
     @AppStorage(ShortcutPreferences.storageKey) private var storedShortcuts = "{}"
@@ -54,9 +58,14 @@ struct WorkspaceView: View {
     @State private var confirmSnippet:Snippet?
     @State private var pendingCommand: String?
     @State private var pendingSession: Session?
+    @State private var dialogGate = DialogRouteGate<WorkspaceDialogRoute>()
+    @State private var dialogRoute: WorkspaceDialogRoute?
     private var c:Chrome { Chrome(light:light,accent:accent) }
     var body: some View {
-        workspaceDialogs
+        workspaceLayout
+            .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route) }
+            .onAppear { reconcileDialogs() }
+            .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }
             .onChange(of:light){_,_ in state.applyAppearance()}
             .onChange(of:fontSize){_,_ in state.applyAppearance()}
@@ -100,54 +109,61 @@ struct WorkspaceView: View {
         }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
         .frame(minWidth:750,minHeight:480).buttonStyle(PortlaneButtonStyle())
     }
-    private var workspaceSheets: some View {
-        workspaceLayout
-        .sheet(isPresented:$state.quickConnect){QuickConnectView(state:state)}
-        .sheet(item:$state.editing){host in HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)})}
-        .sheet(isPresented: $state.newFolder) { PortlaneNewFolderDialog { try state.addFolder($0) } }
-        .sheet(isPresented:$state.newSnippet){ VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(20).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))}
+    private var pendingDialogs: [WorkspaceDialogRoute] {
+        var result: [WorkspaceDialogRoute] = []
+        if state.quickConnect {result.append(.quickConnect)}
+        if state.editing != nil {result.append(.editHost)}
+        if state.newFolder {result.append(.newFolder)}
+        if state.newSnippet {result.append(.newScript)}
+        if confirmHost != nil {result.append(.deleteHost)}
+        if confirmFolder != nil {result.append(.deleteFolder)}
+        if confirmSnippet != nil {result.append(.deleteScript)}
+        if pendingCommand != nil {result.append(.sendCommands)}
+        if state.error != nil {result.append(.notice)}
+        return result
     }
-    private var workspaceDeletionDialogs: some View {
-        workspaceSheets
-            .sheet(isPresented: Binding(get: { confirmHost != nil }, set: { if !$0 { confirmHost = nil } })) {
-                if let h = confirmHost {
-                    PortlaneDeleteHostDialog(host: h, cancel: { confirmHost = nil }, confirm: { remove in
-                            confirmHost = nil; state.delete(h, deleteCredentials: remove)
-                        })
-                }
-            }
-            .sheet(isPresented: Binding(get: { confirmFolder != nil }, set: { if !$0 { confirmFolder = nil } })) {
-                if let f = confirmFolder {
-                    PortlaneDeleteFolderDialog(path: f, workspace: state.workspace,
-                        cancel: { confirmFolder = nil }, confirm: { mode, remove in
-                            confirmFolder = nil
-                            state.deleteFolder(f, mode: mode, deleteCredentials: remove)
-                        })
-                }
-            }
-            .sheet(isPresented: Binding(get: { confirmSnippet != nil }, set: { if !$0 { confirmSnippet = nil } })) {
-                if let snippet = confirmSnippet {
-                    PortlaneConfirmationDialog(title: "Delete Script?", message: snippet.name,
-                        confirmTitle: "Delete", destructive: true, cancel: { confirmSnippet = nil }, confirm: {
-                            confirmSnippet = nil; state.saveSnippets(state.snippets.filter { $0.id != snippet.id })
-                        })
-                }
-            }
+    private func reconcileDialogs() {
+        if let active=dialogGate.active {
+            if !pendingDialogs.contains(active) {dialogRoute=nil}
+        } else if let next=dialogGate.next(pendingDialogs) {dialogRoute=next}
     }
     private func clearPendingCommand() { pendingCommand = nil; pendingSession = nil }
-    private var workspaceDialogs: some View {
-        workspaceDeletionDialogs
-            .sheet(isPresented: Binding(get: { state.error != nil }, set: { if !$0 { state.error = nil } })) {
-                PortlaneNoticeDialog(title: "Portlane", message: state.error ?? "", close: { state.error = nil })
+    private func finishDialog() {
+        // Clear only the dismissed request; a new notice must not dismiss an editor.
+        if let route=dialogGate.active {
+            switch route {
+            case .quickConnect:state.quickConnect=false
+            case .editHost:state.editing=nil
+            case .newFolder:state.newFolder=false
+            case .newScript:state.newSnippet=false;snippetError=nil
+            case .deleteHost:confirmHost=nil
+            case .deleteFolder:confirmFolder=nil
+            case .deleteScript:confirmSnippet=nil
+            case .sendCommands:clearPendingCommand()
+            case .notice:state.error=nil
             }
-            .sheet(isPresented: Binding(get: { pendingCommand != nil }, set: { if !$0 { clearPendingCommand() } })) {
-                PortlaneConfirmationDialog(title: "Send Commands To Terminal?",
-                    message: "Target: \(pendingSession?.title ?? "terminal"). Confirm that the target is at a shell prompt. Commands will execute immediately.",
-                    confirmTitle: "Send", destructive: true, cancel: clearPendingCommand, confirm: {
-                        if let command = pendingCommand, let session=pendingSession, session.canSend {session.stage(command)}
-                        clearPendingCommand()
-                    })
-            }
+        }
+        dialogRoute=nil;dialogGate.dismissed()
+        DispatchQueue.main.async {reconcileDialogs()}
+    }
+    @ViewBuilder private func dialogContent(_ route:WorkspaceDialogRoute) -> some View {
+        switch route {
+        case .quickConnect: QuickConnectView(state:state)
+        case .editHost:
+            if let host=state.editing {HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)})}
+        case .newFolder: PortlaneNewFolderDialog {try state.addFolder($0)}
+        case .newScript:
+            VStack(alignment:.leading,spacing:12){Text("New Script").font(.headline); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Script Commands"); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(20).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
+        case .deleteHost:
+            if let h=confirmHost {PortlaneDeleteHostDialog(host:h,cancel:{confirmHost=nil},confirm:{remove in confirmHost=nil;state.delete(h,deleteCredentials:remove)})}
+        case .deleteFolder:
+            if let f=confirmFolder {PortlaneDeleteFolderDialog(path:f,workspace:state.workspace,cancel:{confirmFolder=nil},confirm:{mode,remove in confirmFolder=nil;state.deleteFolder(f,mode:mode,deleteCredentials:remove)})}
+        case .deleteScript:
+            if let snippet=confirmSnippet {PortlaneConfirmationDialog(title:"Delete Script?",message:snippet.name,confirmTitle:"Delete",destructive:true,cancel:{confirmSnippet=nil},confirm:{confirmSnippet=nil;state.saveSnippets(state.snippets.filter{$0.id != snippet.id})})}
+        case .notice: PortlaneNoticeDialog(title:"Portlane",message:state.error ?? "",close:{state.error=nil})
+        case .sendCommands:
+            PortlaneConfirmationDialog(title:"Send Commands To Terminal?",message:"Target: \(pendingSession?.title ?? "terminal"). Confirm that the target is at a shell prompt. Commands will execute immediately.",confirmTitle:"Send",destructive:true,cancel:clearPendingCommand,confirm:{if let command=pendingCommand,let session=pendingSession,session.canSend {session.stage(command)};clearPendingCommand()})
+        }
     }
     var sidebarView: some View {
         GeometryReader { geometry in
@@ -521,10 +537,10 @@ struct FolderRow<Content: View>: View {
 struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
-    private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.started && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
-    var body:some View{HStack(spacing:8){Color.clear.frame(width:10).accessibilityHidden(true);SidebarGlyph(symbol:host.serial == nil ? "terminal":"portlane.console",color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
+    private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
+    var body:some View{HStack(spacing:8){Color.clear.frame(width:10).accessibilityHidden(true);SidebarGlyph(symbol:host.serial == nil ? "terminal":"portlane.console",color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
 }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? "portlane.console" : session.isSFTP ? "folder":"terminal",color:session.ended ? c.muted : session.isSerial ? (session.serialReady ? c.green:c.amber) : session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close Session").accessibilityLabel("Close Session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
+struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? "portlane.console" : session.isSFTP ? "folder":"terminal",color:session.phase == .failed ? c.red : session.phase == .disconnected ? c.muted : session.phase == .connected || session.phase == .running ? c.green:c.amber);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(session.title).accessibilityValue(session.phase.title).accessibilityAddTraits(selected ? .isSelected : []);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close Session").accessibilityLabel("Close Session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome
@@ -533,17 +549,17 @@ struct SessionContent: View {
         if let error = session.startupError { return error }
         if session.ended {
             if session.isSerial && (session.exitCode ?? 0) != 0 { return "Serial connection failed or disconnected. See terminal output." }
-            if session.exitCode == 255 { return "SSH connection failed. See terminal output for details." }
+            if session.host != nil && !session.isSerial && session.exitCode == 255 { return "SSH connection failed. See terminal output for details." }
             return "Session ended" + (session.exitCode.map{" (exit \($0))"} ?? "")
         }
-        if !session.started || (session.isSerial && !session.serialReady) { return "Opening session…" }
-        return "Session running"
+        if session.phase == .pending || session.phase == .opening { return "Opening Session…" }
+        return session.phase.title
     }
     var body: some View {
         VStack(spacing:0) {
-            if !session.started || session.ended || (session.isSerial && !session.serialReady) {
+            if session.phase == .pending || session.phase == .opening || session.ended {
             HStack(spacing:7) {
-                if !session.started && !session.ended { ProgressView().controlSize(.mini) }
+                if !session.ended { ProgressView().controlSize(.mini).accessibilityLabel("Opening Session") }
                 Image(systemName:session.ended ? "info.circle" : "terminal").foregroundStyle(c.muted)
                 Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
                 Spacer(minLength:4)

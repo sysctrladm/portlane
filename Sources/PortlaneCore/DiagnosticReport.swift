@@ -32,6 +32,6 @@ public enum DiagnosticReport {
         try PrivateFile.write(Data("Portlane diagnostic report. \(count) retained structured events. No credentials, endpoints, terminal output, commands or file names are collected.\n".utf8), to: directory.appendingPathComponent("report-summary.txt"))
     }
     public static func line(_ r: DiagnosticRecord, timestamp: ISO8601DateFormatter = ISO8601DateFormatter()) -> String {
-        "\(timestamp.string(from: r.date))  \(r.level.consoleTitle)  \(r.event.component.uppercased())  \(r.event.message) [\(r.event.rawValue)]" + (r.code.map { " (code \($0))" } ?? "")
+        "\(timestamp.string(from: r.date))  \(r.level.consoleTitle)  \(r.event.component.uppercased())  \(r.event.message) [\(r.event.rawValue)]" + (r.code.map { " (code \($0))" } ?? "") + (r.sessionID.map { " [session \($0.uuidString)]" } ?? "")
     }
 }

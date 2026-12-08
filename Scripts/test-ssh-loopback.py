@@ -6,6 +6,7 @@ import os
 import pathlib
 import pwd
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -42,6 +43,7 @@ AllowTcpForwarding no
 X11Forwarding no
 PermitTunnel no
 LogLevel ERROR
+Subsystem sftp internal-sftp
 ''')
     prefix = [] if os.geteuid() == 0 else ['/usr/bin/sudo', '-n']
     with (root/'server.log').open('w+') as log:
@@ -58,12 +60,13 @@ LogLevel ERROR
                     time.sleep(.1)
             else:
                 raise RuntimeError('Isolated sshd startup timed out')
-            def connect(key='client'):
-                return subprocess.run([SSH, '-F', '/dev/null', '-T', '-p', str(port), '-i', str(root/key),
+            def options(key='client'):
+                return [SSH, '-F', '/dev/null', '-T', '-p', str(port), '-i', str(root/key),
                     '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
                     '-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
-                    '-o', f'UserKnownHostsFile={hostfile}', '-o', 'UpdateHostKeys=no',
-                    '-l', user, '127.0.0.1', 'true'], capture_output=True, text=True, timeout=12)
+                    '-o', f'UserKnownHostsFile={hostfile}', '-o', 'UpdateHostKeys=no']
+            def connect(key='client', extra=()):
+                return subprocess.run(options(key)+list(extra)+['-l', user, '127.0.0.1', 'true'], capture_output=True, text=True, timeout=12)
             def pin(key):
                 fields=(root/(key+'.pub')).read_text().split()
                 hostfile.write_text(f'[127.0.0.1]:{port} {fields[0]} {fields[1]}\n')
@@ -72,12 +75,28 @@ LogLevel ERROR
             pin('server')
             result=connect()
             assert result.returncode == 0, result.stderr
-            result=connect('other')
+            # Exercise actual OpenSSH post-authentication callback timing.
+            marker=root/'authenticated'
+            callback=['-o','PermitLocalCommand=yes','-o',f'LocalCommand=/usr/bin/touch {marker}']
+            result=connect('other', callback)
             assert result.returncode != 0 and 'Permission denied' in result.stderr, result.stderr
+            assert not marker.exists(), 'Post-authentication callback ran for rejected credentials'
+            result=connect(extra=callback)
+            assert result.returncode == 0 and marker.exists(), result.stderr
+            # Hashed trust records must work in the actual native handshake.
+            subprocess.run([KEYGEN,'-H','-f',str(hostfile)],check=True,capture_output=True,timeout=10)
+            assert hostfile.read_text().startswith('|1|')
+            assert connect().returncode == 0
+            # The same isolated trust policy must support the SFTP v3 subsystem.
+            result=subprocess.run(options()+['-s','-l',user,'127.0.0.1','sftp'],input=struct.pack('>IBI',5,1,3),capture_output=True,timeout=12)
+            assert result.returncode == 0 and len(result.stdout)>=9, result.stderr
+            length,kind,version=struct.unpack('>IBI',result.stdout[:9])
+            assert length>=5 and kind==2 and version==3 and len(result.stdout)>=4+length, result.stdout[:32]
+
             pin('other')
             result=connect()
             assert result.returncode != 0 and 'REMOTE HOST IDENTIFICATION HAS CHANGED' in result.stderr, result.stderr
-            print('Native loopback SSH: unknown key rejected, pinned key accepted, wrong client key rejected, changed key rejected.')
+            print('Native loopback SSH: unknown key rejected, pinned key accepted, wrong client key rejected, changed key rejected; hashed trust, post-authentication callback and SFTP v3 negotiation verified.')
         except Exception:
             log.seek(0)
             print(log.read()[-4000:])

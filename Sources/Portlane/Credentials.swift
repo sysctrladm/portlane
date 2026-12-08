@@ -56,7 +56,7 @@ enum Credentials {
         try LocalVault.shared.deferRemoval(host.credentialAccount)
         if workspaceVerified {try LocalVault.shared.pruneObsolete(liveAccounts)}
     }
-    static func broker(for host:PortlaneCore.Host,useSaved:Bool,standardTrust:Bool)throws->PasswordBroker? {
+    static func broker(for host:PortlaneCore.Host,useSaved:Bool,standardTrust:Bool,sessionID:UUID?=nil)throws->PasswordBroker? {
         guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardTrust else{return nil}
         let existed=LocalVault.shared.created
         let accepted=try LocalVault.shared.ensureUnlocked(createIfMissing:true)
@@ -67,12 +67,12 @@ enum Credentials {
         let stagedPassword = staged.take(for:account,now:ProcessInfo.processInfo.systemUptime)
         let draft = useSaved ? stagedPassword : nil
         let secret=try draft ?? (useSaved ? LocalVault.shared.password(account):nil)
-        Diagnostics.shared.record(secret == nil ? .credentialMissing:.credentialFound,.debug)
+        Diagnostics.shared.record(secret == nil ? .credentialMissing:.credentialFound,.debug,sessionID:sessionID)
         return try PasswordBroker(password:secret,expected:expected,saveInitial:draft != nil,onAuthenticated:{candidate in
             DispatchQueue.main.async {
                 guard accounts.contains(account),LocalVault.shared.epoch==epoch,revisions[account]==revision else{return}
                 do {try LocalVault.shared.save(candidate,account:account);revisions[account]=UUID()}
-                catch {Diagnostics.shared.record(.credentialWriteFailed,.error);PortlaneModal.notice(title:"Password Not Saved",message:"SSH authentication succeeded, but the vault could not save the password. The connection remains open.")}
+                catch {Diagnostics.shared.record(.credentialWriteFailed,.error,sessionID:sessionID);PortlaneModal.notice(title:"Password Not Saved",message:"SSH authentication succeeded, but the vault could not save the password. The connection remains open.")}
             }
         })
     }

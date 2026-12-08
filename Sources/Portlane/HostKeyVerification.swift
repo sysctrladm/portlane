@@ -92,7 +92,8 @@ enum HostKeyVerification {
             try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             let now=Date().timeIntervalSince1970
             let name="events-\(Int(now/86400))-"+String(format:"%020.0f",now*1_000_000)+"-"+UUID().uuidString+".jsonl"
-            var data=try JSONEncoder().encode(DiagnosticRecord(level:level,event:event));data.append(10)
+            let sessionID=ProcessInfo.processInfo.environment["PORTLANE_DIAGNOSTIC_SESSION"].flatMap(UUID.init(uuidString:))
+            var data=try JSONEncoder().encode(DiagnosticRecord(level:level,event:event,sessionID:sessionID));data.append(10)
             try PrivateFile.write(data,to:dir.appendingPathComponent(name))
         } catch { /* Diagnostic failure must not change the SSH trust decision. */ }
     }

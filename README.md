@@ -1,4 +1,4 @@
-# Portlane 0.2.21 — Graphite & Mint
+# Portlane 0.2.22 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.21-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.22-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.21 - backend recovery and transfer safety"
+git commit -m "Portlane v0.2.22 - performance and quality"
 git push origin main
 ```
 
@@ -170,3 +170,13 @@ Toolbar glyphs use the shared 15 × 14 pt optical bounds in an 18 × 18 pt slot.
 - SSH and SFTP configuration lookup and saved-password Test Connection preflight run on worker queues. No persistent trust cache; isolated password connections recheck standard trust before launching. Closing a pending connection or changing the credential epoch/revision discards the pending launch. Native authentication and final vault file commits still use the main thread. Touch ID setting changes derive the master-password key on a worker before native enclave operations.
 - Uploads use exclusive random `.portlane-*.part` names in the destination directory and check local source metadata and remote handle attributes before standard SFTP v3 rename. A compliant server refuses to rename over an existing destination. Remote pathname substitution remains possible under v3; servers that omit required file attributes may fail conservatively. Failed staging files are never automatically deleted: enable Hidden Files and inspect the destination before retrying. An interrupted rename can have an uncertain result.
 - Automatic DMG-only release workflow and vault encryption format are unchanged. Quick Connect credential lookup by endpoint, remaining synchronous storage operations, hardware Touch ID, and full native GUI integration/stress testing remain follow-up work.
+
+## v0.2.22 performance and quality
+
+- Allocate terminal views only when needed; SFTP tabs no longer allocate a SwiftTerm buffer. Preserve existing scrollback settings and terminal history.
+- Coalesce session notifications and exclude SFTP file/progress counters from workspace-wide updates.
+- Use explicit opening, process-running, connected and failed states. An SSH process running is not proof of successful authentication. Closed serial sessions retain ownership until the process exit callback.
+- Local directory enumeration runs off the main thread; stale results are discarded, and local file actions are disabled while listing.
+- Coordinate workspace sheets through one presentation route; queue native notices without timer polling. Settings and separate SSH helper dialogs remain distinct.
+- Optional random session IDs correlate structured diagnostic events, including Test Connection; old logs remain readable. No endpoint, host UUID or credential is added.
+- Add session/tab accessibility labels and status values. No new dependencies.

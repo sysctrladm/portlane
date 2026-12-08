@@ -22,7 +22,12 @@ struct FileRow: Identifiable, Equatable {
     var sizeText:String { directory ? "—" : size.map{ByteCountFormatter.string(fromByteCount:Int64(clamping:$0),countStyle:.file)} ?? "—" }
 }
 final class FileWorkspace: ObservableObject {
-    let host:PortlaneCore.Host; let id=UUID()
+    let host:PortlaneCore.Host; let id=UUID(); let sessionID:UUID
+    private func record(_ event:DiagnosticEvent,_ level:LogLevel = .info,code:Int?=nil){Diagnostics.shared.record(event,level,code:code,sessionID:sessionID)}
+    @Published private(set) var localLoading=false
+    private let localQueue=DispatchQueue(label:"com.portlane.sftp.local",qos:.userInitiated)
+    private var localRequest=LatestRequest()
+    var summary:FileSessionSummary { .init(phase:.files(connected:connected,busy:busy,failed:failure != nil),busy:busy,localLoading:localLoading,hasLocalSelection:!localSelection.isEmpty,hasRemoteSelection:!remoteSelection.isEmpty,hidden:showHiddenFiles,cancelled:unlockCancelled) }
     @Published var localPath=NSHomeDirectory(); @Published var remotePath="."
     @Published var local:[FileRow]=[]; @Published var remote:[FileRow]=[]
     @Published var localSelection=Set<String>(); @Published var remoteSelection=Set<String>()
@@ -43,18 +48,32 @@ final class FileWorkspace: ObservableObject {
     private var cancellation=TransferCancellation()
     private var retiringProcess:Process?; private var process:Process?; private var broker:PasswordBroker?; private var client:SFTPClient?
     private var generation=UUID(); private var stderrPipe:Pipe?; private var diagnostics=""
-    init(host:PortlaneCore.Host){self.host=host;let configured=UserDefaults.standard.string(forKey:"sftpLocalDirectory") ?? NSHomeDirectory();localPath=(configured as NSString).expandingTildeInPath;loadLocal(localPath)}
-    private func localRows(_ path:String)throws->[FileRow] {
+    init(host:PortlaneCore.Host,sessionID:UUID=UUID()){self.host=host;self.sessionID=sessionID;let configured=UserDefaults.standard.string(forKey:"sftpLocalDirectory") ?? NSHomeDirectory();localPath=(configured as NSString).expandingTildeInPath;loadLocal(localPath)}
+    private static func localRows(_ path:String)throws->[FileRow] {
         let keys:Set<URLResourceKey>=[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]
         return try FileManager.default.contentsOfDirectory(at:URL(fileURLWithPath:path),includingPropertiesForKeys:Array(keys)).map { u in
             let a=try u.resourceValues(forKeys:keys)
             return FileRow(name:u.lastPathComponent,size:a.fileSize.map{UInt64(max(0,$0))},directory:a.isDirectory == true,regular:a.isRegularFile == true,symlink:a.isSymbolicLink == true,modified:a.contentModificationDate,mode:((try? FileManager.default.attributesOfItem(atPath:u.path))?[.posixPermissions] as? NSNumber)?.uint32Value)
         }.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}
     }
-    func loadLocal(_ path:String){do{let expanded=(path as NSString).expandingTildeInPath;let rows=try localRows(expanded);localPath=URL(fileURLWithPath:expanded).standardizedFileURL.path;local=rows;localSelection=[]}catch{failure=error.localizedDescription}}
+    func loadLocal(_ path:String){
+        let expanded=(path as NSString).expandingTildeInPath
+        let token=localRequest.begin();localLoading=true;localSelection=[]
+        localQueue.async { [weak self] in
+            let result=Result { try Self.localRows(expanded) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.localRequest.accepts(token) else{return}
+                self.localLoading=false
+                switch result {
+                case .success(let rows):self.localPath=URL(fileURLWithPath:expanded).standardizedFileURL.path;self.local=rows
+                case .failure(let error):self.failure=error.localizedDescription
+                }
+            }
+        }
+    }
     private func rows(_ entries:[SFTPEntry])->[FileRow] {entries.map{FileRow(name:$0.name,size:$0.size,directory:$0.directory,regular:$0.regular,symlink:$0.symlink,modified:$0.modified,mode:$0.mode)}.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}}
     func connect(useSaved:Bool=true){
-        guard !busy,!connected else{return};unlockCancelled=false;stop();if retiringProcess?.isRunning == true {failure="The previous SFTP connection is closing. Try reconnecting again.";return};retiringProcess=nil;Diagnostics.shared.record(.sftpStarted);cancellation=TransferCancellation();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
+        guard !busy,!connected else{return};unlockCancelled=false;stop();if retiringProcess?.isRunning == true {failure="The previous SFTP connection is closing. Try reconnecting again.";return};retiringProcess=nil;self.record(.sftpStarted);cancellation=TransferCancellation();let current=generation;busy=true;status="Connecting to \(host.address)…";failure=nil;diagnostics=""
         let host=self.host
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let standard=Credentials.standardDirectTrust(host)
@@ -70,8 +89,8 @@ final class FileWorkspace: ObservableObject {
             for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") {env.removeValue(forKey:key)}
             env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
             guard let helper=Bundle.main.executableURL?.path else{throw HostError.invalid("Missing SSH authentication helper.")}
-            env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1"
-            if let b=try Credentials.broker(for:host,useSaved:useSaved,standardTrust:standard){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
+            env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1";env["PORTLANE_DIAGNOSTIC_SESSION"]=sessionID.uuidString
+            if let b=try Credentials.broker(for:host,useSaved:useSaved,standardTrust:standard,sessionID:sessionID){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
             guard generation==current else{return}
             var args=try host.arguments(savedPassword:broker != nil,test:true)
             args.removeLast() // remove test command
@@ -90,7 +109,7 @@ final class FileWorkspace: ObservableObject {
                     self.launchConnection(arguments:configured,env:environment,current:current)
                 }
             }
-        }catch{stop();if (error as? VaultUnlockError) == .cancelled {unlockCancelled=true;status="Connection Cancelled"}else{status="Connection Failed";Diagnostics.shared.record(.sftpFailed,.error);failure=error.localizedDescription}}
+        }catch{stop();if (error as? VaultUnlockError) == .cancelled {unlockCancelled=true;status="Connection Cancelled"}else{status="Connection Failed";self.record(.sftpFailed,.error);failure=error.localizedDescription}}
     }
     private func launchConnection(arguments:[String],env:[String:String],current:UUID) {
         do {
@@ -103,26 +122,27 @@ final class FileWorkspace: ObservableObject {
                 let text=String(decoding:data,as:UTF8.self)
                 DispatchQueue.main.async{guard let self,self.generation==current else{return};self.diagnostics=String((self.diagnostics+text).suffix(8000))}
             }
-            proc.terminationHandler={ [weak self] p in DispatchQueue.main.async{guard let self,self.generation==current else{return};Diagnostics.shared.record(.sftpExited,p.terminationStatus == 0 ? .info:.error,code:Int(p.terminationStatus));self.generation=UUID();self.cancellation.cancel();self.client?.invalidate();self.connected=false;self.busy=false;self.transferring=false;self.status="Disconnected (exit \(p.terminationStatus))";self.broker?.stop();self.broker=nil;if p.terminationStatus != 0 {if let event=DiagnosticEvent.sshError(self.diagnostics){Diagnostics.shared.record(event,.error)};self.failure=self.diagnostics.isEmpty ? self.status:self.diagnostics}}}
+            proc.terminationHandler={ [weak self] p in DispatchQueue.main.async{guard let self,self.generation==current else{return};self.record(.sftpExited,p.terminationStatus == 0 ? .info:.error,code:Int(p.terminationStatus));self.generation=UUID();self.cancellation.cancel();self.client?.invalidate();self.client=nil;self.stderrPipe?.fileHandleForReading.readabilityHandler=nil;self.stderrPipe=nil;self.process=nil;self.connected=false;self.busy=false;self.transferring=false;self.status="Disconnected (exit \(p.terminationStatus))";self.broker?.stop();self.broker=nil;if p.terminationStatus != 0 {if let event=DiagnosticEvent.sshError(self.diagnostics){self.record(event,.error)};self.failure=self.diagnostics.isEmpty ? self.status:self.diagnostics}}}
             try proc.run()
             let connection=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);client=connection
             queue.async{[weak self] in
-                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.connected=true;Diagnostics.shared.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
-                catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;if let event=DiagnosticEvent.sshError(detail){Diagnostics.shared.record(event,.error)};self.stop();self.status="Connection failed";Diagnostics.shared.record(.sftpFailed,.error);self.failure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
+                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.connected=true;self.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
+                catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;if let event=DiagnosticEvent.sshError(detail){self.record(event,.error)};self.stop();self.status="Connection failed";self.record(.sftpFailed,.error);self.failure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
             }
-        }catch{stop();if (error as? VaultUnlockError) == .cancelled {unlockCancelled=true;status="Connection Cancelled"}else{status="Connection Failed";Diagnostics.shared.record(.sftpFailed,.error);failure=error.localizedDescription}}
+        }catch{stop();if (error as? VaultUnlockError) == .cancelled {unlockCancelled=true;status="Connection Cancelled"}else{status="Connection Failed";self.record(.sftpFailed,.error);failure=error.localizedDescription}}
     }
     func stop(){generation=UUID();cancellation.cancel();client?.invalidate();broker?.stop();broker=nil;stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil;if let p=process,p.isRunning{retiringProcess=p;p.terminate();DispatchQueue.main.asyncAfter(deadline:.now()+1){if p.isRunning {_ = Darwin.kill(p.processIdentifier,SIGKILL)}}};process=nil;client=nil;busy=false;connected=false;transferring=false;status="Disconnected"}
-    func cancel(){stop();status="Disconnected · Transfer cancelled";failure="Transfer cancelled. Check the destination for incomplete remote files or folders before retrying."}
+    func cancel(){if transferring {record(.sftpTransferCancelled,.warning)};stop();status="Disconnected · Transfer cancelled";failure="Transfer cancelled. Check the destination for incomplete remote files or folders before retrying."}
     private func perform(_ label:String,transfer:Bool=false,_ operation:@escaping(SFTPClient,UUID)throws->Void){
-        guard let connection=client,connected,!busy else{return};if transfer{Diagnostics.shared.record(.sftpTransferStarted)};let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
-        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{Diagnostics.shared.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {Diagnostics.shared.record(.sftpTransferCancelled,.warning);self.status="Connected · Transfer cancelled"}else{Diagnostics.shared.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);if case SFTPError.protocolError = error {self.stop();self.status="Disconnected · SFTP error"};self.failure=error.localizedDescription}}}}
+        guard let connection=client,connected,!busy else{return};if transfer{self.record(.sftpTransferStarted)};let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil
+        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {self.record(.sftpTransferCancelled,.warning);self.status="Connected · Transfer cancelled"}else{self.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);if case SFTPError.protocolError = error {self.stop();self.status="Disconnected · SFTP error"};self.failure=error.localizedDescription}}}}
     }
     private func publishRemote(_ client:SFTPClient,path:String,current:UUID)throws{let entries=try client.list(path);DispatchQueue.main.async{guard self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.remoteSelection=[]}}
     func loadRemote(_ path:String){perform("Reading remote directory…"){client,current in let resolved=try client.realpath(path);try self.publishRemote(client,path:resolved,current:current)}}
     func parent(remote:Bool){if remote{loadRemote(remotePath == "/" ? "/":(remotePath as NSString).deletingLastPathComponent.isEmpty ? "/":(remotePath as NSString).deletingLastPathComponent)}else{loadLocal((localPath as NSString).deletingLastPathComponent)}}
     func enter(_ item:FileRow,remote:Bool){guard item.directory || item.symlink else{return};if remote{if let path=try? SFTPClient.child(remotePath,item.name){loadRemote(path)}}else{loadLocal(URL(fileURLWithPath:localPath).appendingPathComponent(item.name).path)}}
     func edit(remote isRemote:Bool,operation:String,name:String="",items:[FileRow]){
+        guard !busy, isRemote || !localLoading else{return}
         let path=isRemote ? remotePath:localPath
         do{
             if operation != "delete"{_=try SFTPClient.child(path,name)}
@@ -136,6 +156,7 @@ final class FileWorkspace: ObservableObject {
         }catch{failure=error.localizedDescription}
     }
     func transfer(upload:Bool,items:[FileRow]){
+        guard !localLoading else{return}
         let token=cancellation
         let configured=UserDefaults.standard.object(forKey:"sftpMaxDownloadGiB") as? Int ?? 100
         let limit=UInt64(max(1,min(configured,1024)))*1024*1024*1024
@@ -190,7 +211,7 @@ struct SFTPWorkspaceView:View {
             if note.object as? FileWorkspace === model { requestTransfer(false) }
         }
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
-        .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File operation", message: model.failure ?? "", close: {model.failure=nil})}
+        .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File Operation", message: model.failure ?? "", close: {model.failure=nil})}
         .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet}
     }
     private var transferBar: some View {
@@ -201,7 +222,7 @@ struct SFTPWorkspaceView:View {
                     .progressViewStyle(.linear).tint(c.green)
                     .accessibilityLabel("Transfer Progress")
                     .frame(maxWidth: .infinity)
-                ToolButton(symbol: "xmark.circle", title: "Cancel transfer", color: c.muted) { model.cancel() }
+                ToolButton(symbol: "xmark.circle", title: "Cancel Transfer", color: c.muted) { model.cancel() }
                     .disabled(model.status == "Cancelling…")
             }
         }.padding(.horizontal, 10).padding(.vertical, 5).background(c.panel)
@@ -216,26 +237,26 @@ struct SFTPWorkspaceView:View {
         }
     }
     private func selected(_ remote:Bool)->[FileRow]{let ids=remote ? model.remoteSelection:model.localSelection;return (remote ? model.remote:model.local).filter{ids.contains($0.id) && (hidden || !$0.name.hasPrefix("."))}}
-    private func requestTransfer(_ upload:Bool){guard !model.busy,model.connected,action == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};actionRemote=upload;actionItems=items;action=upload ? "upload":"download"}
-    private func request(_ remote:Bool,_ operation:String){actionRemote=remote;actionItems=selected(remote);actionName=operation=="rename" ? actionItems.first?.name ?? "":"";action=operation}
+    private func requestTransfer(_ upload:Bool){guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};actionRemote=upload;actionItems=items;action=upload ? "upload":"download"}
+    private func request(_ remote:Bool,_ operation:String){guard action == nil,model.failure == nil,!model.busy,remote || !model.localLoading else{return};actionRemote=remote;actionItems=selected(remote);actionName=operation=="rename" ? actionItems.first?.name ?? "":"";action=operation}
     private var operationSheet:some View{
         VStack(alignment:.leading,spacing:14){Text(action == "mkdir" ? "New Folder" : action?.capitalized ?? "File Operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"Existing destination files will not be overwritten. Folder transfers may leave completed files if cancelled.")").fixedSize(horizontal:false,vertical:true)};PortlaneDialogActions(confirmTitle: action == "mkdir" ? "Create" : action == "rename" ? "Rename" : action == "delete" ? "Delete" : action == "upload" ? "Upload" : action == "download" ? "Download" : "Continue", destructive: action == "delete", defaultAction: action == "mkdir" || action == "rename", cancel: {action=nil}, confirm: {let op=action ?? "";action=nil;if op=="upload" || op=="download"{model.transfer(upload:op=="upload",items:actionItems)}else{model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)}})}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
     }
     private func filePane(_ remote:Bool)->some View{
-        let all=remote ? model.remote:model.local;let entries=all.filter{hidden || !$0.name.hasPrefix(".")};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || (remote && !model.connected)
+        let all=remote ? model.remote:model.local;let entries=all.filter{hidden || !$0.name.hasPrefix(".")};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || (remote ? !model.connected : model.localLoading)
         return VStack(alignment:.leading,spacing:0){
-            HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));Spacer();ToolButton(symbol:"arrow.up",title:"Parent folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:"arrow.clockwise",title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:"folder.badge.plus",title:"New folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
+            HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();ToolButton(symbol:"arrow.up",title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:"arrow.clockwise",title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:"folder.badge.plus",title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
             TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
             ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
                 HStack(spacing:6){Image(systemName:item.symbol).foregroundStyle(item.directory ? c.sage:c.muted).frame(width:16);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())
-                    .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")").onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}.onTapGesture{if NSEvent.modifierFlags.contains(.command){if selection.wrappedValue.contains(item.id){selection.wrappedValue.remove(item.id)}else{selection.wrappedValue.insert(item.id)}}else{selection.wrappedValue=[item.id]}}
-                    .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download…":"Upload…"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || !model.connected)}
+                    .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")").onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}.onTapGesture{guard !disabled else{return};if NSEvent.modifierFlags.contains(.command){if selection.wrappedValue.contains(item.id){selection.wrappedValue.remove(item.id)}else{selection.wrappedValue.insert(item.id)}}else{selection.wrappedValue=[item.id]}}
+                    .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download…":"Upload…"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
                     .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}
             }}}.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack{Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:"pencil",title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:"trash",title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.horizontal,7).frame(height:32).background(c.panel)
         }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in
-            guard !model.busy,model.connected,let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name}) else{return};actionItems=[item];actionRemote=remote;action=remote ? "upload":"download"}};return true
+            guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name}) else{return};actionItems=[item];actionRemote=remote;action=remote ? "upload":"download"}};return true
         }
     }
 }

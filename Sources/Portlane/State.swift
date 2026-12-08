@@ -6,7 +6,7 @@ import Combine
 import Darwin
 
 final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
-    let id = UUID()
+    let id: UUID
     let host: PortlaneCore.Host?
     let isSFTP: Bool
     var savedProfile = false
@@ -15,12 +15,13 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     private var serialDirectory: String?
     private var serialTimer: Timer?
     private var serialTerminationPending=false
+    var onSerialTerminated: ((UUID)->Void)?
     var serialStopping:Bool { serialTerminationPending }
     private func cleanSerial() { serialTimer?.invalidate();serialTimer=nil; if let path=serialDirectory {try? FileManager.default.removeItem(atPath:path)};serialDirectory=nil;serialReady=false }
     func sendBreak() {
         guard serialReady, !ended, let path=serialDirectory else {return}
-        do {try Data().write(to:URL(fileURLWithPath:path+"/break"),options:.atomic);Diagnostics.shared.record(.serialBreakRequested)}
-        catch {Diagnostics.shared.record(.serialStartFailed,.error)}
+        do {try Data().write(to:URL(fileURLWithPath:path+"/break"),options:.atomic);record(.serialBreakRequested)}
+        catch {record(.serialStartFailed,.error)}
     }
     private func startSerial(_ profile:SerialProfile, env:[String:String]) throws {
         var template=Array("/tmp/portlane-serial.XXXXXXXX".utf8CString)
@@ -30,17 +31,37 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         serialDirectory=directory
         let args=try profile.arguments(breakPath:directory+"/break")
         processLaunched = true;terminal.startProcess(executable:helper,args:args,environment:env.map{"\($0.key)=\($0.value)"},currentDirectory:NSHomeDirectory())
-        Diagnostics.shared.record(.serialStarted)
+        record(.serialStarted)
         serialTimer=Timer.scheduledTimer(withTimeInterval:0.15,repeats:true){[weak self] timer in
             guard let self else {timer.invalidate();return}
             if self.ended {timer.invalidate();return}
-            if FileManager.default.fileExists(atPath:directory+"/ready") {self.serialReady=true;timer.invalidate();self.serialTimer=nil;Diagnostics.shared.record(.serialConnected)}
+            if FileManager.default.fileExists(atPath:directory+"/ready") {self.serialReady=true;timer.invalidate();self.serialTimer=nil;self.record(.serialConnected)}
         }
     }
     private let allowSavedPassword: Bool
     private var broker: PasswordBroker?
     @Published var startupError: String?
-    let terminal: LocalProcessTerminalView
+    private(set) var terminalIfLoaded: LocalProcessTerminalView?
+    var terminal: LocalProcessTerminalView {
+        precondition(!isSFTP, "SFTP sessions do not own terminals")
+        if let terminalIfLoaded { return terminalIfLoaded }
+        let view = SecureTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
+        view.processDelegate = self
+        view.getTerminal().changeHistorySize(historyLimit)
+        terminalIfLoaded = view
+        appearance()
+        return view
+    }
+    private let historyLimit: Int
+    private var fileSummary: FileSessionSummary?
+    private var fileUpdatePending = false
+    var phase: SessionPhase {
+        if let files { return files.summary.phase }
+        return .terminal(started:started,launched:processLaunched,ended:ended,serial:isSerial,ready:serialReady,failed:startupError != nil || (ended && (exitCode ?? 0) != 0))
+    }
+    private func record(_ event: DiagnosticEvent, _ level: LogLevel = .info, code: Int? = nil) {
+        Diagnostics.shared.record(event,level,code:code,sessionID:id)
+    }
     let files: FileWorkspace?
     private var fileObserver: AnyCancellable?
     @Published var ended = false
@@ -51,19 +72,26 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     var canSend: Bool { !isSFTP && processLaunched && !ended && (!isSerial || serialReady) }
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") + (isSerial ? " — Serial" : "") }
     init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true) {
+        let sessionID=UUID(); self.id=sessionID
         self.allowSavedPassword = allowSavedPassword
         self.host = host; self.isSFTP = sftp
-        files = sftp ? host.map { FileWorkspace(host:$0) } : nil
-        terminal = SecureTerminalView(frame: CGRect(x:0,y:0,width:800,height:500))
+        historyLimit = ScrollbackPreference.read()
+        files = sftp ? host.map { FileWorkspace(host:$0,sessionID:sessionID) } : nil
         super.init()
-        terminal.processDelegate = self
-        // SwiftTerm 1.10.1 exposes changeHistorySize on its Terminal engine.
-        // Capture the setting once, before any process starts or output arrives.
-        if !sftp { terminal.getTerminal().changeHistorySize(ScrollbackPreference.read()) }
-        fileObserver = files?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        appearance()
+        fileSummary = files?.summary
+        fileObserver = files?.objectWillChange.sink { [weak self] _ in
+            guard let self, !self.fileUpdatePending else { return }
+            self.fileUpdatePending=true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }; self.fileUpdatePending=false
+                let next=self.files?.summary
+                guard next != self.fileSummary else { return }
+                self.fileSummary=next; self.objectWillChange.send()
+            }
+        }
     }
     func appearance() {
+        guard let terminal=terminalIfLoaded else { return }
         AppAppearance.apply(to:terminal,host:host)
         terminal.superview?.layer?.backgroundColor = terminal.nativeBackgroundColor.cgColor
         terminal.superview?.needsLayout = true
@@ -75,11 +103,11 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         env["COLORTERM"] = "truecolor"
         env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
         // Never inherit a stale helper session into another terminal.
-        for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") { env.removeValue(forKey:key) }
+        for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") || key == "PORTLANE_DIAGNOSTIC_SESSION" { env.removeValue(forKey:key) }
         if let profile=host?.serial {
-            do {try startSerial(profile,env:env)} catch {cleanSerial();startupError=error.localizedDescription;ended=true;Diagnostics.shared.record(.serialStartFailed,.error)}
+            do {try startSerial(profile,env:env)} catch {cleanSerial();startupError=error.localizedDescription;ended=true;record(.serialStartFailed,.error)}
         } else if let host {
-            Diagnostics.shared.record(.sshStarted)
+            record(.sshOpening,.debug)
             DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                 let standard=Credentials.standardDirectTrust(host)
                 DispatchQueue.main.async { [weak self] in
@@ -88,7 +116,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 }
             }
         } else {
-            Diagnostics.shared.record(.localStarted,.debug)
+            record(.localStarted,.debug)
             let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
             processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
         }
@@ -98,8 +126,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             do {
                 env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
                 guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
-                env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"
-                if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword,standardTrust:standard) {
+                env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"; env["PORTLANE_DIAGNOSTIC_SESSION"] = id.uuidString
+                if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword,standardTrust:standard,sessionID:id) {
                     guard !ended else {newBroker.stop();return}
                     newBroker.environment(&env,helper:helper);broker=newBroker
                 }
@@ -123,23 +151,24 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                         }
                         // Never launch an isolated password transport without its verified trust hook.
                         if credentialEpoch != nil && (!trustStillStandard || !configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})) {
-                            self.broker?.stop();self.broker=nil;self.startupError="SSH trust configuration changed. Reconnect and retry.";self.ended=true;return
+                            self.broker?.stop();self.broker=nil;self.startupError="SSH trust configuration changed. Reconnect and retry.";self.ended=true;self.record(.sshStartFailed,.error);return
                         }
-                        self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:configured,environment:environment,currentDirectory:NSHomeDirectory())
+                        self.record(.sshStarted);self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:configured,environment:environment,currentDirectory:NSHomeDirectory())
                     }
                 }
             } catch {
                 broker?.stop(); broker = nil
-                if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;Diagnostics.shared.record(.sshStartFailed,.error)}; ended = true
+                if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;record(.sshStartFailed,.error)}; ended = true
             }
     }
-    func stop() { files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminal.terminate() }; ended = true; cleanSerial() }
+    func stop() { files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
     func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
-    func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { Diagnostics.shared.record(.terminalResized,.trace) }
+    private var lastResizeLog: TimeInterval = -.infinity
+    func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { let now=ProcessInfo.processInfo.systemUptime;guard now-lastResizeLog >= 0.25 else{return};lastResizeLog=now;record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
-    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial()
-        if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; Diagnostics.shared.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
+    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
+        if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; self.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }
 struct Snippet: Codable, Identifiable, Equatable { var id = UUID(); var name: String; var text: String }
@@ -158,6 +187,18 @@ final class AppState: ObservableObject {
     @Published var folderAddedOrder = UserDefaults.standard.stringArray(forKey:"folderAddedOrder") ?? []
     @Published var lastOpened = UserDefaults.standard.dictionary(forKey:"lastOpened") as? [String:Double] ?? [:]
     private var observers:[UUID:AnyCancellable]=[:]
+    private var retiringSerial:[UUID:Session]=[:]
+    private var pendingSessionUpdates=Set<UUID>()
+    private func stopSession(_ session:Session) {
+        session.stop()
+        if session.serialStopping {
+            retiringSerial[session.id]=session
+            session.onSerialTerminated = { [weak self] id in _ = self?.retiringSerial.removeValue(forKey:id) }
+        }
+    }
+    private func serialInUse(_ device:String, excluding:UUID?=nil)->Bool {
+        (panes.flatMap(\.sessions)+Array(retiringSerial.values)).contains { $0.id != excluding && $0.host?.serial?.device == device && (!$0.ended || $0.serialStopping) }
+    }
     @Published var editing: PortlaneCore.Host?
     @Published var newFolder = false
     @Published var newSnippet = false
@@ -296,8 +337,8 @@ final class AppState: ObservableObject {
     }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
     func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
-        if let serial=host?.serial, panes.flatMap(\.sessions).contains(where:{!$0.ended && $0.host?.serial?.device == serial.device}) {self.error="This serial device is already open in Portlane.";return}
-        if sftp && host?.serial != nil { self.error="SFTP is only available for SSH hosts.";return }
+        if let serial=host?.serial, serialInUse(serial.device) {self.error="This serial device is already open in Portlane.";return}
+        if sftp && (host == nil || host?.serial != nil) { self.error="SFTP is only available for SSH hosts.";return }
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
         let i = panes.firstIndex{$0.id == (paneID ?? activePane)} ?? 0
         let session = Session(host:host,sftp:sftp)
@@ -312,7 +353,7 @@ final class AppState: ObservableObject {
         let currentHost:PortlaneCore.Host?
         do {currentHost=try ReconnectPolicy.resolve(session.host,wasSaved:session.savedProfile,workspace:workspace)}
         catch {self.error=error.localizedDescription;return}
-        if let serial=currentHost?.serial, panes.flatMap(\.sessions).contains(where:{$0.id != session.id && !$0.ended && $0.host?.serial?.device == serial.device}) {self.error="This serial device is already open in Portlane.";return}
+        if let serial=currentHost?.serial, serialInUse(serial.device,excluding:session.id) {self.error="This serial device is already open in Portlane.";return}
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else { return }
         if session.isSerial && session.started && !session.ended {session.stop()}
         if session.serialStopping {self.error="The previous serial session is closing. Reconnect after the port has been released.";return}
@@ -324,29 +365,36 @@ final class AppState: ObservableObject {
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
         session.stop(); panes = updated; activePane = pane
     }
-    func select(_ session:Session,in pane:UUID) { guard let i = panes.firstIndex(where:{$0.id == pane}) else {return}; panes[i].selected = session.id; activePane = pane; DispatchQueue.main.async { session.terminal.window?.makeFirstResponder(session.terminal) } }
+    func select(_ session:Session,in pane:UUID) { guard let i = panes.firstIndex(where:{$0.id == pane}) else {return}; panes[i].selected = session.id; activePane = pane; DispatchQueue.main.async { if let terminal=session.terminalIfLoaded {terminal.window?.makeFirstResponder(terminal)} } }
     func close(_ session:Session,in pane:UUID) {
         guard let i = panes.firstIndex(where:{$0.id == pane}), let j = panes[i].sessions.firstIndex(where:{$0.id == session.id}) else {return}
-        session.stop(); observers.removeValue(forKey:session.id); panes[i].sessions.remove(at:j)
+        stopSession(session); observers.removeValue(forKey:session.id); panes[i].sessions.remove(at:j)
         if panes[i].selected == session.id { panes[i].selected = panes[i].sessions.isEmpty ? nil : panes[i].sessions[min(j,panes[i].sessions.count-1)].id }
     }
-    func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminal === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
+    func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminalIfLoaded != nil && $0.terminalIfLoaded === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
     func closeSelected() { if let s = selectedSession,let p = activePane { close(s,in:p) } }
     func split(sideBySide:Bool) {
         if panes.count == 2 { vertical = sideBySide; return }
         let selectedHost = selectedSession?.host; let host = selectedHost?.serial != nil ? nil : selectedHost; vertical = sideBySide; let p = Pane(); panes.append(p); activePane = p.id; open(host,in:p.id)
     }
-    func closePane(_ id:UUID) { guard panes.count > 1, let i = panes.firstIndex(where:{$0.id == id}) else {return}; panes[i].sessions.forEach{observers.removeValue(forKey:$0.id);$0.stop()}; panes.remove(at:i); activePane = panes[0].id }
+    func closePane(_ id:UUID) { guard panes.count > 1, let i = panes.firstIndex(where:{$0.id == id}) else {return}; panes[i].sessions.forEach{observers.removeValue(forKey:$0.id);stopSession($0)}; panes.remove(at:i); activePane = panes[0].id }
     private func recordAddedOrder(_ w:Workspace) {
         let ids=w.hosts.map{$0.id.uuidString};hostAddedOrder=hostAddedOrder.filter{ids.contains($0)};for id in ids where !hostAddedOrder.contains(id){hostAddedOrder.append(id)}
         let paths=w.folders+w.hosts.map(\.folder).filter{!$0.isEmpty};folderAddedOrder=folderAddedOrder.filter{paths.contains($0)};for path in paths where !folderAddedOrder.contains(path){folderAddedOrder.append(path)}
         UserDefaults.standard.set(hostAddedOrder,forKey:"hostAddedOrder");UserDefaults.standard.set(folderAddedOrder,forKey:"folderAddedOrder")
     }
-    private func observe(_ session:Session) { observers[session.id]=session.objectWillChange.sink{[weak self,weak session] _ in DispatchQueue.main.async{
-        guard let self,let session else{return}
-        if session.cancelled || session.files?.unlockCancelled == true,let pane=self.panes.first(where:{$0.sessions.contains(where:{$0.id==session.id})}) {self.close(session,in:pane.id)}
-        else {self.objectWillChange.send()}
-    }} }
+    private func observe(_ session:Session) { observers[session.id]=session.objectWillChange.sink{[weak self,weak session] _ in
+        guard let self,let session,self.pendingSessionUpdates.insert(session.id).inserted else{return}
+        let id=session.id
+        DispatchQueue.main.async { [weak self,weak session] in
+            guard let self else{return}
+            self.pendingSessionUpdates.remove(id)
+            guard let session else{return}
+            guard let pane=self.panes.first(where:{$0.sessions.contains(where:{$0.id==session.id})}) else{return}
+            if session.cancelled || session.files?.unlockCancelled == true {self.close(session,in:pane.id)}
+            else {self.objectWillChange.send()}
+        }
+    } }
     func moveHost(_ id:UUID,to folder:String,before target:UUID?=nil){var w=workspace;guard let i=w.hosts.firstIndex(where:{$0.id==id}),target != id else{return};var h=w.hosts.remove(at:i);h.folder=folder;if !folder.isEmpty && !w.folders.contains(folder){w.folders.append(folder)};let position=target.flatMap{t in w.hosts.firstIndex(where:{$0.id==t})} ?? w.hosts.endIndex;w.hosts.insert(h,at:position);sortMode="Manual";persist(w)}
     func moveFolder(_ folder:String,before target:String){guard folder != target, !target.hasPrefix(folder+"/"), (folder as NSString).deletingLastPathComponent == (target as NSString).deletingLastPathComponent else{return};var w=workspace;for path in [folder,target] where !w.folders.contains(path){w.folders.append(path)};let moved=w.folders.filter{$0==folder || $0.hasPrefix(folder+"/")};w.folders.removeAll{$0==folder || $0.hasPrefix(folder+"/")};let index=w.folders.firstIndex(of:target) ?? w.folders.endIndex;w.folders.insert(contentsOf:moved,at:index);sortMode="Manual";persist(w)}
     func applyAppearance() { panes.flatMap(\.sessions).forEach{$0.appearance()} }
@@ -459,7 +507,7 @@ final class TerminalContainer: NSView {
         if session.terminal.frame != viewport { session.terminal.frame = viewport }
         layoutScroller(for: session.terminal)
         session.terminal.isHidden = false
-        guard !session.started, !pendingStart else { return }
+        guard !session.started, !session.ended, !pendingStart else { return }
         pendingStart = true
         DispatchQueue.main.async { [weak self, weak session] in
             guard let self, let session, self.session === session else { return }

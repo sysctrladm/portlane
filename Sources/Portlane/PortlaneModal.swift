@@ -18,13 +18,25 @@ private final class ModalResultBox: @unchecked Sendable {
 /// SwiftUI update transaction open while a password prompt is visible.
 @MainActor enum PortlaneModal {
     private static var active = false
+    private static var notices: [(title:String,message:String)] = []
+    private static var noticeScheduled = false
+    private static func scheduleNotice() {
+        guard !active,!noticeScheduled,!notices.isEmpty else{return}
+        noticeScheduled=true
+        DispatchQueue.main.async {
+            noticeScheduled=false
+            guard !active,!notices.isEmpty else{return}
+            let item=notices.removeFirst()
+            _ = run(title:item.title,detail:item.message,fields:[],action:"OK",destructive:false,cancel:false){_ in}
+        }
+    }
     private static func run(title: String, detail: String, fields: [String], action: String,
                             destructive: Bool, cancel: Bool, compactUnlock: Bool = false, biometric: (() throws -> Void)? = nil,
                             prepare: (([String]) throws -> VaultModalWork)? = nil, submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
         guard !active else { return false }
         active = true
-        defer { active = false }
+        defer { active = false; scheduleNotice() }
         let dialog = NativePortlaneDialog(title: title, detail: detail, fields: fields, action: action,
                                          destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, biometric: biometric, prepare:prepare, submit: submit)
         return dialog.run()
@@ -33,11 +45,11 @@ private final class ModalResultBox: @unchecked Sendable {
         run(title: title, detail: message, fields: [], action: action, destructive: destructive, cancel: true) { _ in }
     }
     static func notice(title: String, message: String) {
-        if active {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { notice(title: title, message: message) }
-            return
+        // Do not repeatedly poll a password modal or enqueue duplicate notices.
+        if !notices.contains(where:{$0.title==title && $0.message==message}) {
+            if notices.count < 32 {notices.append((title,message))}
         }
-        _ = run(title: title, detail: message, fields: [], action: "OK", destructive: false, cancel: false) { _ in }
+        scheduleNotice()
     }
     static func passwords(title: String, detail: String, fields: [String], action: String,
                           destructive: Bool = false, submit: @escaping ([String]) throws -> Void) -> Bool {

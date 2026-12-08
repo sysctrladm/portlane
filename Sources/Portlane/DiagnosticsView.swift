@@ -32,10 +32,10 @@ final class Diagnostics {
         do { try store.setRetention(DiagnosticRetention.interval(days)) }
         catch { setFailed(true) }
     }
-    func record(_ event: DiagnosticEvent, _ level: LogLevel = .info, code: Int? = nil) {
+    func record(_ event: DiagnosticEvent, _ level: LogLevel = .info, code: Int? = nil, sessionID: UUID? = nil) {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: "diagnosticEnabled"), level.rawValue <= (defaults.object(forKey: "diagnosticLevel") as? Int ?? LogLevel.debug.rawValue) else { return }
-        let record = DiagnosticRecord(level: level, event: event, code: code)
+        let record = DiagnosticRecord(level: level, event: event, code: code, sessionID: sessionID)
         queue.async { do { try self.store.append(record); self.setFailed(false) } catch { self.setFailed(true) } }
     }
     func prune() { queue.async { self.applyPolicy() } }
@@ -246,9 +246,10 @@ struct DiagnosticLogViewer: View {
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Vault", "Terminal", "Workspace"]
     private var filtered: [DiagnosticRecord] {
-        records.filter { r in
+        let timestamp=ISO8601DateFormatter()
+        return records.filter { r in
             (component == "All Components" || r.event.component == component) && severity.matches(r.level) &&
-            (filter.isEmpty || r.event.message.localizedCaseInsensitiveContains(filter) || DiagnosticReport.line(r).localizedCaseInsensitiveContains(filter))
+            (filter.isEmpty || r.event.message.localizedCaseInsensitiveContains(filter) || DiagnosticReport.line(r,timestamp:timestamp).localizedCaseInsensitiveContains(filter))
         }
     }
     var body: some View {
@@ -344,6 +345,7 @@ private struct DiagnosticLogRow: View {
                 Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))).monospacedDigit().foregroundStyle(uiColor("A2A8B0")).help(record.date.formatted(date: .abbreviated, time: .complete))
                 Text(record.level.consoleTitle).fontWeight(.medium).foregroundStyle(severityColor)
                 Text(record.event.component.uppercased()).foregroundStyle(uiColor("A2A8B0"))
+                if let id=record.sessionID { Text(String(id.uuidString.prefix(8))).foregroundStyle(uiColor("A2A8B0")).help(id.uuidString).accessibilityLabel("Session " + id.uuidString) }
             }.font(.system(size: 11, design: .monospaced))
             Text(record.event.message + (record.code.map { " (Code \($0))" } ?? ""))
                 .font(.system(size: 13)).foregroundStyle(uiColor("E0E0E0"))
