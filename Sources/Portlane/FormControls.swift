@@ -56,7 +56,7 @@ final class FormMenuAnchor: NSObject, ObservableObject {
         let title: String
         let selected: Bool
         let action: () -> Void
-        var symbol: String? = nil
+        var glyph: CreationMenuGlyph? = nil
     }
 
     @MainActor func show(_ entries: [Entry], extra: Entry?) {
@@ -83,23 +83,23 @@ final class FormMenuAnchor: NSObject, ObservableObject {
         item.tag = actions.count
         item.state = entry.selected ? .on : .off
         item.isEnabled = true
-        if let symbol = entry.symbol {
-            item.image = Self.menuIcon(symbol)
+        if let glyph = entry.glyph {
+            item.image = Self.menuIcon(glyph)
         }
         actions.append(entry.action)
         menu.addItem(item)
     }
 
-    /// Common template-image canvas; AppKit retains native selection tinting.
-    @MainActor static func menuIcon(_ symbol: String) -> NSImage? {
-        guard let original = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else { return nil }
-        let source = original.withSymbolConfiguration(NSImage.SymbolConfiguration(
-            pointSize: InterfaceIconMetrics.symbolPointSize, weight: .regular)) ?? original
-        guard let rect = InterfaceIconMetrics.fittedRect(for: source.size) else { return nil }
-        let image = NSImage(size: InterfaceIconMetrics.slotSize, flipped: false) { _ in
-            source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
-                        respectFlipped: true, hints: nil)
-            return true
+    /// Ordinary template bitmap representations, with explicit point size.
+    /// Unlike a symbol image, these have no system-symbol alignment bearings.
+    @MainActor static func menuIcon(_ glyph: CreationMenuGlyph) -> NSImage {
+        let image = NSImage(size: CreationMenuGlyph.menuCanvasSize)
+        for scale in [1, 2] {
+            if let bitmap = CreationGlyphDrawing.bitmap(glyph, scale: scale) {
+                let rep = NSBitmapImageRep(cgImage: bitmap)
+                rep.size = CreationMenuGlyph.menuCanvasSize
+                image.addRepresentation(rep)
+            }
         }
         image.isTemplate = true
         return image

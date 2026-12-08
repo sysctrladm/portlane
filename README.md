@@ -1,4 +1,4 @@
-# Portlane 0.2.24 — Graphite & Mint
+# Portlane 0.2.25 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.24-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.25-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.24 - menu icons and Touch ID divider"
+git commit -m "Portlane v0.2.25 - fixed creation menu glyphs"
 git push origin main
 ```
 
@@ -188,3 +188,7 @@ Application Logs and app-owned SwiftUI dialogs use the native window background 
 ## v0.2.24 creation menu and vault field
 
 The creation menu uses a server rack for New Connection, a terminal for New Local Terminal and a folder for New Folder, in the existing order. Native menu template images share the workspace's 15 × 14 pt optical box and 18 × 18 pt slot. AppKit controls native menu tint and final rendering. The compact vault unlock field separates its optional Touch ID action with a 1 pt × 22 pt decorative divider. Without Touch ID, the password field retains its full width. No authentication behavior or vault storage changes.
+
+## v0.2.25 fixed creation menu glyphs
+
+The three creation actions use explicit outline artwork rather than SF Symbols. New Connection is two stacked server units with left-hand indicators, not a rack/list. Terminal and closed folder outlines use the same artwork in the workspace. All three have 15 × 14 pt painted bounds and a 1.2 pt rounded stroke. Native menus use ordinary 16 × 16 pt template bitmaps with 1x and 2x representations (no extra 18 pt padding); workspace slots remain 18 × 18 pt. AppKit retains native selection tint and menu behavior and may still apply system-level sizing. The native self-test checks the actual rasterized bounds. Visual acceptance on macOS remains required.

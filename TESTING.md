@@ -278,3 +278,9 @@ Native GUI, hardware, and performance tests require macOS; core unit tests do no
 - Open the workspace + menu in both appearances. Confirm three existing actions and order, no ellipses, server rack symbol, aligned icons comparable to toolbar glyphs, and native selection tint. Test all actions and keyboard access.
 - Enable Touch ID, lock the vault and open the compact unlock dialog. Check the inset divider is 1 × 22 pt, password text and fingerprint hit area do not overlap, and keyboard navigation and native biometric prompt remain functional. Cancel Touch ID and unlock using the password. Disable Touch ID and verify no divider or reserved accessory space. Check both appearances and validation errors.
 - Core tests cover aspect-fit geometry and the secure-field accessory layout; actual native symbol rendering, focus and biometric authentication require macOS.
+
+## v0.2.25 creation menu icon acceptance
+
+- Core tests check the shared optical geometry and the two separate server units with left-hand indicators. The existing native app self-test now checks actual 1x and 2x raster bounds, centering and template representations for each glyph.
+- Open + in light and dark appearance, compare the terminal and folder outlines with their workspace equivalents, and verify that the server is two separated horizontal units with a dot on the left of each. Verify native highlighted selection, all three actions and keyboard access. Test on Retina and non-Retina displays if available. AppKit's final onscreen image-column scaling is not covered by the raster self-test.
+- The menu's order and labels, sidebar slot sizes, expanded-folder fallback, Touch ID divider and release workflow are unchanged.

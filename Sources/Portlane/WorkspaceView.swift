@@ -249,9 +249,9 @@ struct WorkspaceView: View {
 
     @MainActor private func openAddMenu() {
         addMenuAnchor.show([
-            .init(title:"New Local Terminal", selected:false, action:{state.open()}, symbol:"terminal"),
-            .init(title:"New Connection", selected:false, action:{state.editing=PortlaneCore.Host()}, symbol:"server.rack"),
-            .init(title:"New Folder", selected:false, action:{state.newFolder=true}, symbol:"folder")
+            .init(title:"New Local Terminal", selected:false, action:{state.open()}, glyph:.terminal),
+            .init(title:"New Connection", selected:false, action:{state.editing=PortlaneCore.Host()}, glyph:.server),
+            .init(title:"New Folder", selected:false, action:{state.newFolder=true}, glyph:.folder)
         ], extra:nil)
     }
 
@@ -488,6 +488,10 @@ struct SidebarGlyph: View {
     var body: some View {
         Group {
             if symbol == "portlane.console" { ConsolePortGlyph().stroke(color,style:StrokeStyle(lineWidth:1.15,lineCap:.round,lineJoin:.round)).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
+            else if let glyph = CreationMenuGlyph(rawValue: symbol) {
+                CreationGlyphView(glyph: glyph, color: color)
+                    .frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height)
+            }
             else { Image(systemName:symbol).resizable().aspectRatio(contentMode:.fit).font(.system(size:InterfaceIconMetrics.symbolPointSize,weight:.regular)).foregroundStyle(color).frame(width:InterfaceIconMetrics.opticalSize.width,height:InterfaceIconMetrics.opticalSize.height) }
         }.frame(width:InterfaceIconMetrics.slotSize.width,height:InterfaceIconMetrics.slotSize.height).accessibilityHidden(true)
     }

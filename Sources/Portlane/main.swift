@@ -22,7 +22,7 @@ if ProcessInfo.processInfo.environment["PORTLANE_ASKPASS"] == "1" && CommandLine
     exit(status)
 }
 if CommandLine.arguments.dropFirst().first == "--portlane-self-test" {
-    do { try AskPass.selfTest(); try HostKeyVerification.selfTest(); exit(0) }
+    do { try AskPass.selfTest(); try HostKeyVerification.selfTest(); try MainActor.assumeIsolated { try CreationGlyphDrawing.selfTest() }; exit(0) }
     catch { FileHandle.standardError.write(Data((error.localizedDescription+"\n").utf8)); exit(1) }
 }
 // A closed SSH pipe must produce an I/O error, not terminate the application.
