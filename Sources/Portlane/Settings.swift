@@ -155,7 +155,7 @@ struct HostEditor: View {
     private var folderRow: some View {
         FormRow("Folder") {
             FormChoice<String>(title: "Folder", selection: $host.folder, options: folderOptions,
-                extraTitle: "New Folder…", extraAction: { creatingFolder = true })
+                extraTitle: "New Folder", extraAction: { creatingFolder = true })
         }
     }
 
@@ -291,7 +291,6 @@ struct HostEditor: View {
 struct SettingsView: View {
     @ObservedObject var state:AppState
     @AppStorage("lightTheme") private var light = false
-    @AppStorage("fontSize") private var fontSize = 14.0
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("accentColor") private var accent = "54DFBB"
     @AppStorage("dockIcon") private var dockIcon = IconPreference.defaultIcon.rawValue
@@ -304,6 +303,7 @@ struct SettingsView: View {
     @AppStorage("allowConfiguredForwarding") private var configuredForwarding=false
     @State private var managingTrustedHosts = false
     @State private var confirmingReset = false
+    @State private var configurationToRestore: ConfigurationReset.Snapshot?
     @State private var resetMessage: String?
     @State private var resetFailed = false
     @State private var restoreTarget:String?
@@ -340,6 +340,23 @@ struct SettingsView: View {
                 }
             })
         }
+        .sheet(isPresented: Binding(get: { configurationToRestore != nil }, set: { if !$0 { configurationToRestore = nil } })) {
+            if let snapshot = configurationToRestore {
+                PortlaneConfirmationDialog(title: "Restore Configuration?",
+                    message: "Restore \(snapshot.count) saved preferences from \(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened))? Preferences absent from the backup return to their defaults. Current preferences are backed up first. Saved hosts, scripts, credentials and vault settings remain unchanged." + (snapshot.enablesForwarding ? " Warning: This backup enables SSH forwarding for new connections." : "") + (snapshot.disablesPasteConfirmation ? " Multiline paste confirmation will be disabled." : ""),
+                    confirmTitle: "Restore Configuration", destructive: true, cancel: { configurationToRestore = nil }, confirm: {
+                        configurationToRestore = nil
+                        do {
+                            let backup = try state.restoreConfiguration(snapshot)
+                            resetFailed = false
+                            resetMessage = "Configuration restored. Previous preferences saved to \(backup.lastPathComponent) in the Data Folder."
+                        } catch {
+                            resetFailed = true
+                            resetMessage = "Could Not Restore Configuration: \(error.localizedDescription)"
+                        }
+                    })
+            }
+        }
         .sheet(isPresented: $managingTrustedHosts) { TrustedHostsView() }
         .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34))}}
     }
@@ -348,7 +365,7 @@ struct SettingsView: View {
         case "General":
             Toggle("Show Sidebar", isOn: $sidebar).toggleStyle(PortlaneCheckboxStyle())
             FormRow("Workspace Sorting") {
-                FormChoice(title: "Workspace Sorting", selection: $state.sortMode, options: ["Name (A–Z)", "Name (Z–A)", "Date added (newest)", "Date added (oldest)", "Recently opened", "Manual"].map { ($0, $0.replacingOccurrences(of: "Date added", with: "Date Added").replacingOccurrences(of: "Recently opened", with: "Recently Opened").replacingOccurrences(of: "(newest)", with: "(Newest)").replacingOccurrences(of: "(oldest)", with: "(Oldest)")) })
+                FormChoice(title: "Workspace Sorting", selection: $state.sortMode, options: ConfigurationReset.sortOptions.map { ($0, ConfigurationReset.sortTitle($0)) })
             }
             FormRow("Sidebar Width") { FormPointSlider(title: "Sidebar Width", value: $width, range: 175...420) }
             Divider()
@@ -356,9 +373,12 @@ struct SettingsView: View {
             Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)
             Button("Open Data Folder") { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Portlane")) }
             Divider()
-            Text("Reset Configuration").font(.headline)
-            Text("Restore application preferences to their default values without removing saved connections, scripts or credentials. Vault settings are preserved.").font(.callout).foregroundStyle(.secondary)
-            Button("Reset Configuration…") { resetMessage=nil; confirmingReset=true }.disabled(!state.canResetConfiguration)
+            Text("Configuration").font(.headline)
+            Text("Reset preferences to their defaults or restore a previous configuration backup. Saved connections, scripts, credentials and vault settings are preserved.").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button("Reset Configuration…") { resetMessage=nil; confirmingReset=true }
+                Button("Restore Configuration…", action: chooseConfigurationBackup)
+            }.disabled(!state.canResetConfiguration)
             if let resetMessage {
                 Text(resetMessage).font(.caption).foregroundStyle(resetFailed ? Color.red : Color.secondary).textSelection(.enabled)
             }
@@ -426,13 +446,27 @@ struct SettingsView: View {
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.19 · Development Preview").foregroundStyle(.secondary) } }
+            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.20 · Development Preview").foregroundStyle(.secondary) } }
             Text("Your servers. One workspace.")
             Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
             Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
         }
     }
     var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }
+    private func chooseConfigurationBackup() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Configuration Backup"
+        panel.prompt = "Choose Backup"
+        panel.directoryURL = state.configurationBackupDirectory
+        panel.allowedContentTypes = [.propertyList]
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        resetMessage = nil
+        do { configurationToRestore = try ConfigurationReset.read(url) }
+        catch { resetFailed = true; resetMessage = "Could Not Open Configuration Backup: \(error.localizedDescription)" }
+    }
     private func chooseLocalDirectory() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true

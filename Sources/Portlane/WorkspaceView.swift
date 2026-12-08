@@ -21,7 +21,7 @@ struct ToolButton: View {
     let symbol:String; let title:String; var color:Color = .secondary; var action:()->Void
     @State private var hover = false
     @Environment(\.isEnabled) private var enabled
-    var body: some View { Button(action:action) { Image(systemName:symbol).font(.system(size:13,weight:.medium)).foregroundStyle(color).frame(width:30,height:28).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    var body: some View { Button(action:action) { SidebarGlyph(symbol:symbol,color:color).frame(width:30,height:28).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 struct WorkspaceView: View {
     @ObservedObject var state:AppState
@@ -84,8 +84,7 @@ struct WorkspaceView: View {
             }
             HStack(spacing:6) {
                 SettingsLink {
-                    Image(systemName: "gearshape").font(.system(size:13, weight:.medium))
-                        .foregroundStyle(c.muted).frame(width:30,height:28)
+                    SidebarGlyph(symbol: "gearshape", color: c.muted).frame(width:30,height:28)
                         .background(settingsHover ? Color.primary.opacity(0.08) : Color.clear,
                                     in: RoundedRectangle(cornerRadius:4))
                 }
@@ -94,7 +93,7 @@ struct WorkspaceView: View {
                 Rectangle().fill(c.border).frame(width:1,height:16)
                 ToolButton(symbol:"sidebar.left",title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
                 Spacer()
-                Text("\(state.panes.flatMap(\.sessions).count) sessions").font(.system(size:10)).foregroundStyle(c.muted)
+                Text("\(state.panes.flatMap(\.sessions).count) \(state.panes.flatMap(\.sessions).count == 1 ? "Session" : "Sessions")").font(.system(size:10)).foregroundStyle(c.muted)
                 Rectangle().fill(c.border).frame(width:1,height:12)
                 Text("UTF-8").font(.system(size:10)).foregroundStyle(c.muted).padding(.trailing,10)
             }.frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
@@ -215,7 +214,7 @@ struct WorkspaceView: View {
     }
 
     private var connectionFilter: some View {
-        TextField("Filter Connections…", text: $state.search)
+        TextField("Filter Connections", text: $state.search)
             .textFieldStyle(.plain).font(.system(size:12))
             .padding(.leading,12).padding(.trailing,4)
             .frame(maxWidth:.infinity)
@@ -226,7 +225,7 @@ struct WorkspaceView: View {
         HStack(spacing:0) {
             ToolButton(symbol:"terminal",title:shortcutHint("Quick Connect", .quickConnect),color:c.muted){state.quickConnect=true}
             sortMenu
-            ToolButton(symbol:"plus",title:"Add New Connection or Folder",color:c.muted,action:openAddMenu)
+            ToolButton(symbol:"plus",title:"Create New",color:c.muted,action:openAddMenu)
             .background(FormMenuAnchorView(anchor:addMenuAnchor).allowsHitTesting(false).accessibilityHidden(true))
             .accessibilityHint("Opens the creation menu.")
         }.fixedSize(horizontal:true,vertical:false)
@@ -234,8 +233,9 @@ struct WorkspaceView: View {
 
     @MainActor private func openAddMenu() {
         addMenuAnchor.show([
-            .init(title:"New Connection…", selected:false, action:{state.editing=PortlaneCore.Host()}, symbol:"terminal"),
-            .init(title:"New Folder…", selected:false, action:{state.newFolder=true}, symbol:"folder")
+            .init(title:"New Local Terminal", selected:false, action:{state.open()}, symbol:"terminal"),
+            .init(title:"New Connection", selected:false, action:{state.editing=PortlaneCore.Host()}, symbol:"network"),
+            .init(title:"New Folder", selected:false, action:{state.newFolder=true}, symbol:"folder")
         ], extra:nil)
     }
 
@@ -326,7 +326,7 @@ struct WorkspaceView: View {
         }
     }
     private var sortMenu:some View {
-        Menu { Picker("Sort Folders and Hosts",selection:$state.sortMode){ForEach(["Name (A–Z)","Name (Z–A)","Date added (newest)","Date added (oldest)","Recently opened","Manual"],id:\.self){Text($0.replacingOccurrences(of: "Date added", with: "Date Added").replacingOccurrences(of: "Recently opened", with: "Recently Opened").replacingOccurrences(of: "(newest)", with: "(Newest)").replacingOccurrences(of: "(oldest)", with: "(Oldest)")).tag($0)}} } label:{Image(systemName:"arrow.up.arrow.down").font(.system(size:12)).foregroundStyle(c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort Folders and Hosts")
+        Menu { Picker("Sort Folders and Hosts",selection:$state.sortMode){ForEach(ConfigurationReset.sortOptions,id:\.self){Text(ConfigurationReset.sortTitle($0)).tag($0)}} } label:{SidebarGlyph(symbol:"arrow.up.arrow.down",color:c.muted).frame(width:28,height:28)}.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:28).help("Sort Folders and Hosts").accessibilityLabel("Sort Folders and Hosts")
     }
     var filteredHosts:[PortlaneCore.Host] {
         let hosts=state.workspace.hosts.filter{state.search.isEmpty || [$0.name,$0.address,$0.username,$0.folder].contains{$0.localizedCaseInsensitiveContains(state.search)}}
@@ -389,18 +389,17 @@ struct WorkspaceView: View {
                         SessionTab(session:s,selected:p.selected==s.id,c:c,select:{state.select(s,in:p.id)},close:{state.close(s,in:p.id)})
                             .fixedSize(horizontal:true,vertical:false)
                     }
-                    ToolButton(symbol:"plus",title:"New Local Terminal",color:c.muted){state.open(in:p.id)}
                 }.fixedSize(horizontal:true,vertical:false)
             }.frame(maxWidth:.infinity)
             if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host, host.serial == nil {
-                ToolButton(symbol:"folder",title:"Open SFTP file manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
+                ToolButton(symbol:"folder",title:"Open SFTP File Manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
             }
             Menu {
                 Button("Split Left / Right"){state.activePane=p.id;state.split(sideBySide:true)}
                 Button("Split Top / Bottom"){state.activePane=p.id;state.split(sideBySide:false)}
                 if state.panes.count>1 {Button("Close Pane",role:.destructive){state.closePane(p.id)}}
-            } label: {Image(systemName:"rectangle.split.2x1").font(.system(size:13)).foregroundStyle(c.muted).frame(width:32,height:28)}
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:34).help("Pane actions")
+            } label: {SidebarGlyph(symbol:"rectangle.split.2x1",color:c.muted).frame(width:32,height:28)}
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width:34).help("Pane Actions").accessibilityLabel("Pane Actions")
         }.frame(maxWidth:.infinity).frame(height:32).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1)}.clipped()
     }
     func emptyTerminal(_ p: Pane) -> some View {
@@ -408,7 +407,7 @@ struct WorkspaceView: View {
             Image(systemName:"terminal").font(.system(size:35,weight:.ultraLight)).foregroundStyle(c.muted)
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
-            HStack {Button("Local Terminal"){state.open(in:p.id)};Button("New Connection…"){state.editing=PortlaneCore.Host()};Button("Quick Connect…"){state.quickConnect=true}}.controlSize(.small)
+            HStack {Button("New Local Terminal"){state.open(in:p.id)};Button("New Connection"){state.editing=PortlaneCore.Host()};Button("Quick Connect"){state.activePane=p.id;state.quickConnect=true}}.controlSize(.small)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal)
     }
     private var composerHeader: some View {
@@ -525,7 +524,7 @@ struct HostRow:View {
     private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.started && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.failure != nil}){return c.red};return c.muted}
     var body:some View{HStack(spacing:8){Color.clear.frame(width:10).accessibilityHidden(true);SidebarGlyph(symbol:host.serial == nil ? "terminal":"portlane.console",color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
 }
-struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? "portlane.console" : session.isSFTP ? "folder":"terminal",color:session.ended ? c.muted : session.isSerial ? (session.serialReady ? c.green:c.amber) : session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
+struct SessionTab:View { @ObservedObject var session:Session;let selected:Bool;let c:Chrome;let select:()->Void;let close:()->Void;@State private var hover=false;var body:some View{HStack(spacing:7){Button(action:select){HStack(spacing:7){SidebarGlyph(symbol:session.isSerial ? "portlane.console" : session.isSFTP ? "folder":"terminal",color:session.ended ? c.muted : session.isSerial ? (session.serialReady ? c.green:c.amber) : session.isSFTP ? (session.files?.connected == true ? c.green:c.amber):c.green);Text(session.title).font(.system(size:12,weight:selected ? .medium:.regular)).foregroundStyle(selected ? c.text:c.muted).lineLimit(1)}.padding(.leading,10).padding(.vertical,6).contentShape(Rectangle())}.buttonStyle(.plain);Button(action:close){Image(systemName:"xmark").font(.system(size:9,weight:.medium)).foregroundStyle(c.muted).frame(width:22,height:28)}.buttonStyle(.plain).help("Close Session").accessibilityLabel("Close Session")}.padding(.trailing,4).frame(height:32).background(selected ? c.terminal:hover ? c.selection:c.panel).overlay(alignment:.bottom){if selected{c.green.frame(height:2)}}.overlay(alignment:.trailing){c.border.frame(width:1)}.onHover{hover=$0}.contextMenu{if session.isSerial {Button("Send Break"){session.sendBreak()}.disabled(!session.serialReady || session.ended)}}} }
 struct SessionContent: View {
     @ObservedObject var session: Session
     let c: Chrome

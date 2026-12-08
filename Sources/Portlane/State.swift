@@ -158,11 +158,23 @@ final class AppState: ObservableObject {
     func resetConfiguration() throws -> URL {
         guard canResetConfiguration else { throw HostError.invalid("Workspace storage is unavailable or locked by another instance.") }
         let backup = try ConfigurationReset.perform(directory: directory)
-        sortMode = "Name (A–Z)"
-        composerOpen = false // Keep unsent commands and all active sessions.
-        AppAppearance.applyIcon(IconPreference.defaultIcon.rawValue)
-        applyAppearance()
+        refreshConfiguration()
         return backup
+    }
+    var configurationBackupDirectory: URL { directory }
+    func restoreConfiguration(_ snapshot: ConfigurationReset.Snapshot) throws -> URL {
+        guard canResetConfiguration else { throw HostError.invalid("Workspace storage is unavailable or locked by another instance.") }
+        let backup = try ConfigurationReset.restore(snapshot, directory: directory)
+        refreshConfiguration()
+        return backup
+    }
+    private func refreshConfiguration() {
+        let defaults = UserDefaults.standard
+        sortMode = defaults.string(forKey: "workspaceSort") ?? "Name (A–Z)"
+        composerOpen = false // Keep unsent commands and active sessions.
+        AppAppearance.applyIcon(defaults.string(forKey: "dockIcon") ?? IconPreference.defaultIcon.rawValue)
+        applyAppearance()
+        Diagnostics.shared.prune()
     }
     func persistChecked(_ new: Workspace) throws {
         guard storageLock != nil, !loadFailed else { throw HostError.invalid("Host storage is unavailable. Back up and repair hosts.json before saving.") }

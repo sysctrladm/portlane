@@ -116,8 +116,8 @@ private struct AuthenticationDialogView: View {
                     Button("Reject") { finish(nil) }.keyboardShortcut(.cancelAction)
                     Spacer()
                     Button("Accept Once") {}.disabled(true)
-                    Button("Accept") { finish("yes") }.buttonStyle(PortlaneButtonStyle(height:34,accent:uiColor(accent))).disabled(!verified)
-                }.buttonStyle(PortlaneButtonStyle(height:34))
+                    Button("Accept") { finish("yes") }.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112,accent:uiColor(accent))).disabled(!verified)
+                }.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112))
             } else {
                 if kind != .information { inputSection }
                 if offerSave {Toggle("Save or Update Password After Successful Authentication",isOn:$remember).toggleStyle(PortlaneCheckboxStyle());Text("A rejected password will not replace the saved password.").font(.caption).foregroundStyle(.secondary)}
@@ -181,7 +181,7 @@ private struct AuthenticationDialogView: View {
             SecureField(fieldLabel, text: $response)
                 .focused($fieldFocused).onSubmit(submit)
         } else {
-            TextField(kind == .confirmation ? "Type the requested response" : fieldLabel, text: $response)
+            TextField(kind == .confirmation ? "Type the Requested Response" : fieldLabel, text: $response)
                 .focused($fieldFocused).onSubmit(submit)
         }
     }

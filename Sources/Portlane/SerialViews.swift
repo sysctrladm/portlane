@@ -38,7 +38,7 @@ struct SerialDeviceChoice: View {
     private let timer=Timer.publish(every:2,on:.main,in:.common).autoconnect()
     private var options:[(String,String)] {
         let entries=Array(Set(Array(devices.keys) + (device.isEmpty ? [] : [device]))).sorted()
-        return [("","Select serial device")] + entries.map{ path in (path,devices[path].map{ name in "\(name) — \(path)" } ?? (path+" (not detected)"))}
+        return [("","Select Serial Device")] + entries.map{ path in (path,devices[path].map{ name in "\(name) — \(path)" } ?? (path+" (Not Detected)"))}
     }
     var body:some View {
         FormChoice(title:"Serial Device",selection:$device,options:options)
@@ -54,7 +54,7 @@ struct SerialParameters: View {
     private var encoding:Binding<Int>{Binding(get:{profile.encoding ?? 0},set:{profile.encoding=$0})}
     private var dtr:Binding<Int>{Binding(get:{profile.dtr ?? 0},set:{profile.dtr=$0})}
     private var rts:Binding<Int>{Binding(get:{profile.rts ?? 0},set:{profile.rts=$0})}
-    private let signals:[(Int,String)]=[(0,"Driver default"),(1,"Assert"),(2,"Clear")]
+    private let signals:[(Int,String)]=[(0,"Driver Default"),(1,"Assert"),(2,"Clear")]
     var body:some View {
         VStack(alignment:.leading,spacing:10){
             if includeDevice {FormRow("Serial Device"){SerialDeviceChoice(device:$profile.device)}}

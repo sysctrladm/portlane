@@ -1,4 +1,4 @@
-# Portlane 0.2.19 — Graphite & Mint
+# Portlane 0.2.20 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.19-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.20-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.19 - compact add menu and reset configuration"
+git commit -m "Portlane v0.2.20 - creation menu and configuration restore"
 git push origin main
 ```
 
@@ -154,3 +154,11 @@ New terminal sessions use a 5,000-line default, with a maximum of 10,000. Existi
 The sidebar filter row now has Quick Connect, Sort, and one native + menu with New Connection and New Folder. Below 214 pt the three actions occupy their own row. Existing creation shortcuts and session toolbar actions remain unchanged.
 
 Settings → General → Reset Configuration restores application preferences after explicit confirmation. It first creates a private `preferences-before-reset-<UUID>.plist` in the Portlane Data Folder. A backup failure aborts the reset. The backup contains only resettable preferences, not saved credentials; it can include local directory paths. Saved hosts, folders, scripts, vault files, Touch ID, vault locking and credential-deletion preferences, trusted SSH keys, ordering metadata and active sessions remain intact. The reset does not resize existing terminal scrollback or change an established connection's transport parameters. Default diagnostic retention applies to future maintenance. No automatic backup restore UI is provided; retain the plist for manual recovery if needed.
+
+## v0.2.20 unified creation menu and configuration restore
+
+The sidebar + menu contains New Local Terminal, New Connection and New Folder, in that order, without ellipses. The session tab bar no longer has a local-terminal + button. New Local Terminal opens in the active pane. The File menu, keyboard shortcuts and empty-pane actions remain available with the sidebar hidden. Sort, Quick Connect, Scripts and session actions retain their existing behavior.
+
+Settings → General → Configuration offers Reset Configuration and Restore Configuration. Choose a `preferences-before-reset-*.plist` or `preferences-before-restore-*.plist` backup (the chooser starts in the Portlane data folder). The application validates the version, allowlisted keys, value types and supported ranges before displaying the confirmation. Restoration replaces the resettable preference set; missing keys return to defaults. Current preferences are saved to a new private `preferences-before-restore-<UUID>.plist` first. If that write fails, nothing is restored. To undo a restoration, select that new backup. Backups are capped at 1 MiB; symlinks and non-regular files are rejected. Restoring security preferences may re-enable SSH forwarding or disable multiline paste confirmation, and the confirmation explicitly warns about these changes. Only trusted local backups should be restored. Existing vault settings, credentials, hosts, folders, scripts, private keys, host keys, host ordering metadata, active connection parameters and history are not replaced. The defaults update is not a multi-key crash-atomic transaction; the recovery copy remains available.
+
+Toolbar glyphs use the shared 15 × 14 pt optical bounds in an 18 × 18 pt slot. Authentication dialogs use consistent action button geometry, and SFTP confirmations use descriptive operation names. The app-owned toolbar, action and dialog labels were reviewed; explanatory sentences and external/system messages retain sentence case. Native visual and interaction acceptance is required. Automatic DMG-only GitHub Releases are unchanged.

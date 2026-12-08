@@ -47,3 +47,71 @@ final class ConfigurationResetTests: XCTestCase {
         XCTAssertEqual(ScrollbackPreference.read(from:defaults),5_000)
     }
 }
+
+extension ConfigurationResetTests {
+    private func encoded(_ values: [String: Any], version: Int = 1) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: ["formatVersion": version, "createdAt": Date(), "preferences": values], format: .xml, options: 0)
+    }
+    func testRestoreExistingBackupAndUndo() throws {
+        let (defaults, name, dir) = try fixture()
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        defaults.set(250.0, forKey: "sidebarWidth")
+        defaults.set("Emerald", forKey: "unknownFutureKey")
+        defaults.set("34C759", forKey: "accentColor")
+        defaults.set(true, forKey: "allowAgentForwarding")
+        defaults.set(false, forKey: "confirmMultilinePaste")
+        defaults.set(10_000, forKey: ScrollbackPreference.storageKey)
+        defaults.set(15, forKey: "vaultLockMinutes")
+        let backup = try ConfigurationReset.perform(defaults: defaults, directory: dir)
+        defaults.set(18.0, forKey: "fontSize")
+        let original = try Data(contentsOf: backup)
+        let snapshot = try ConfigurationReset.read(backup)
+        XCTAssertTrue(snapshot.enablesForwarding)
+        XCTAssertTrue(snapshot.disablesPasteConfirmation)
+        let undo = try ConfigurationReset.restore(snapshot, defaults: defaults, directory: dir)
+        XCTAssertEqual(defaults.double(forKey: "sidebarWidth"), 250)
+        XCTAssertEqual(defaults.string(forKey: "accentColor"), "34C759")
+        XCTAssertNil(defaults.object(forKey: "fontSize"))
+        XCTAssertEqual(defaults.integer(forKey: "vaultLockMinutes"), 15)
+        XCTAssertEqual(defaults.string(forKey: "unknownFutureKey"), "Emerald")
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+        XCTAssertTrue(undo.lastPathComponent.hasPrefix("preferences-before-restore-"))
+        XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: undo.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        _ = try ConfigurationReset.restore(ConfigurationReset.read(undo), defaults: defaults, directory: dir)
+        XCTAssertEqual(defaults.double(forKey: "fontSize"), 18)
+        XCTAssertNil(defaults.object(forKey: "sidebarWidth"))
+    }
+    func testRejectUnknownKeysAndInvalidValues() throws {
+        for values: [String: Any] in [["vaultLockMinutes": 0], ["hostAddedOrder": []], ["sidebarWidth": -1], ["fontSize": "14"], ["lightTheme": 1], ["fontSize": true], ["diagnosticLevel": 100], ["serialDefaults": Data()], [ShortcutPreferences.storageKey: "invalid"], ["workspaceSort": "invalid"]] {
+            XCTAssertThrowsError(try ConfigurationReset.decode(encoded(values)), "\(values.keys)")
+        }
+        XCTAssertThrowsError(try ConfigurationReset.decode(encoded([:], version: 2)))
+        XCTAssertThrowsError(try ConfigurationReset.decode(Data(repeating: 0, count: ConfigurationReset.maximumBytes + 1)))
+    }
+    func testRestoreBackupFailureDoesNotMutateDefaults() throws {
+        let (defaults, name, dir) = try fixture()
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        defaults.set(230.0, forKey: "sidebarWidth")
+        let snapshot = try ConfigurationReset.decode(encoded(["sidebarWidth": 300.0]))
+        XCTAssertThrowsError(try ConfigurationReset.restore(snapshot, defaults: defaults, directory: dir.appendingPathComponent("missing")))
+        XCTAssertEqual(defaults.double(forKey: "sidebarWidth"), 230)
+    }
+    func testLegacyScrollbackAndSerialSettings() throws {
+        let (defaults, name, dir) = try fixture()
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        var serial = SerialProfile(); serial.baud = 115200
+        let snapshot = try ConfigurationReset.decode(encoded([ScrollbackPreference.storageKey: 50_000, "serialDefaults": JSONEncoder().encode(serial)]))
+        _ = try ConfigurationReset.restore(snapshot, defaults: defaults, directory: dir)
+        XCTAssertEqual(defaults.integer(forKey: ScrollbackPreference.storageKey), 10_000)
+        XCTAssertEqual(try JSONDecoder().decode(SerialProfile.self, from: XCTUnwrap(defaults.data(forKey: "serialDefaults"))), serial)
+    }
+    func testRejectSymbolicLinkAndDirectoryBackup() throws {
+        let (defaults, name, dir) = try fixture()
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        let backup = try ConfigurationReset.perform(defaults: defaults, directory: dir)
+        let link = dir.appendingPathComponent("link.plist")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: backup)
+        XCTAssertThrowsError(try ConfigurationReset.read(link))
+        XCTAssertThrowsError(try ConfigurationReset.read(dir))
+    }
+}
