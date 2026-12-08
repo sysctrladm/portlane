@@ -1,24 +1,24 @@
-# Portlane 0.2.10 — Graphite & Mint
+# Portlane 0.2.11 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
 ## Build and update
 
-The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads ZIP and DMG artifacts. Use the existing `sysctrladm/portlane` repository. From its local working tree:
+The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads only the verified DMG. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.10-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.11-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.10 - standard dialogs and vault removal"
+git commit -m "Portlane v0.2.11 - compact vault dialogs and DMG-only releases"
 git push origin main
 ```
 
-After a successful main build, the separate release job publishes `v<CFBundleShortVersionString>` to [GitHub Releases](https://github.com/sysctrladm/portlane/releases), including `Portlane-Universal.dmg`, `Portlane-Universal.zip`, `SHA256SUMS.txt`, and generated release notes. The existing `Portlane-macOS` Actions artifact remains available for 14 days. The release job uses the built-in GitHub token; no personal access token is required. It skips already published versions rather than replacing assets. Increment the application version for each new release. If a draft remains after a failed upload, review it in Releases before retrying. Only main builds publish; repository or organization policies must permit release creation. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
+After a successful main build, the separate release job publishes `v<CFBundleShortVersionString>` to [GitHub Releases](https://github.com/sysctrladm/portlane/releases), with `Portlane-Universal.dmg` as the only uploaded asset and generated release notes. The existing `Portlane-macOS` Actions artifact remains available for 14 days. The release job uses the built-in GitHub token; no personal access token is required. It skips already published versions rather than replacing assets. Increment the application version for each new release. If a draft remains after a failed upload, review it in Releases before retrying. Only main builds publish; repository or organization policies must permit release creation. No `gh` CLI, Xcode or Homebrew installation is required on the user's Mac. The application is ad-hoc signed, not notarized. Gatekeeper may prompt for approval. Do not disable Gatekeeper globally. Quit the old app before launching the new one.
 
 ## DMG installer (v0.2.4)
 
-Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 320 pt window, 128 pt icons, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Onyx bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. ZIP distribution and SHA-256 checksums are unchanged.
+Open `Portlane-Universal.dmg` and drag the Portlane app onto the Applications shortcut. The Finder icon view is configured for a 600 × 320 pt window, 128 pt icons, light gray background and centered gray arrow, with Retina artwork. The app uses the existing Onyx bundle icon. If the window does not open automatically, open the mounted Portlane volume in Finder. Finder controls the title bar, labels, Applications icon and window-opening behavior. The packaging script writes `.DS_Store` directly using pinned build-only Python libraries in a temporary environment; it does not require a running Finder or install anything on the end user's Mac. The final compressed image is mounted read-only and checked for its layout metadata, Applications link, code signature and universal executable before upload. Native visual appearance still requires manual acceptance testing. The build records the DMG SHA-256 digest and the release job verifies it before publishing. No separate application ZIP or checksum asset is uploaded. GitHub may provide its own source archives and Actions artifact wrapper automatically.
 
 ## Serial console (v0.2.0)
 
@@ -100,3 +100,7 @@ For direct SSH with the standard OpenSSH trust files, Portlane uses KnownHostsCo
 ## Vault dialogs and removal (v0.2.10)
 
 Vault password dialogs use the shared 34 pt action buttons and display validation errors in place. Minimum password length is checked before confirmation matching. Remove Vault requires the current master password even when unlocked via Touch ID, removes the active vault and the two named automatic local backups, and invalidates the unlocked key and pending password candidates. Hosts, active connections, the process lock file, and separately exported backups remain. This is file deletion, not guaranteed forensic erasure. A backup deletion failure leaves the active vault intact but earlier local backups may already have been removed. Multiline paste uses a red explicit confirmation action and still checks that the clipboard has not changed. macOS file choosers and system authentication retain their native appearance.
+
+## v0.2.11 compact dialogs
+
+Main-process vault and paste dialogs use native AppKit target/action controls styled with the shared button geometry. Validation errors occupy space only when present. Vault settings dispatch modal operations after the SwiftUI action returns, and center dialogs on the parent window within the visible screen. Authentication places Touch ID and Change Master Password on one row. No vault format or cryptography changes. Native macOS runtime verification remains required.

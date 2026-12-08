@@ -199,19 +199,24 @@ final class LocalVault: ObservableObject {
         HStack(spacing:12){Image(systemName:vault.unlocked ? "lock.open":"lock").font(.title2);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
         Divider()
         Text("Authentication").font(.headline)
-        Toggle("Unlock With Touch ID",isOn:Binding(get:{vault.biometricEnabled},set:{value in perform{
-            guard try vault.ensureUnlocked(createIfMissing:false) else{return}
-            _ = PortlaneModal.passwords(title:value ? "Enable Touch ID":"Disable Touch ID",detail:"Confirm your master password.",fields:["Master Password"],action:"Confirm") { values in
-                try vault.setBiometric(value,password:values[0])
-            }
-        }})).toggleStyle(PortlaneCheckboxStyle()).disabled(!vault.created || (!vault.touchIDAvailable && !vault.biometricEnabled))
-        Button("Change Master Password…"){perform{
-            guard try vault.ensureUnlocked(createIfMissing:false) else{return}
-            _ = PortlaneModal.passwords(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password") { v in
-                if let error=VaultPasswordPolicy.confirmationError(v[1],v[2]) {throw HostError.invalid(error)}
-                try vault.changePassword(old:v[0],new:v[1])
-            }
-        }}.disabled(!vault.created)
+        HStack(alignment:.center,spacing:12) {
+            Toggle("Unlock With Touch ID",isOn:Binding(get:{vault.biometricEnabled},set:{value in perform{
+                guard try vault.ensureUnlocked(createIfMissing:false) else{return}
+                _ = PortlaneModal.passwords(title:value ? "Enable Touch ID":"Disable Touch ID",detail:"Confirm your master password.",fields:["Master Password"],action:"Confirm") { values in
+                    try vault.setBiometric(value,password:values[0])
+                }
+            }})).toggleStyle(PortlaneCheckboxStyle()).disabled(!vault.created || (!vault.touchIDAvailable && !vault.biometricEnabled))
+            Spacer(minLength:8)
+            Button("Change Master Password…"){perform{
+                guard try vault.ensureUnlocked(createIfMissing:false) else{return}
+                _ = PortlaneModal.passwords(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password") { v in
+                    if let error=VaultPasswordPolicy.confirmationError(v[1],v[2]) {throw HostError.invalid(error)}
+                    try vault.changePassword(old:v[0],new:v[1])
+                }
+            }}.disabled(!vault.created)
+        }
+        Text("Use your fingerprint to unlock the vault instead of entering the master password.")
+            .font(.caption).foregroundStyle(.secondary).padding(.leading,FormMetrics.checkboxSize+FormMetrics.checkboxSpacing)
         Divider();Text("Auto-Lock").font(.headline)
         FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
         Toggle("Lock When Mac Sleeps",isOn:$sleep).toggleStyle(PortlaneCheckboxStyle())
@@ -231,12 +236,15 @@ final class LocalVault: ObservableObject {
         }}
         Divider();Text("Remove Vault").font(.headline)
         Text("Remove the local vault and its automatic backups. Saved hosts and exported backups are not removed.").font(.caption).foregroundStyle(.secondary)
-        Button("Remove Vault…") {
+        Button("Remove Vault…") { perform {
             _ = PortlaneModal.passwords(title:"Remove Credential Vault?",detail:"All locally saved passwords and automatic vault backups will be removed. Hosts, folders and active connections will remain. Enter your master password to confirm. Exported backups are not removed.",fields:["Master Password"],action:"Remove Vault",destructive:true) { values in
                 try vault.removeVault(password:values[0])
             }
-        }.portlanePrimaryAction(destructive:true).disabled(!vault.created)
+        }}.portlanePrimaryAction(destructive:true).disabled(!vault.created)
         Divider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}
     }
-    private func perform(_ operation:()throws->Void){do{try operation()}catch{PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)}}
+    // Let the SwiftUI button/binding transaction finish before entering an AppKit modal loop.
+    private func perform(_ operation:@escaping ()throws->Void){
+        DispatchQueue.main.async { do{try operation()}catch{PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)} }
+    }
 }

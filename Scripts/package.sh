@@ -35,7 +35,6 @@ python3 -m venv "$work/venv"
 py="$work/venv/bin/python"
 "$py" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r Scripts/dmg-requirements.txt
 # Preserve the app bundle and existing ad-hoc signature.
-ditto -c -k --sequesterRsrc --keepParent dist/Portlane.app dist/Portlane-Universal.zip
 ditto dist/Portlane.app "$work/stage/Portlane.app"
 ln -s /Applications "$work/stage/Applications"
 # Finder uses a multi-resolution TIFF, with only the arrow drawn into the background.
@@ -62,4 +61,4 @@ codesign --verify --strict --verbose=2 "$mount_dir/Portlane.app"
 lipo "$mount_dir/Portlane.app/Contents/MacOS/Portlane" -verify_arch arm64 x86_64
 detach_image
 mv "$work/Portlane-Universal.dmg" "$root/dist/Portlane-Universal.dmg"
-(cd dist && shasum -a 256 Portlane-Universal.zip Portlane-Universal.dmg > SHA256SUMS.txt)
+shasum -a 256 dist/Portlane-Universal.dmg

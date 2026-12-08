@@ -165,6 +165,13 @@ Swift 6.2.1 Linux core package: 41 XCTest cases registered, 39 passed, 2 skipped
 ## Automatic GitHub Releases (v0.2.10 workflow update)
 
 - Confirm that tests, native helper self-test, universal build, packaging and artifact upload all pass before the release job runs. The build token remains read-only; only the release job gets contents write and actions read.
-- Check that Releases contains `v0.2.10` (or the current plist version), the correct commit, generated notes and the three expected assets. Compare the downloaded files with `SHA256SUMS.txt` using `shasum -a 256 -c SHA256SUMS.txt`.
+- Check that Releases contains `v0.2.10` (or the current plist version), the correct commit, generated notes and only the uploaded DMG asset (plus GitHub-generated source archives). Confirm the release job validates the DMG digest from the build output.
 - Re-run the workflow for an already released version: the release is left unchanged. A failed build or manual dispatch from a non-main branch must not publish. A conflicting pre-existing tag must fail rather than publish mismatched assets. If main has advanced, publication is skipped. A leftover draft requires manual review before retrying.
 - Actual publishing requires a GitHub runner and repository permissions; it has not been exercised locally.
+
+## v0.2.11 compact dialog acceptance
+
+- From Settings and from a locked SSH connection, open Unlock Vault. Confirm Cancel and Unlock respond, Return submits and Escape cancels. Verify the newest typed character is read. Incorrect password expands the popup only enough for the error; correct password closes it. Try multiple retries.
+- Repeat create, change password, Touch ID enable/disable, restore, remove, paste and notice. Confirm no destructive operation runs on Return, secure fields clear on dismissal, and all controls are visible on the MacBook Air display. Check light/dark and accent styles.
+- Confirm Touch ID checkbox and Change Master Password are aligned on one row, and the explanatory text is below.
+- Check that Actions artifact contents and uploaded Release assets contain only Portlane-Universal.dmg, and that a digest mismatch prevents publication. GitHub-generated wrappers/source archives are independent of this workflow.

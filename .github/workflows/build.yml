@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
+      dmg_sha256: ${{ steps.dmg_digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, observed in prior CI
         with:
@@ -46,16 +47,19 @@ jobs:
           "$(swift build --force-resolved-versions --show-bin-path)/Portlane" --portlane-self-test
       - name: Build and sign universal application
         run: bash Scripts/build.sh
-      - name: Create ZIP and styled DMG, verify mounted image
+      - name: Create styled DMG and verify mounted image
         run: bash Scripts/package.sh
+      - name: Record verified DMG digest
+        id: dmg_digest
+        shell: bash
+        run: |
+          test -s dist/Portlane-Universal.dmg
+          echo "sha256=$(shasum -a 256 dist/Portlane-Universal.dmg | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Upload macOS application
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, observed in prior CI
         with:
           name: Portlane-macOS
-          path: |
-            dist/Portlane-Universal.zip
-            dist/Portlane-Universal.dmg
-            dist/SHA256SUMS.txt
+          path: dist/Portlane-Universal.dmg
           if-no-files-found: error
           retention-days: 14
           overwrite: true
@@ -80,6 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ needs.build.outputs.version }}
+          DMG_SHA256: ${{ needs.build.outputs.dmg_sha256 }}
         run: |
           set -euo pipefail
           [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -115,12 +120,11 @@ jobs:
           fi
 
           cd release-assets
-          for file in Portlane-Universal.dmg Portlane-Universal.zip SHA256SUMS.txt; do
-            test -s "$file"
-          done
-          sha256sum Portlane-Universal.zip Portlane-Universal.dmg | diff - SHA256SUMS.txt
+          test -s Portlane-Universal.dmg
+          [[ "$DMG_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  Portlane-Universal.dmg\n' "$DMG_SHA256" | sha256sum -c -
 
           # gh creates a draft, uploads all assets, and only then publishes it.
-          gh release create "$tag" Portlane-Universal.dmg Portlane-Universal.zip SHA256SUMS.txt \
+          gh release create "$tag" Portlane-Universal.dmg \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${tag_options[@]}" \
             --title "Portlane $tag" --generate-notes --latest
