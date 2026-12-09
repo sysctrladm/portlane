@@ -16,15 +16,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         }
         confirmingExit = true
         defer { confirmingExit = false }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Quit Portlane?"
-        alert.informativeText = risk.message
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Quit Portlane")
-        alert.buttons[0].keyEquivalent = "\r"
-        alert.buttons[1].keyEquivalent = ""
-        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        let accepted = PortlaneModal.confirm(title: "Quit Portlane?", message: risk.message,
+                                             action: "Quit Portlane", destructive: true)
+        return accepted ? .terminateNow : .terminateCancel
     }
     func applicationWillTerminate(_ notification:Notification){state?.stopAll();LocalVault.shared.lock()}
 }

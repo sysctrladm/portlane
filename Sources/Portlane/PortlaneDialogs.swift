@@ -8,15 +8,22 @@ struct PortlaneDialogActions: View {
     var destructive = false
     var enabled = true
     var defaultAction = true
+    var cancelIsDefault = false
     let cancel: () -> Void
     let confirm: () -> Void
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: PortlaneDialogMetrics.actionGap) {
             Spacer(minLength: 0)
             if let cancelTitle {
-                Button(cancelTitle, action: cancel)
-                    .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 112))
-                    .keyboardShortcut(.cancelAction)
+                if cancelIsDefault {
+                    Button(cancelTitle, action: cancel)
+                        .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button(cancelTitle, action: cancel)
+                        .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
+                        .keyboardShortcut(.cancelAction)
+                }
             }
             confirmButton
         }
@@ -24,10 +31,10 @@ struct PortlaneDialogActions: View {
     @ViewBuilder private var confirmButton: some View {
         if defaultAction && !destructive {
             Button(confirmTitle, action: confirm)
-                .portlanePrimaryAction(minWidth: 112).keyboardShortcut(.defaultAction).disabled(!enabled)
+                .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth).keyboardShortcut(.defaultAction).disabled(!enabled)
         } else {
             Button(confirmTitle, action: confirm)
-                .portlanePrimaryAction(minWidth: 112, destructive: destructive).disabled(!enabled)
+                .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth, destructive: destructive).disabled(!enabled)
         }
     }
 }
@@ -65,11 +72,29 @@ struct PortlaneConfirmationDialog: View {
     let cancel: () -> Void
     let confirm: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.title2.weight(.semibold))
-            Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            PortlaneDialogActions(confirmTitle: confirmTitle, destructive: destructive, defaultAction: false, cancel: cancel, confirm: confirm)
-        }.padding(22).frame(width: 440).portlaneWindowSurface()
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: PortlaneDialogMetrics.titleSize, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PortlaneDialogMetrics.horizontalPadding)
+                .padding(.vertical, PortlaneDialogMetrics.headerPadding)
+            Divider()
+            Text(message)
+                .font(.system(size: PortlaneDialogMetrics.bodySize))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PortlaneDialogMetrics.horizontalPadding)
+                .padding(.vertical, PortlaneDialogMetrics.bodyPadding)
+            Divider()
+            PortlaneDialogActions(confirmTitle: confirmTitle, destructive: destructive, defaultAction: false, cancelIsDefault: destructive, cancel: cancel, confirm: confirm)
+                .padding(.horizontal, PortlaneDialogMetrics.horizontalPadding)
+                .padding(.vertical, PortlaneDialogMetrics.footerPadding)
+        }
+        .frame(width: PortlaneDialogMetrics.width)
+        .portlaneWindowSurface()
+        .onExitCommand(perform: cancel)
     }
 }
 

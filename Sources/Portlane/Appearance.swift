@@ -30,7 +30,7 @@ private struct PortlanePrimaryAction: ViewModifier {
     func body(content: Content) -> some View {
         let hex = AppAppearance.accents.contains { $0.1 == accent } ? accent : "54DFBB"
         content.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: minWidth,
-            accent: uiColor(destructive ? "E06C75" : hex)))
+            accent: uiColor(destructive ? PortlaneDialogMetrics.destructiveHex : hex)))
     }
 }
 extension View {

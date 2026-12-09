@@ -1,4 +1,4 @@
-# Portlane 0.2.34 — Settings Cleanup
+# Portlane 0.2.35 — Dialog Polish
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.34-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.35-update.zip
 bash Scripts/remove-retired-assets.sh
 git status
 git add -A
-git commit -m "Portlane v0.2.34 - Remove informational Connections settings page"
+git commit -m "Portlane v0.2.35 - Consistent dialogs and red close actions"
 git push origin main
 ```
 
@@ -265,3 +265,10 @@ Closing the main workspace with active or opening sessions or file operations ro
 Settings no longer includes the informational Connections page. The remaining eleven sections are unchanged; Security retains host-key verification and forwarding guidance, with a reminder to trust only SSH configurations you control. No connection preferences were removed.
 
 Portlane uses `/usr/bin/ssh` for terminal and SFTP subsystem sessions. Existing `~/.ssh/config` and the SSH agent are available to normal OpenSSH connections. The isolated automatic password path uses explicit host settings instead of the user SSH config; eligible direct passwords can be stored in the encrypted vault, while other prompts and key passphrases are entered interactively. Host-key verification and forwarding restrictions remain in effect. See the authentication and host-key sections above for details.
+
+
+## v0.2.35 — Dialog Polish (build 47)
+
+Quit Portlane now uses the app-owned native AppKit modal rather than the system NSAlert. Quit, Close Tab and Close Pane use a matching 440-point content layout with a title, separators, explanatory text, a neutral Cancel button and the shared red destructive action. Native window/sheet presentation is retained. Return or Escape cancels the destructive confirmation; explicit activation of the red button confirms. Session and transfer risk checks, tab identity validation and shutdown behavior are unchanged. Other shared confirmation dialogs, including Clear Logs, use the same section layout and existing action roles.
+
+Unlock Vault uses the same content width and section geometry, without an in-content app logo. The visible Master Password label sits above the secure field, with the original optional Touch ID action on its right. The selected accent (mint by default) remains the unlock action color. Existing secure field alignment, keyboard navigation, validation, asynchronous vault work, error recovery and biometric authentication are retained. The other multi-field vault forms retain their original content layouts.

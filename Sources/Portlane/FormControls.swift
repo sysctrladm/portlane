@@ -12,6 +12,20 @@ enum FormMetrics {
     static let checkboxSpacing: CGFloat = 7
 }
 
+/// Shared AppKit/SwiftUI dialog geometry and destructive action palette.
+enum PortlaneDialogMetrics {
+    static let width: CGFloat = 440
+    static let horizontalPadding: CGFloat = 20
+    static let headerPadding: CGFloat = 14
+    static let bodyPadding: CGFloat = 20
+    static let footerPadding: CGFloat = 14
+    static let titleSize: CGFloat = 20
+    static let bodySize: CGFloat = 13
+    static let minimumActionWidth: CGFloat = 112
+    static let actionGap: CGFloat = 10
+    static let destructiveHex = "E06C75"
+}
+
 struct FormRow<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
