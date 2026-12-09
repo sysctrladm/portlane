@@ -68,7 +68,7 @@ struct WorkspaceView: View {
             .onAppear { reconcileDialogs() }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }
-            .onChange(of:light){_,_ in state.applyAppearance()}
+            .onChange(of:light){_,value in state.applyAppearance(); SettingsWindowController.shared.updateAppearance(light: value)}
             .onChange(of:fontSize){_,_ in state.applyAppearance()}
             .onChange(of:terminalFont){_,_ in state.applyAppearance()}
             .onChange(of:terminalTheme){_,_ in state.applyAppearance()}
@@ -93,7 +93,7 @@ struct WorkspaceView: View {
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack(spacing:6) {
-                SettingsLink {
+                Button { SettingsWindowController.shared.show(state: state) } label: {
                     PortlaneIcon(glyph: .settings, color: c.muted).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)
                         .background(settingsHover ? Color.primary.opacity(0.08) : Color.clear,
                                     in: RoundedRectangle(cornerRadius:4))

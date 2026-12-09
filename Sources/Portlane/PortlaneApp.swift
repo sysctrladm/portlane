@@ -51,11 +51,11 @@ struct PortlaneApp:App {
         ShortcutPreferences(stored: storedShortcuts).binding(for: action).keyboardShortcut
     }
     var body:some Scene {
-        Window("Portlane",id:"workspace") { WorkspaceView(state:state).focusedSceneValue(\.portlaneWorkspace, true).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? IconPreference.defaultIcon.rawValue)} }
+        Window("Portlane",id:"workspace") { WorkspaceView(state:state).background(WorkspaceWindowAnchor().allowsHitTesting(false)).focusedSceneValue(\.portlaneWorkspace, true).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? IconPreference.defaultIcon.rawValue)} }
             .defaultSize(width:1160,height:800)
             .commands {
                 CommandGroup(replacing: .appSettings) {
-                    SettingsLink { Text("Settings…") }.keyboardShortcut(shortcut(.settings))
+                    Button("Settings…") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings))
                 }
                 // Remove the competing default Command-W for Close Window. It
                 // otherwise survives when Close Terminal Tab is reassigned.
@@ -67,6 +67,5 @@ struct PortlaneApp:App {
                 CommandMenu("Serial") { Button("Send Break"){state.selectedSession?.sendBreak()}.disabled(state.selectedSession?.serialReady != true || state.selectedSession?.ended == true) }
                 SFTPCommands(state: state)
             }
-        Settings { SettingsView(state:state) }
     }
 }

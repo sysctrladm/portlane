@@ -1,4 +1,4 @@
-# Portlane 0.2.30 — Graphite & Mint
+# Portlane 0.2.31 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.30-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.31-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.30 - centered fields and simplified About"
+git commit -m "Portlane v0.2.31 - fixed centered Settings window"
 git push origin main
 ```
 
@@ -232,3 +232,7 @@ The bundled Swift path data is derived offline from a Codicon font with internal
 ## v0.2.30 — Centered fields and simplified About (build 42)
 
 The native vault password field uses its single-line AppKit cell height centered inside the existing 34-point surface, including when Touch ID is available. Shared SwiftUI form fields preserve their natural vertical size. Settings → About uses a centered product card with the app icon, bundle version, short description, developer, clickable website, privacy note and RootPrompt copyright. The previous tagline, preview label and license button are removed from the card; bundled third-party licenses remain unchanged. No authentication, Touch ID, tab-close or icon-library behavior has changed.
+
+## v0.2.31 — Settings window polish (build 43)
+
+About now inherits the Settings window background in both themes, without a contrasting card fill or outline. The existing 780 × 550 point Settings content is hosted in a single non-resizable, non-draggable native child panel, centered on the workspace window rather than the desktop. It stays above its owner, follows workspace geometry changes and remains at normal application window level. The menu, custom Settings shortcut and workspace gear all invoke the same panel. Minimizing the workspace closes Settings; reopening retains the selected section. Near display edges, the panel stays on screen where possible.

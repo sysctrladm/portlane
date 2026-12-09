@@ -342,3 +342,16 @@ Linux Swift core suite: 203 tests executed, 201 passed, 2 skipped because OpenSS
 ### Local v0.2.30 verification record
 
 Linux Swift core suite: 205 tests executed, 203 passed, 2 skipped, zero failures. Five Lucide generator fixture tests passed. App Swift syntax parsing, shell syntax and Info.plist validation passed. Native macOS type checking, rendering and click/keyboard behavior remain pending CI and GUI acceptance.
+
+
+## v0.2.31 Settings window acceptance
+
+- Open Settings using the status-bar gear, Portlane → Settings and the configured keyboard shortcut (Command-comma by default). Confirm there is only one window, centered on the *workspace* frame (including title bar), not the display. Reopen after closing: it centers again and preserves the last section.
+- Click the workspace outside Settings: the Settings panel remains above the workspace. Activate another application: Portlane must not force its panel above that application. Return to Portlane and check that Settings is still attached above the workspace.
+- Attempt to drag the Settings title bar and background, resize from each edge/corner, double-click the title bar and zoom. Settings must remain fixed at 780 × 550 content points. Close remains available. Move and resize the workspace, including between monitors and across full-screen transitions; Settings should recenter without resizing. Near screen edges, ensure the panel remains reachable. Minimize or close the workspace; no orphan Settings panel should remain. Reopen after restoring the workspace.
+- Switch the interface theme from inside Settings. About should share the content area's exact background in both themes, with no contrasting card or border. Verify title bar appearance, the retained internal dividers, text layout, current version, developer and clickable website.
+- Exercise configuration reset/cancel, vault password and Touch ID dialogs, trusted hosts, shortcut recording, import preview, file open/save panels and diagnostic sheets from Settings. Check modal focus and keyboard navigation. Test workspace dialogs while Settings is visible. Verify no changes to SSH, SFTP, serial, tab closing or icon rendering. Native AppKit window lifecycle and SwiftUI modal behavior require manual acceptance.
+
+### Local v0.2.31 verification record
+
+Linux Swift core suite: 211 tests executed, 209 passed, 2 environment-dependent OpenSSH skips, 0 failures. Six new geometry tests cover centering, resizing, multiple monitors, screen edges and the fixed size. Five Lucide generator fixture tests passed. Application Swift syntax parsing, shell syntax and plist validation passed. macOS type checking, native window ordering, presentation of nested sheets and GUI acceptance are pending CI and testing on macOS.

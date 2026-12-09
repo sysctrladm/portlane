@@ -316,7 +316,7 @@ struct SettingsView: View {
     @State private var selectedFolder = "All hosts"
     private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("Connections",.network),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
-        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
+        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:SettingsWindowLayout.contentSize.width,height:SettingsWindowLayout.contentSize.height).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
         .sheet(isPresented:Binding(get:{restoreTarget != nil},set:{if !$0 {restoreTarget=nil}})){
             if let target=restoreTarget {
@@ -476,7 +476,7 @@ struct SettingsView: View {
 }
 
 
-/// The same restrained product-card layout as Mailane.
+/// The same restrained product layout as Mailane, on the Settings surface.
 /// Third-party license notices remain in the packaged application resources.
 private struct PortlaneAboutCard: View {
     private var version: String {
@@ -538,11 +538,7 @@ private struct PortlaneAboutCard: View {
         .font(.system(size: 13))
         .padding(18)
         .frame(maxWidth: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        // Inherit the window's background in both appearances. No separate
+        // white/black card fill or outline; retain the internal dividers.
     }
 }

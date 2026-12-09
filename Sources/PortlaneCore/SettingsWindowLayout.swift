@@ -1,0 +1,21 @@
+import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+
+/// Settings uses a single fixed content size. Position the complete native
+/// window (including its title bar) relative to its owning workspace.
+public enum SettingsWindowLayout {
+    public static let contentSize = CGSize(width: 780, height: 550)
+
+    public static func origin(for size: CGSize, over workspace: CGRect,
+                              visibleFrame: CGRect? = nil) -> CGPoint {
+        let centered = CGPoint(x: workspace.midX - size.width / 2,
+                               y: workspace.midY - size.height / 2)
+        guard let visible = visibleFrame, !visible.isEmpty else { return centered }
+        // Preserve the center whenever possible. Near a screen edge keep the
+        // fixed-size window reachable, without resizing it.
+        return CGPoint(x: max(visible.minX, min(centered.x, visible.maxX - size.width)),
+                       y: max(visible.minY, min(centered.y, visible.maxY - size.height)))
+    }
+}
