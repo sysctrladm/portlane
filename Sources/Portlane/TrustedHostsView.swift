@@ -35,7 +35,7 @@ struct TrustedHostsView:View {
             } else {
                 HStack {Button("Refresh",action:refresh);Spacer();Button("Close"){dismiss()}}
             }
-        }.padding(22).frame(width:650,height:470).portlaneWindowSurface().buttonStyle(PortlaneButtonStyle(height:34)).onAppear(perform:refresh)
+        }.padding(22).frame(width:650,height:470).portlaneSheetSurface().buttonStyle(PortlaneButtonStyle(height:34)).onAppear(perform:refresh)
     }
     private func refresh(){do{text=try HostKeyVerification.read(HostKeyVerification.userFile);problem=nil;loaded=true}catch{problem=error.localizedDescription;loaded=false}}
     private func remove(_ entry:TrustedHosts.Entry){pending=nil;do{try HostKeyVerification.save(TrustedHosts.removing(text,entry:entry),expected:text);refresh()}catch{problem=error.localizedDescription;loaded=false}}

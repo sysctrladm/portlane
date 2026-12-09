@@ -99,13 +99,14 @@ private final class DialogSurface: NSView {
     private let detail: NSTextField
     private let icon = NSImageView()
     private let errorLabel = NSTextField(wrappingLabelWithString: "")
-    private let headerDivider = NSBox()
-    private let divider = NSBox()
+    private let headerDivider = NSView()
+    private let divider = NSView()
     private var labels: [NSTextField] = []
     private var inputs: [NSSecureTextField] = []
     private var inputSurfaces: [DialogSurface] = []
     private var focusColor = NSColor.controlAccentColor
-    private var fieldBorder: NSColor { (light ? NSColor.black : NSColor.white).withAlphaComponent(0.18) }
+    private var palette: InterfacePalette { InterfacePalette(light: light) }
+    private var fieldBorder: NSColor { palette.nativeGray(palette.neutralInk).withAlphaComponent(InterfacePalette.fieldBorderOpacity) }
     private let confirm: NSButton
     private let cancel: NSButton?
     private let destructive: Bool
@@ -148,22 +149,22 @@ private final class DialogSurface: NSView {
         panel.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         panel.contentView = surface
+        surface.wantsLayer = true
+        surface.layer?.backgroundColor = palette.nativeGray(palette.panel).cgColor
+        panel.backgroundColor = palette.nativeGray(palette.panel)
         if sectionLayout {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = true
-            surface.wantsLayer = true
             surface.layer?.cornerRadius = 14
             surface.layer?.masksToBounds = true
-            panel.appearance?.performAsCurrentDrawingAppearance {
-                surface.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-                surface.layer?.borderWidth = 0.5
-                surface.layer?.borderColor = NSColor.separatorColor.cgColor
-            }
+            surface.layer?.borderWidth = 0.5
+            surface.layer?.borderColor = palette.nativeGray(palette.border).cgColor
         }
         panel.autorecalculatesKeyViewLoop = false
         heading.font = .systemFont(ofSize: PortlaneDialogMetrics.titleSize, weight: .semibold)
-        if sectionLayout { self.detail.textColor = .secondaryLabelColor }
+        heading.textColor = palette.nativeGray(palette.text)
+        self.detail.textColor = palette.nativeGray(palette.muted)
         self.detail.font = .systemFont(ofSize: PortlaneDialogMetrics.bodySize)
         if !sectionLayout, let url = Bundle.main.url(forResource: "Onyx", withExtension: "png") { icon.image = NSImage(contentsOf: url) }
         icon.isHidden = sectionLayout
@@ -172,9 +173,12 @@ private final class DialogSurface: NSView {
         errorLabel.font = .systemFont(ofSize: 12)
         errorLabel.textColor = light ? nativeColor("B42332") : nativeColor("E06C75")
         errorLabel.isHidden = true
-        headerDivider.boxType = .separator
+        for line in [headerDivider, divider] {
+            line.wantsLayer = true
+            line.layer?.backgroundColor = palette.nativeGray(palette.border).cgColor
+            line.setAccessibilityElement(false)
+        }
         headerDivider.isHidden = !sectionLayout
-        divider.boxType = .separator
         [icon, heading, headerDivider, self.detail, errorLabel, divider].forEach { surface.addSubview($0) }
         let requested = UserDefaults.standard.string(forKey: "accentColor") ?? "54DFBB"
         let accent = AppAppearance.accents.contains { $0.1 == requested } ? requested : "54DFBB"
@@ -182,9 +186,10 @@ private final class DialogSurface: NSView {
         for name in fields {
             let label = NSTextField(labelWithString: name)
             label.font = .systemFont(ofSize: 13, weight: .medium)
-            if compactUnlock { label.textColor = .secondaryLabelColor }
+            label.textColor = palette.nativeGray(compactUnlock ? palette.muted : palette.text)
             let input = NSSecureTextField()
             input.font = .systemFont(ofSize: 13)
+            input.textColor = palette.nativeGray(palette.text)
             input.placeholderString = compactUnlock ? nil : name
             input.setAccessibilityLabel(name)
             input.target = self; input.action = #selector(fieldReturn(_:))
@@ -199,7 +204,7 @@ private final class DialogSurface: NSView {
             let fieldSurface = DialogSurface()
             fieldSurface.wantsLayer = true
             fieldSurface.layer?.cornerRadius = FormMetrics.radius
-            fieldSurface.layer?.backgroundColor = (light ? NSColor.white : NSColor.white.withAlphaComponent(0.055)).cgColor
+            fieldSurface.layer?.backgroundColor = palette.nativeGray(palette.fieldFill).cgColor
             fieldSurface.layer?.borderWidth = 1
             fieldSurface.layer?.borderColor = fieldBorder.cgColor
             labels.append(label); inputs.append(input); inputSurfaces.append(fieldSurface)
@@ -211,7 +216,7 @@ private final class DialogSurface: NSView {
             let button = NSButton(image: configuredImage, target: self, action: #selector(acceptBiometric(_:)))
             button.imagePosition = .imageOnly
             button.isBordered = false; button.focusRingType = .exterior
-            button.contentTintColor = .secondaryLabelColor
+            button.contentTintColor = palette.nativeGray(palette.muted)
             button.toolTip = "Unlock With Touch ID"
             button.setAccessibilityLabel("Unlock With Touch ID")
             let separator = NSView()
@@ -224,7 +229,7 @@ private final class DialogSurface: NSView {
         }
         configure(confirm, fill: nativeColor(destructive ? PortlaneDialogMetrics.destructiveHex : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
         if let cancel {
-            configure(cancel, fill: (light ? NSColor.black : NSColor.white).withAlphaComponent(0.065), foreground: light ? .black : .white, selector: #selector(reject(_:)))
+            configure(cancel, fill: palette.nativeGray(palette.neutralInk).withAlphaComponent(InterfacePalette.buttonFillOpacity), foreground: palette.nativeGray(palette.text), selector: #selector(reject(_:)))
             cancel.keyEquivalent = "\u{1b}"
         } else { confirm.keyEquivalent = "\u{1b}" }
         if !destructive && inputs.isEmpty { confirm.keyEquivalent = "\r" }
@@ -256,7 +261,7 @@ private final class DialogSurface: NSView {
         button.layer?.cornerRadius = 5
         button.layer?.backgroundColor = fill.cgColor
         button.layer?.borderWidth = 1
-        button.layer?.borderColor = (light ? NSColor.black : NSColor.white).withAlphaComponent(0.13).cgColor
+        button.layer?.borderColor = palette.nativeGray(palette.neutralInk).withAlphaComponent(InterfacePalette.buttonBorderOpacity).cgColor
         surface.addSubview(button)
     }
     private func textHeight(_ field: NSTextField, width: CGFloat) -> CGFloat {
@@ -399,7 +404,7 @@ private final class DialogSurface: NSView {
         do {
             if let prepare {
                 let work=try prepare(values)
-                errorLabel.textColor = .secondaryLabelColor
+                errorLabel.textColor = palette.nativeGray(palette.muted)
                 errorMessage="Working…";layout()
                 let result=ModalResultBox()
                 DispatchQueue.global(qos:.userInitiated).async {result.store(Result{try work()})}

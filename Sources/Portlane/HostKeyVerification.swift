@@ -170,6 +170,8 @@ private enum HostKeyDecision {case reject,once,accept}
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:550,height:380),styleMask:[.titled],backing:.buffered,defer:false)
         panel.title="Portlane — SSH";panel.isReleasedWhenClosed=false;panel.hidesOnDeactivate=false;panel.appearance=NSAppearance(named:light ? .aqua:.darkAqua)
         var result=HostKeyDecision.reject
+        let palette = InterfacePalette(light: light)
+        panel.backgroundColor = palette.nativeGray(palette.panel)
         let root=HostKeyDecisionView(endpoint:endpoint,type:type,fingerprint:fingerprint,previous:previous,aliases:aliases,accent:accent){decision in result=decision;app.stopModal(withCode:.OK)}
         let hosting=NSHostingView(rootView:root);panel.contentView=hosting;panel.setContentSize(hosting.fittingSize);panel.center();app.activate(ignoringOtherApps:true);panel.makeKeyAndOrderFront(nil)
         let watch=Timer(timeInterval:0.25,repeats:true){_ in if getppid() != parent {MainActor.assumeIsolated{app.stopModal(withCode:.cancel)}}}

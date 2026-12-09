@@ -54,7 +54,7 @@ struct PortlaneNewFolderDialog: View {
             if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             PortlaneDialogActions(confirmTitle: "Create", enabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 cancel: { dismiss() }, confirm: submit)
-        }.padding(22).frame(width: 420).portlaneWindowSurface()
+        }.padding(22).frame(width: 420).portlaneSheetSurface()
             .onAppear { focused = true }
             .onChange(of: name) { _, _ in message = nil }
     }
@@ -78,7 +78,7 @@ struct PortlaneConfirmationDialog: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, PortlaneDialogMetrics.horizontalPadding)
                 .padding(.vertical, PortlaneDialogMetrics.headerPadding)
-            Divider()
+            PortlaneSurfaceDivider()
             Text(message)
                 .font(.system(size: PortlaneDialogMetrics.bodySize))
                 .foregroundStyle(.secondary)
@@ -87,13 +87,13 @@ struct PortlaneConfirmationDialog: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, PortlaneDialogMetrics.horizontalPadding)
                 .padding(.vertical, PortlaneDialogMetrics.bodyPadding)
-            Divider()
+            PortlaneSurfaceDivider()
             PortlaneDialogActions(confirmTitle: confirmTitle, destructive: destructive, defaultAction: false, cancelIsDefault: destructive, cancel: cancel, confirm: confirm)
                 .padding(.horizontal, PortlaneDialogMetrics.horizontalPadding)
                 .padding(.vertical, PortlaneDialogMetrics.footerPadding)
         }
         .frame(width: PortlaneDialogMetrics.width)
-        .portlaneWindowSurface()
+        .portlaneSheetSurface()
         .onExitCommand(perform: cancel)
     }
 }
@@ -112,7 +112,7 @@ struct PortlaneNoticeDialog: View {
                 Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             PortlaneDialogActions(confirmTitle: "OK", cancelTitle: nil, cancel: close, confirm: close)
-        }.padding(22).frame(width: 440).portlaneWindowSurface()
+        }.padding(22).frame(width: 440).portlaneSheetSurface()
             .onExitCommand(perform: close)
     }
 }
@@ -133,10 +133,10 @@ struct PortlaneDeleteHostDialog: View {
                 Text(remove ? "The saved password will be permanently removed." : "The saved password will remain in the vault.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Divider()
+            PortlaneSurfaceDivider()
             PortlaneDialogActions(confirmTitle: "Delete", destructive: true, defaultAction: false, cancel: cancel,
                                   confirm: { confirm(hasCredential && remove) })
-        }.padding(22).frame(width: 460).portlaneWindowSurface()
+        }.padding(22).frame(width: 460).portlaneSheetSurface()
             .onAppear { remove = defaultRemove; hasCredential = Credentials.mayHaveCredential(host) }
             .onExitCommand(perform: cancel)
     }
@@ -179,11 +179,11 @@ struct PortlaneDeleteFolderDialog: View {
             } else {
                 Text("That folder no longer exists.").foregroundStyle(.secondary)
             }
-            Divider()
+            PortlaneSurfaceDivider()
             PortlaneDialogActions(confirmTitle: "Delete", destructive: true, enabled: plan != nil,
                 defaultAction: false, cancel: cancel, confirm: { if plan != nil { confirm(mode, mode == .deleteContents && hasCredential && remove) } })
         }
-        .padding(22).frame(width: 460).portlaneWindowSurface()
+        .padding(22).frame(width: 460).portlaneSheetSurface()
         .onAppear {
             remove = defaultRemove
             hasCredential = ((try? FolderDeletionPlan(path: path, mode: .deleteContents, from: workspace))?.credentialHosts ?? []).contains { Credentials.mayHaveCredential($0) }

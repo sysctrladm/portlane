@@ -8,6 +8,7 @@ func nativeColor(_ hex:String)->NSColor {let n=UInt32(hex,radix:16) ?? 0;return 
 func uiColor(_ hex:String)->SwiftUI.Color {SwiftUI.Color(nsColor:nativeColor(hex))}
 struct PortlaneButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @AppStorage("lightTheme") private var light = false
     var height: CGFloat = 28
     var minWidth: CGFloat? = nil
     var accent: SwiftUI.Color? = nil
@@ -15,11 +16,13 @@ struct PortlaneButtonStyle: ButtonStyle {
         self.height = height; self.minWidth = minWidth; self.accent = accent
     }
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: .medium)).lineLimit(1)
+        let palette = InterfacePalette(light: light)
+        let ink = palette.gray(palette.neutralInk)
+        return configuration.label.font(.system(size: 12, weight: .medium)).lineLimit(1)
             .padding(.horizontal, 10).frame(minWidth: minWidth).frame(height: height)
             .modifier(PortlaneActionForeground(accent: accent))
-            .background(accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? SwiftUI.Color.primary.opacity(configuration.isPressed ? 0.18 : 0.065), in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(SwiftUI.Color.primary.opacity(0.13), lineWidth: 1))
+            .background(accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? ink.opacity(configuration.isPressed ? 0.18 : InterfacePalette.buttonFillOpacity), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(ink.opacity(InterfacePalette.buttonBorderOpacity), lineWidth: 1))
             .opacity(enabled ? 1 : 0.42)
     }
 }
@@ -45,16 +48,38 @@ private struct PortlaneActionForeground: ViewModifier {
         else { content }
     }
 }
-/// Match the native AppKit dialog surface instead of the default sheet material.
+/// Bridge the shared sRGB palette without consulting the system window material.
+extension InterfacePalette {
+    func nativeGray(_ value: Double) -> NSColor {
+        let component = CGFloat(value)
+        return NSColor(srgbRed: component, green: component, blue: component, alpha: 1)
+    }
+    func gray(_ value: Double) -> SwiftUI.Color { SwiftUI.Color(nsColor: nativeGray(value)) }
+}
 private struct PortlaneWindowSurface: ViewModifier {
     @AppStorage("lightTheme") private var light = false
-    func body(content: Content) -> some View {
-        content.background(Color(nsColor: .windowBackgroundColor))
+    var sheet = false
+    @ViewBuilder func body(content: Content) -> some View {
+        let palette = InterfacePalette(light: light)
+        let themed = content
+            .foregroundStyle(palette.gray(palette.text), palette.gray(palette.muted))
+            .background(palette.gray(palette.panel))
             .preferredColorScheme(light ? .light : .dark)
+        if sheet { themed.presentationBackground(palette.gray(palette.panel)) }
+        else { themed }
     }
 }
 extension View {
     func portlaneWindowSurface() -> some View { modifier(PortlaneWindowSurface()) }
+    func portlaneSheetSurface() -> some View { modifier(PortlaneWindowSurface(sheet: true)) }
+}
+struct PortlaneSurfaceDivider: View {
+    @AppStorage("lightTheme") private var light = false
+    var body: some View {
+        let palette = InterfacePalette(light: light)
+        Rectangle().fill(palette.gray(palette.border)).frame(height: 1)
+            .accessibilityHidden(true)
+    }
 }
 enum AppAppearance {
     static let accents=[("Portlane Mint","54DFBB"),("Emerald","34C759"),("Ocean Blue","64A8F5"),("Lavender","B4A0E5"),("Amber","E5B567"),("Silver","C0C0C0")]

@@ -301,7 +301,7 @@ struct SFTPWorkspaceView:View {
         }
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
         .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File Operation", message: model.failure ?? "", close: {model.failure=nil})}
-        .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet.portlaneWindowSurface()}
+        .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet.portlaneSheetSurface()}
     }
     private var transferBar: some View {
         VStack(alignment: .leading, spacing: 0) {

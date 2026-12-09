@@ -6,12 +6,13 @@ import UniformTypeIdentifiers
 struct Chrome {
     let light: Bool
     var accent: String = "54DFBB"
-    var terminal: Color { Color(white:light ? 0.98 : 0.067) }
-    var panel: Color { Color(white:light ? 0.94 : 0.086) }
-    var border: Color { Color(white:light ? 0.83 : 0.18) }
-    var text: Color { Color(white:light ? 0.16 : 0.84) }
-    var muted: Color { Color(white:light ? 0.38 : 0.54) }
-    var selection: Color { Color(white:light ? 0.88 : 0.14) }
+    private var palette: InterfacePalette { InterfacePalette(light: light) }
+    var terminal: Color { palette.gray(palette.workspace) }
+    var panel: Color { palette.gray(palette.panel) }
+    var border: Color { palette.gray(palette.border) }
+    var text: Color { palette.gray(palette.text) }
+    var muted: Color { palette.gray(palette.muted) }
+    var selection: Color { palette.gray(palette.selection) }
     var green: Color { light && accent == "54DFBB" ? uiColor("18765E") : uiColor(accent) }
     var sage: Color { uiColor(light ? "527D70" : "83A99C") }
     var red: Color { uiColor(light ? "B23A46" : "E06C75") }
@@ -64,7 +65,7 @@ struct WorkspaceView: View {
     private var c:Chrome { Chrome(light:light,accent:accent) }
     var body: some View {
         workspaceLayout
-            .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route).portlaneWindowSurface() }
+            .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route).portlaneSheetSurface() }
             .onAppear { reconcileDialogs() }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }

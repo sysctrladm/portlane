@@ -42,13 +42,14 @@ struct FormRow<Content: View>: View {
 }
 
 private struct FormSurface: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
+    @AppStorage("lightTheme") private var light = false
     @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
-        content.padding(.horizontal, 10)
+        let palette = InterfacePalette(light: light)
+        return content.padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: FormMetrics.height, maxHeight: FormMetrics.height, alignment: .leading)
-            .background(scheme == .dark ? Color.white.opacity(0.055) : Color.white, in: RoundedRectangle(cornerRadius: FormMetrics.radius))
-            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+            .background(palette.gray(palette.fieldFill), in: RoundedRectangle(cornerRadius: FormMetrics.radius))
+            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(palette.gray(palette.neutralInk).opacity(InterfacePalette.fieldBorderOpacity), lineWidth: 1))
             .opacity(enabled ? 1 : 0.55)
     }
 }

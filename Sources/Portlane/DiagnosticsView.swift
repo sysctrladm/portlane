@@ -294,7 +294,7 @@ struct DiagnosticLogViewer: View {
             }
         }.padding(20).frame(width: 720, height: 560)
             .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
-            .portlaneWindowSurface()
+            .portlaneSheetSurface()
             .onAppear { refresh() }
             .onChange(of: enabled) { _, _ in
                 // A disabled logger cannot be paused. Retained logs remain readable.

@@ -102,6 +102,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func updateAppearance(light: Bool) {
         panel?.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let palette = InterfacePalette(light: light)
+        panel?.backgroundColor = palette.nativeGray(palette.panel)
     }
 
     private func centerPanel() {

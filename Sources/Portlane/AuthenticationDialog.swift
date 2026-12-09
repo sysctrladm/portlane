@@ -28,6 +28,8 @@ import PortlaneCore
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let palette = InterfacePalette(light: light)
+        panel.backgroundColor = palette.nativeGray(palette.panel)
         let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, icon: image, offerSave:offerSave, saveChoice:{remember=$0}) { value in
             response = value
             app.stopModal(withCode: value == nil ? .cancel : .OK)

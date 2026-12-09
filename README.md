@@ -1,4 +1,4 @@
-# Portlane 0.2.36 — Dialog Consistency & Quit Safety
+# Portlane 0.2.37 — Unified Dialog Theme
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.36-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.37-update.zip
 bash Scripts/remove-retired-assets.sh
 git status
 git add -A
-git commit -m "Portlane v0.2.36 - Titleless dialogs and quit safety"
+git commit -m "Portlane v0.2.37 - Unified dialog theme"
 git push origin main
 ```
 
@@ -276,3 +276,7 @@ Unlock Vault uses the same content width and section geometry, without an in-con
 ## v0.2.36 — Dialog Consistency & Quit Safety (build 48)
 
 Shared confirmation and vault-unlock panels are titleless, with a matching window surface, secure keyboard focus and the existing action colors. Quit now rejects the original termination request before showing the dialog. Only explicit approval issues a fresh one-shot authorized quit request; Cancel, Return, Escape and unsolicited modal responses cannot authorize exit. Native macOS GUI acceptance is required to verify these paths.
+
+## v0.2.37 — Unified Dialog Theme (build 49)
+
+App-owned AppKit panels and SwiftUI sheets share the workspace chrome palette in both themes, including Settings, vault, confirmation, and SSH authentication/host-key content. The panel background matches the existing workspace chrome rather than the independent terminal canvas. Dividers and form/control colors are shared, red destructive actions and the selected accent remain unchanged, and system file pickers and OS Touch ID authorization retain their native appearance. No quit, credential, or transport logic changes. Native macOS visual acceptance remains required.
