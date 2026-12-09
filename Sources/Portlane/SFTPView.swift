@@ -380,44 +380,48 @@ struct SFTPWorkspaceView:View {
     private func noticeRow(_ title:String,detail:String?) -> some View {
         let connectionIssue = self.connectionIssue
         return HStack(spacing: 8) {
-            PortlaneIcon(glyph: .info, color: c.muted)
+            if let detail {
+                ToolButton(symbol: .info, title: connectionIssue ? "Show connection details" : "Show cancellation and partial-file details", color: c.muted) {
+                    showNoticeDetails.toggle()
+                }
+                .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
+                            .font(.headline).foregroundStyle(c.text)
+                        ScrollView {
+                            Text(detail).font(.caption).foregroundStyle(c.text)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(height: 100)
+                        HStack { Spacer(); Button("Close") { showNoticeDetails = false } }
+                    }.padding(12).frame(width: 350).background(c.panel)
+                }
+            } else {
+                PortlaneIcon(glyph: .info, color: c.muted)
+                    .frame(width: InterfaceGlyph.toolbarHitWidth, height: InterfaceGlyph.toolbarHitWidth)
+            }
             Text(title).font(.caption).foregroundStyle(c.text).lineLimit(1)
             Spacer(minLength: 4)
-            if let detail {
-                Button("Details") { showNoticeDetails.toggle() }
-                    .help(connectionIssue ? "Show connection details" : "Show cancellation and partial-file details")
-                    .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
-                                .font(.headline).foregroundStyle(c.text)
-                            ScrollView {
-                                Text(detail).font(.caption).foregroundStyle(c.text)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }.frame(height: 100)
-                            HStack { Spacer(); Button("Close") { showNoticeDetails = false } }
-                        }.padding(12).frame(width: 350).background(c.panel)
-                    }
-            }
-            if !connectionIssue {
+            if !connectionIssue, let notice = model.transferNotice {
                 ToolButton(symbol: .close, title: "Dismiss Transfer Notice", color: c.muted) {
                     showNoticeDetails = false;model.dismissTransferNotice()
+                }
+                .overlay {
+                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                        let fraction = CGFloat(min(1, max(0, notice.remaining(at: ProcessInfo.processInfo.systemUptime) / notice.kind.duration)))
+                        ZStack {
+                            Circle().stroke(c.border, lineWidth: 1.5)
+                            Circle().trim(from: 0, to: fraction)
+                                .stroke(c.green, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        }.frame(width: 24, height: 24)
+                    }.allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
         }.padding(.horizontal, 9)
             .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
             .background(c.panel)
             .onHover{noticeHovered=$0;updateNoticePause()}
-            .overlay(alignment:.bottomLeading){
-                if !connectionIssue,let notice=model.transferNotice {
-                    TimelineView(.periodic(from:.now,by:0.1)){_ in
-                        GeometryReader{geometry in
-                            let fraction=notice.remaining(at:ProcessInfo.processInfo.systemUptime)/notice.kind.duration
-                            Rectangle().fill(c.green).frame(width:geometry.size.width*CGFloat(fraction),height:2)
-                        }.frame(height:2)
-                    }.allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
     }
     private var transferBar: some View {
         VStack(alignment: .leading, spacing: 0) {
