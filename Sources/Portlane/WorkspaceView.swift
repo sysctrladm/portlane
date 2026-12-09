@@ -411,7 +411,7 @@ struct WorkspaceView: View {
         VStack(spacing:0) {
             tabBar(p).frame(height:32).layoutPriority(2)
             if let selected = p.sessions.first(where:{$0.id==p.selected}) {
-                if let files=selected.files { SFTPWorkspaceView(model:files,c:c,reconnect:{state.reconnect(selected,in:p.id)}).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)}).id(selected.id)
+                if let files=selected.files { SFTPWorkspaceView(model:files,c:c,reconnect:{state.reconnect(selected,in:p.id)},activatePane:{if state.activePane != p.id {state.activePane=p.id}}).simultaneousGesture(TapGesture().onEnded{state.activePane=p.id}).id(selected.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped() } else { SessionContent(session:selected,c:c,reconnect:{state.reconnect(selected,in:p.id)}).id(selected.id)
                     .frame(maxWidth:.infinity,maxHeight:.infinity).clipped() }
             } else { emptyTerminal(p) }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()

@@ -296,6 +296,8 @@ struct SettingsView: View {
     @AppStorage("sftpMaxDownloadGiB") private var sftpMaxDownloadGiB=100
     @AppStorage(SFTPTransferDisplay.storageKey) private var storedTransferDisplay = SFTPTransferDisplay.defaultMode.rawValue
     @AppStorage("sidebarWidth") private var width = 230.0
+    @AppStorage(ConfirmationPreferences.quitKey) private var confirmQuit = ConfirmationPreferences.defaultEnabled
+    @AppStorage(ConfirmationPreferences.closeKey) private var confirmClose = ConfirmationPreferences.defaultEnabled
     @AppStorage("confirmMultilinePaste") private var confirmMultilinePaste=true
     @AppStorage("allowAgentForwarding") private var agentForwarding=false
     @AppStorage("allowX11Forwarding") private var x11Forwarding=false
@@ -367,6 +369,10 @@ struct SettingsView: View {
                 FormChoice(title: "Workspace Sorting", selection: $state.sortMode, options: ConfigurationReset.sortOptions.map { ($0, ConfigurationReset.sortTitle($0)) })
             }
             FormRow("Sidebar Width") { FormPointSlider(title: "Sidebar Width", value: $width, range: 175...420) }
+            PortlaneSurfaceDivider()
+            Text("Confirmations").font(.headline)
+            Toggle("Confirm Before Quitting Portlane", isOn: $confirmQuit).toggleStyle(PortlaneCheckboxStyle())
+            Toggle("Confirm Before Closing Connections", isOn: $confirmClose).toggleStyle(PortlaneCheckboxStyle())
             PortlaneSurfaceDivider()
             Text("Local Workspace").font(.headline)
             Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)

@@ -14,7 +14,7 @@ public enum ConfigurationReset {
         "customTerminalBackground", "customTerminalForeground", "customTerminalANSI",
         "terminalPaddingX", "terminalPaddingY", ScrollbackPreference.storageKey,
         "sftpLocalDirectory", "sftpMaxDownloadGiB", SFTPTransferDisplay.storageKey, "sftpHidden", "serialDefaults",
-        "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding",
+        ConfirmationPreferences.quitKey, ConfirmationPreferences.closeKey, "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding",
         ShortcutPreferences.storageKey, "diagnosticEnabled", "diagnosticLevel", "diagnosticRetentionDays"
     ]
 
@@ -117,7 +117,7 @@ public enum ConfigurationReset {
             let s = try text(); guard choices.contains(s) else { throw invalid }; return s
         }
         switch key {
-        case "sidebarVisible", "scriptsPanelExpanded", "lightTheme", "sftpHidden", "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding", "diagnosticEnabled":
+        case "sidebarVisible", "scriptsPanelExpanded", "lightTheme", "sftpHidden", ConfirmationPreferences.quitKey, ConfirmationPreferences.closeKey, "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding", "diagnosticEnabled":
             guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { throw invalid }; return n.boolValue
         case "sidebarWidth": return try bounded(175...420)
         case "scriptsPanelFraction": return try bounded(ScriptsPanelLayout.minimumFraction...ScriptsPanelLayout.maximumFraction)

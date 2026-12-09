@@ -35,6 +35,20 @@ final class FileWorkspace: ObservableObject {
     @Published var localPath=NSHomeDirectory(); @Published var remotePath="."
     @Published var local:[FileRow]=[]; @Published var remote:[FileRow]=[]
     @Published var localSelection=Set<String>(); @Published var remoteSelection=Set<String>()
+    private var localSelectionAnchor = SFTPRowSelection()
+    private var remoteSelectionAnchor = SFTPRowSelection()
+    func selectRow(_ id: String, remote: Bool, contextual: Bool, command: Bool, shift: Bool, repeated: Bool = false) {
+        guard !busy, !previousConnectionClosing, remote ? connected : !localLoading else { return }
+        let visible = (remote ? self.remote : local).filter { visibility.permits($0.name, remote: remote) }.map(\.id)
+        let click: SFTPRowSelection.Click = contextual ? .contextual : .primary
+        if remote {
+            let next = remoteSelectionAnchor.select(id, visibleIDs: visible, current: remoteSelection, click: click, command: command, shift: shift, repeated: repeated)
+            if next != remoteSelection { remoteSelection = next }
+        } else {
+            let next = localSelectionAnchor.select(id, visibleIDs: visible, current: localSelection, click: click, command: command, shift: shift, repeated: repeated)
+            if next != localSelection { localSelection = next }
+        }
+    }
     // Browser-only, session-local visibility. New SFTP tabs hide dotfiles.
     @Published var visibility = SFTPFileVisibility() {
         didSet {
@@ -323,7 +337,7 @@ final class FileWorkspace: ObservableObject {
 }
 
 struct SFTPWorkspaceView:View {
-    @ObservedObject var model:FileWorkspace;let c:Chrome;let reconnect:()->Void
+    @ObservedObject var model:FileWorkspace;let c:Chrome;let reconnect:()->Void;let activatePane:()->Void
     @State private var action:String?;@State private var actionRemote=false;@State private var actionName="";@State private var actionItems:[FileRow]=[]
     @State private var localDraft="";@State private var remoteDraft=""
     @State private var showNoticeDetails=false
@@ -399,6 +413,7 @@ struct SFTPWorkspaceView:View {
                     .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
+                    .background(SFTPRowMouseTarget(blocksRows: true).allowsHitTesting(false))
                     .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
                     .padding(10)
             }
@@ -551,7 +566,22 @@ struct SFTPWorkspaceView:View {
             HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
             ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
                 HStack(spacing:6){PortlaneIcon(glyph:item.symbol,color:item.directory ? c.sage:c.muted);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())
-                    .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")").onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}.onTapGesture{guard !disabled else{return};if NSEvent.modifierFlags.contains(.command){if selection.wrappedValue.contains(item.id){selection.wrappedValue.remove(item.id)}else{selection.wrappedValue.insert(item.id)}}else{selection.wrappedValue=[item.id]}}
+                    .background(SFTPRowMouseTarget(onMouseDown: { event in
+                        guard !disabled else { return }
+                        activatePane()
+                        let flags = event.modifierFlags
+                        model.selectRow(item.id, remote: remote,
+                                        contextual: event.type == .rightMouseDown || flags.contains(.control),
+                                        command: flags.contains(.command), shift: flags.contains(.shift),
+                                        repeated: event.clickCount > 1)
+                    }).allowsHitTesting(false))
+                    .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")")
+                    .onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}
+                    .accessibilityAddTraits(selection.wrappedValue.contains(item.id) ? .isSelected : [])
+                    .accessibilityAction(named: Text("Select")) {
+                        guard !disabled else { return }; activatePane()
+                        model.selectRow(item.id, remote: remote, contextual: false, command: false, shift: false)
+                    }
                     .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download":"Upload"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
                     .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}
             }}}.frame(maxWidth:.infinity,maxHeight:.infinity)

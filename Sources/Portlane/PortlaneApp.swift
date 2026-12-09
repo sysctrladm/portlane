@@ -10,7 +10,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let risk = state?.exitRisk
         let modalAvailable = sender.modalWindow == nil && !sender.windows.contains(where: { $0.attachedSheet != nil })
-        switch exitConfirmation.request(requiresConfirmation: risk?.requiresConfirmation == true, modalAvailable: modalAvailable) {
+        switch exitConfirmation.request(requiresConfirmation: ConfirmationPreferences.requiresQuitConfirmation(risk: risk), modalAvailable: modalAvailable) {
         case .allow: return .terminateNow
         case .deny: return .terminateCancel
         case .ask:

@@ -425,17 +425,24 @@ final class AppState: ObservableObject {
     func requestClose(_ session: Session, in pane: UUID) {
         guard pendingCloseRequest == nil,
               panes.contains(where: { $0.id == pane && $0.sessions.contains(where: { $0.id == session.id }) }) else { return }
-        pendingCloseRequest = WorkspaceCloseRequest(paneID: pane, target: .tab(sessionID: session.id, title: session.title))
+        handleCloseRequest(WorkspaceCloseRequest(paneID: pane, target: .tab(sessionID: session.id, title: session.title)))
     }
     func requestClosePane(_ id: UUID) {
         guard pendingCloseRequest == nil, panes.count > 1, let pane = panes.first(where: { $0.id == id }) else { return }
-        pendingCloseRequest = WorkspaceCloseRequest(paneID: id, target: .pane(sessionIDs: pane.sessions.map(\.id)))
+        handleCloseRequest(WorkspaceCloseRequest(paneID: id, target: .pane(sessionIDs: pane.sessions.map(\.id))))
+    }
+    private func handleCloseRequest(_ request: WorkspaceCloseRequest) {
+        if ConfirmationPreferences.confirmsClose() { pendingCloseRequest = request }
+        else { executeCloseRequest(request) }
     }
     func cancelCloseRequest() { pendingCloseRequest = nil }
     func confirmCloseRequest(_ request: WorkspaceCloseRequest) {
         // Ignore an old confirmation callback or a target that has been removed/replaced.
         guard pendingCloseRequest == request else { return }
         pendingCloseRequest = nil
+        executeCloseRequest(request)
+    }
+    private func executeCloseRequest(_ request: WorkspaceCloseRequest) {
         guard let i = panes.firstIndex(where: { $0.id == request.paneID }),
               request.matches(paneID: panes[i].id, sessionIDs: panes[i].sessions.map(\.id)) else { return }
         switch request.target {
