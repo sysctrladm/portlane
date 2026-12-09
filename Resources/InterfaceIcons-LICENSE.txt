@@ -6,5 +6,5 @@ Scripts/prepare-lucide.sh installs the trusted vendor export from Vendor/Lucide
 when present, or fetches and converts the pinned original package. The complete
 upstream license and source archive digest are generated into .build/lucide-inputs
 and included in the distributed application. No alternative interface artwork
-is substituted. The v0.2.33 source ZIP does not contain downloaded Lucide assets;
+is substituted. The source ZIP does not contain downloaded Lucide assets;
 the native CI job exports them for later inclusion in Vendor/Lucide.

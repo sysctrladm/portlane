@@ -1,4 +1,4 @@
-# Portlane 0.2.33 — Stability & Cleanup
+# Portlane 0.2.34 — Settings Cleanup
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.33-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.34-update.zip
 bash Scripts/remove-retired-assets.sh
 git status
 git add -A
-git commit -m "Portlane v0.2.33 - Stability and Onyx cleanup"
+git commit -m "Portlane v0.2.34 - Remove informational Connections settings page"
 git push origin main
 ```
 
@@ -259,3 +259,9 @@ Diagnostics places View Logs and Open Logs Folder together under Application Log
 Onyx is the sole application icon; the Dock selector, runtime switching and obsolete Codicon files have been removed. Older configuration backups remain readable and their retired Dock preference is discarded without affecting other settings. Use the cleanup script when overlaying the update ZIP, because ZIP extraction cannot delete paths.
 
 Closing the main workspace with active or opening sessions or file operations routes through the same native exit confirmation as Quit Portlane. Cancel is the default; cancel leaves sessions open. With only ended/failed tabs or no sessions, ordinary exit remains immediate. A dialog already in progress prevents a second exit prompt. Tab and pane close confirmation remains unchanged. Exported diagnostics read application version and build from bundle metadata (or report Unknown). The pinned Lucide artwork and native rendering are unchanged; CI exports an optional reusable vendor bundle after verification.
+
+## v0.2.34 — Settings Cleanup (build 46)
+
+Settings no longer includes the informational Connections page. The remaining eleven sections are unchanged; Security retains host-key verification and forwarding guidance, with a reminder to trust only SSH configurations you control. No connection preferences were removed.
+
+Portlane uses `/usr/bin/ssh` for terminal and SFTP subsystem sessions. Existing `~/.ssh/config` and the SSH agent are available to normal OpenSSH connections. The isolated automatic password path uses explicit host settings instead of the user SSH config; eligible direct passwords can be stored in the encrypted vault, while other prompts and key passphrases are entered interactively. Host-key verification and forwarding restrictions remain in effect. See the authentication and host-key sections above for details.

@@ -313,7 +313,7 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("Connections",.network),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
+    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
         HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:SettingsWindowLayout.contentSize.width,height:SettingsWindowLayout.contentSize.height).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
@@ -394,7 +394,7 @@ struct SettingsView: View {
             DiagnosticsPreferences()
         case "Security":
             Text("SSH Security").font(.headline)
-            Text("Host-key verification is required. Forwarding is disabled unless explicitly enabled for SSH terminal sessions.").foregroundStyle(.secondary)
+            Text("Host-key verification is required. Forwarding is disabled unless explicitly enabled for SSH terminal sessions. Only use SSH configurations you trust.").foregroundStyle(.secondary)
             Toggle("Allow SSH Agent Forwarding",isOn:$agentForwarding).toggleStyle(PortlaneCheckboxStyle())
             Toggle("Allow X11 Forwarding",isOn:$x11Forwarding).toggleStyle(PortlaneCheckboxStyle())
             Toggle("Allow Forwarding Configured In SSH Config",isOn:$configuredForwarding).toggleStyle(PortlaneCheckboxStyle())
@@ -416,12 +416,6 @@ struct SettingsView: View {
             }
             FormRow("Download Limit") {FormChoice(title:"Download Limit Per Batch",selection:$sftpMaxDownloadGiB,options:[1,10,50,100,500,1024].map{($0,"\($0) GiB per batch")})}
             Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
-        case "Connections":
-            Text("System OpenSSH").font(.headline)
-            Text("Portlane uses /usr/bin/ssh for terminal and SFTP subsystem sessions. Host keys must be verified at first connection. Passwords may be saved in the local encrypted vault for direct password authentication. Other prompts and key passphrases are entered interactively. Automatic password mode uses explicit host settings rather than ~/.ssh/config.").foregroundStyle(.secondary)
-            Divider()
-            Text("SSH Configuration").font(.headline)
-            Text("Your existing ~/.ssh/config and agent are available to OpenSSH. Forwarding is disabled by default; enable it in Security only when needed. Only trust configurations you control.").foregroundStyle(.secondary)
         case "Import & Export":
             if format == .csv {
                 Toggle("Spreadsheet-Safe CSV Export",isOn:$spreadsheetSafe).toggleStyle(PortlaneCheckboxStyle())
