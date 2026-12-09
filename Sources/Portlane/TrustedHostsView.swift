@@ -24,12 +24,12 @@ struct TrustedHostsView:View {
                             Text(entry.type+" · "+HostKeyVerification.fingerprint(entry.key)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                             if !entry.editable {Text("Protected Entry").font(.caption).foregroundStyle(.secondary)}
                         };Spacer();Button("Remove…"){pending=entry}.disabled(!loaded || !entry.editable)
-                    };Divider()
+                    };PortlaneSurfaceDivider()
                 }
                 if entries.isEmpty {Text("No Matching Trusted Hosts").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(20)}
             }}
             if let entry=pending {
-                Divider();Text("Remove Trusted Key?").font(.headline)
+                PortlaneSurfaceDivider();Text("Remove Trusted Key?").font(.headline)
                 Text("Remove this entire entry (line \(entry.line)), including all hostnames on it? The server will require verification again unless another matching trusted key exists.").fixedSize(horizontal:false,vertical:true)
                 PortlaneDialogActions(confirmTitle:"Remove",destructive:true,defaultAction:false,cancel:{pending=nil},confirm:{remove(entry)})
             } else {

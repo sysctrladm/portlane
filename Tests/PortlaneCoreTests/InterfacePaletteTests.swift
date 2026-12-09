@@ -37,4 +37,18 @@ final class InterfacePaletteTests: XCTestCase {
         XCTAssertEqual(InterfacePalette.buttonBorderOpacity, 0.13)
         XCTAssertEqual(InterfacePalette.fieldBorderOpacity, 0.18)
     }
+    func testDisabledUnlockLabelContrastForEveryAccent() {
+        let accents: [UInt32] = [0x54DFBB, 0x34C759, 0x64A8F5, 0xB4A0E5, 0xE5B567, 0xC0C0C0]
+        func linear(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        for light in [true, false] {
+            let p = InterfacePalette(light: light)
+            for rgb in accents {
+                let c = [16, 8, 0].map { linear((Double((rgb >> $0) & 255) / 255 + p.panel) / 2) }
+                let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+                let ink = p.disabledUnlockInk(accentRGB: rgb)
+                let ratio = (max(ink, l) + 0.05) / (min(ink, l) + 0.05)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5)
+            }
+        }
+    }
 }

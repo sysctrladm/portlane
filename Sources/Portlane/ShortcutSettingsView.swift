@@ -36,7 +36,7 @@ struct ShortcutSettingsView: View {
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(ShortcutAction.allCases) { action in
                 shortcutRow(action)
-                Divider()
+                PortlaneSurfaceDivider()
             }
             HStack {
                 Text("\(preferences.customizedCount) Customized Shortcuts")
@@ -124,7 +124,7 @@ private struct ShortcutEditor: View {
                 Text("\(draft.display) is already assigned to \(conflict.title). Reassigning it will leave that action unassigned.")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            Divider()
+            PortlaneSurfaceDivider()
             PortlaneDialogActions(confirmTitle: conflict == nil ? (restore ? "Restore" : "Save") : "Reassign", enabled: invalid == nil,
                                   defaultAction: false, cancel: { dismiss() }, confirm: save)
         }

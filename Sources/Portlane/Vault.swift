@@ -276,7 +276,7 @@ final class LocalVault: ObservableObject {
     @AppStorage("deleteHostCredentials") private var remove=true
     var body:some View {
         HStack(spacing:12){PortlaneIcon(glyph:vault.unlocked ? .unlock : .lock,color:.primary);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
-        Divider()
+        PortlaneSurfaceDivider()
         Text("Authentication").font(.headline)
         HStack(alignment:.center,spacing:12) {
             Toggle("Unlock With Touch ID",isOn:Binding(get:{vault.biometricEnabled},set:{value in perform{
@@ -296,15 +296,15 @@ final class LocalVault: ObservableObject {
         }
         Text("Use your fingerprint to unlock the vault instead of entering the master password.")
             .font(.caption).foregroundStyle(.secondary).padding(.leading,FormMetrics.checkboxSize+FormMetrics.checkboxSpacing)
-        Divider();Text("Auto-Lock").font(.headline)
+        PortlaneSurfaceDivider();Text("Auto-Lock").font(.headline)
         FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
         Toggle("Lock When Mac Sleeps",isOn:$sleep).toggleStyle(PortlaneCheckboxStyle())
         Toggle("Lock When Screen Locks",isOn:$screen).toggleStyle(PortlaneCheckboxStyle())
         Text("Never keeps the vault unlocked while Portlane runs, unless manually locked or a selected system event occurs. Quitting always locks it.").font(.caption).foregroundStyle(.secondary)
-        Divider();Text("Credentials").font(.headline)
+        PortlaneSurfaceDivider();Text("Credentials").font(.headline)
         Toggle("Remove Credentials When Deleting Hosts",isOn:$remove).toggleStyle(PortlaneCheckboxStyle())
         Text("Passwords are saved or updated only after successful direct SSH password authentication. Other authentication responses are never saved.").font(.caption).foregroundStyle(.secondary)
-        Divider();Text("Backup & Restore").font(.headline)
+        PortlaneSurfaceDivider();Text("Backup & Restore").font(.headline)
         if vault.recoveryPending {Text("Automatic vault backup recovery is pending. Unlock the vault to retry; keep an exported encrypted backup.").font(.caption).foregroundStyle(.orange)}
         Button("Export Encrypted Vault…"){perform{let panel=NSSavePanel();panel.nameFieldStringValue="Portlane-Credentials.vault";if panel.runModal() == .OK,let url=panel.url{try vault.export(to:url)}}}.disabled(!vault.created)
         Button("Restore Encrypted Vault…"){perform{
@@ -315,14 +315,14 @@ final class LocalVault: ObservableObject {
                 try vault.prepareRestore(from:url,password:values[replacing ? 1 : 0],currentPassword:replacing ? values[0] : nil)
             }
         }}
-        Divider();Text("Remove Vault").font(.headline)
+        PortlaneSurfaceDivider();Text("Remove Vault").font(.headline)
         Text("Remove the local vault and its automatic backups. Saved hosts and exported backups are not removed.").font(.caption).foregroundStyle(.secondary)
         Button("Remove Vault…") { perform {
             _ = PortlaneModal.preparedPasswords(title:"Remove Credential Vault?",detail:"All locally saved passwords and automatic vault backups will be removed. Hosts, folders and active connections will remain. Enter your master password to confirm. Exported backups are not removed.",fields:["Master Password"],action:"Remove Vault",destructive:true) { values in
                 try vault.prepareRemoval(password:values[0])
             }
         }}.portlanePrimaryAction(destructive:true).disabled(!vault.created)
-        Divider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}
+        PortlaneSurfaceDivider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}
     }
     // Let the SwiftUI button/binding transaction finish before entering an AppKit modal loop.
     private func perform(_ operation:@escaping ()throws->Void){

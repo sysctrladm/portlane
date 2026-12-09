@@ -1,6 +1,8 @@
-# Portlane 0.2.37 testing
+# Portlane 0.2.38 testing
 
-## Current release acceptance (build 49)
+## Current release acceptance (build 50)
+
+- Compare Settings horizontal and sidebar separators against Unlock Vault dividers in both themes. They should be subtle and neutral. Verify the empty-password Unlock Vault action remains disabled but its label is readable with each accent; enter and erase a password, test valid/invalid submissions and Touch ID. Confirm no change to other button styles or dialog geometry.
 
 - In light and dark modes, compare the flat content background of Quit, Close Tab/Pane, Unlock Vault, Clear Logs, delete/import dialogs, Settings/About, SSH authentication and host-key verification against the workspace toolbar/sidebar panel. Check header/body/footer, dividers, text and secure-field colors, with no system-colored sheet margins. Toggle the application theme (including when different from macOS) and reopen every dialog. Verify red destructive buttons and selected accent are unchanged, titleless close/unlock panels stay titleless, Cancel/Return/Escape preserve the app and sessions, and Touch ID and native file pickers retain OS behavior. Custom terminal palettes must not affect dialogs.
 
@@ -13,7 +15,7 @@
 - Run `bash Scripts/remove-retired-assets.sh --check` and confirm only Onyx branding source assets remain. Build from the original release baseline plus the update and cleanup script. Inspect the built bundle: AppIcon.icns is generated from Onyx and Onyx.png is the only application-icon PNG. No old icon selector in Appearance. Check Dock, Finder, app switcher, About, vault unlock and SSH/host-key prompts after replacing the old app. Old icon preferences must not reappear after restore/reset; other settings and existing credentials remain untouched.
 - Open two split panes with local, SSH, serial and SFTP sessions. With an active transfer (use disposable files), click the main red close button, use File → Close Window, then Cmd-Q separately. Each action should show one native confirmation; Cancel/Return keeps the same workspace and sessions, and confirming Quit exits once. Test with only disconnected/failed tabs and with no tabs: no unnecessary exit dialog. Attempt exit during an existing sheet; it must not stack another prompt. Confirm native window delegate callbacks, Settings child panel ordering and stored window size remain intact.
 - Re-run the v0.2.29 tab/pane close acceptance: the first click must target the correct tab, Cancel must preserve it, and confirmation must not close newly added tabs. Verify shortcuts, reconnection, serial, vault/Touch ID, SFTP operations, diagnostics and the v0.2.31–0.2.32 window behavior.
-- Export a diagnostic report and inspect `system-info.json`: version 0.2.37, build 49, macOS and architecture. No stale hardcoded version or additional private data.
+- Export a diagnostic report and inspect `system-info.json`: version 0.2.38, build 50, macOS and architecture. No stale hardcoded version or additional private data.
 - CI: prepare pinned Lucide 0.468.0 and run the native renderer self-test. Download `Portlane-Lucide-Vendor` from that trusted run, extract into Vendor/Lucide and exercise `bash Scripts/prepare-lucide.sh` without npm/PyPI access. Check that the generated source and license match the artifact and that tampered/stale manifest files fail before compilation. The original source ZIP does not contain the artifact yet. Verify universal binary, signature, DMG and release. 
 - Native macOS type checking and GUI acceptance are required before calling this release stable. The Linux tests cannot exercise AppKit or SwiftUI.
 

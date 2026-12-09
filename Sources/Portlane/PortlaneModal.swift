@@ -108,6 +108,8 @@ private final class DialogSurface: NSView {
     private var palette: InterfacePalette { InterfacePalette(light: light) }
     private var fieldBorder: NSColor { palette.nativeGray(palette.neutralInk).withAlphaComponent(InterfacePalette.fieldBorderOpacity) }
     private let confirm: NSButton
+    private var unlockEnabledTitle: NSAttributedString?
+    private var disabledUnlockLabel: NSTextField?
     private let cancel: NSButton?
     private let destructive: Bool
     private let submit: ([String]) throws -> Void
@@ -228,6 +230,20 @@ private final class DialogSurface: NSView {
             fieldSurface.addSubview(button); fingerprint = button
         }
         configure(confirm, fill: nativeColor(destructive ? PortlaneDialogMetrics.destructiveHex : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
+        if compactUnlock {
+            // Fade only the background, not the label. AppKit also dims disabled
+            // button cells, so draw the disabled title as a separate label.
+            unlockEnabledTitle = confirm.attributedTitle
+            confirm.setAccessibilityLabel(action)
+            let label = NSTextField(labelWithString: action)
+            label.font = .systemFont(ofSize: 12, weight: .medium)
+            label.alignment = .center
+            label.textColor = palette.nativeGray(palette.disabledUnlockInk(accentRGB: UInt32(accent, radix: 16) ?? 0x54DFBB))
+            label.setAccessibilityElement(false)
+            label.isHidden = true
+            surface.addSubview(label)
+            disabledUnlockLabel = label
+        }
         if let cancel {
             configure(cancel, fill: palette.nativeGray(palette.neutralInk).withAlphaComponent(InterfacePalette.buttonFillOpacity), foreground: palette.nativeGray(palette.text), selector: #selector(reject(_:)))
             cancel.keyEquivalent = "\u{1b}"
@@ -329,8 +345,13 @@ private final class DialogSurface: NSView {
             y += 13
         }
         let minimum = PortlaneDialogMetrics.minimumActionWidth
-        let buttonWidth = max(minimum, ceil(confirm.attributedTitle.size().width + 20))
+        let buttonWidth = max(minimum, ceil((unlockEnabledTitle ?? confirm.attributedTitle).size().width + 20))
         confirm.frame = NSRect(x: width - padding - buttonWidth, y: y, width: buttonWidth, height: FormMetrics.height)
+        if let label = disabledUnlockLabel {
+            let height = label.intrinsicContentSize.height
+            label.frame = NSRect(x: confirm.frame.minX, y: confirm.frame.midY - height / 2,
+                                 width: confirm.frame.width, height: height)
+        }
         cancel?.frame = NSRect(x: confirm.frame.minX - PortlaneDialogMetrics.actionGap - minimum, y: y, width: minimum, height: FormMetrics.height)
         let height = y + FormMetrics.height + (sectionLayout ? PortlaneDialogMetrics.footerPadding : padding)
         let previous = panel.frame
@@ -373,6 +394,11 @@ private final class DialogSurface: NSView {
         cancel?.isEnabled = !busy && !finished
         fingerprint?.isEnabled = !busy && !finished
         confirm.alphaValue = confirm.isEnabled ? 1 : 0.5
+        if let title = unlockEnabledTitle, let label = disabledUnlockLabel {
+            let enabled = confirm.isEnabled
+            confirm.attributedTitle = enabled ? title : NSAttributedString(string: "")
+            label.isHidden = enabled
+        }
         inputs.forEach{if $0.isEditable != (!busy && !finished) {$0.isEditable = !busy && !finished}}
     }
     @objc private func acceptBiometric(_ sender: Any?) {

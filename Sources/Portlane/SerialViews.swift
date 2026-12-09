@@ -83,7 +83,7 @@ struct SerialPreferences: View {
         VStack(alignment:.leading,spacing:12){
             Text("Defaults for new serial connections. Portlane uses macOS callout devices.").foregroundStyle(.secondary)
             SerialParameters(profile:$profile,includeDevice:false)
-            Divider(); Text("Detected Devices").font(.headline)
+            PortlaneSurfaceDivider(); Text("Detected Devices").font(.headline)
             if devices.isEmpty {Text("No serial devices detected.").foregroundStyle(.secondary)}
             ForEach(devices,id:\.self){Text($0).font(.system(.caption,design:.monospaced))}
             Button("Refresh Devices"){devices=SerialDevices.available()}

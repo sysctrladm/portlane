@@ -147,19 +147,19 @@ struct DiagnosticsPreferences: View {
                     .padding(.leading, FormMetrics.checkboxSize + FormMetrics.checkboxSpacing)
                     .accessibilityHidden(true)
             }
-            Divider()
+            PortlaneSurfaceDivider()
             HStack {
                 Text("Log Level"); Spacer()
                 FormChoice(title: "Log Level", selection: $level, options: LogLevel.allCases.map { ($0.rawValue, $0.title) })
                     .frame(width: 180).disabled(!enabled)
             }
-            Divider()
+            PortlaneSurfaceDivider()
             HStack {
                 Text("Keep Logs For"); Spacer()
                 FormChoice(title: "Keep Logs For", selection: $retention, options: DiagnosticRetention.choices.map { ($0, $0 == 1 ? "1 Day" : "\($0) Days") })
                     .frame(width: 180)
             }.onChange(of: retention) { _, _ in Diagnostics.shared.prune(); refresh() }
-            Divider()
+            PortlaneSurfaceDivider()
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Application Logs").fontWeight(.medium)
@@ -174,12 +174,12 @@ struct DiagnosticsPreferences: View {
                     }
                 }
             }
-            Divider()
+            PortlaneSurfaceDivider()
             HStack {
                 Text("Log Storage"); Spacer()
                 Text("\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) / 50 MB").monospacedDigit()
             }.font(.caption).foregroundStyle(.secondary)
-            Divider()
+            PortlaneSurfaceDivider()
             HStack {
                 Button("Clear Logs") { clearing = true }.foregroundStyle(Color.red).disabled(busy || (bytes == 0 && !failed))
                 Spacer()

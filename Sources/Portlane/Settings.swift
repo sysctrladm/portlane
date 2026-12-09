@@ -121,12 +121,12 @@ struct HostEditor: View {
                 folderRow
             } else {
                 connectionSection
-                Divider().padding(.vertical, 4)
+                PortlaneSurfaceDivider().padding(.vertical, 4)
                 authenticationSection
-                Divider().padding(.vertical, 4)
+                PortlaneSurfaceDivider().padding(.vertical, 4)
                 advancedSection
             }
-            Divider().padding(.vertical, 4)
+            PortlaneSurfaceDivider().padding(.vertical, 4)
             appearanceSection
         }
     }
@@ -315,7 +315,7 @@ struct SettingsView: View {
     @State private var selectedFolder = "All hosts"
     private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
-        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:SettingsWindowLayout.contentSize.width,height:SettingsWindowLayout.contentSize.height).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
+        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));PortlaneSurfaceDivider(vertical: true);ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:SettingsWindowLayout.contentSize.width,height:SettingsWindowLayout.contentSize.height).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
         .sheet(isPresented:Binding(get:{restoreTarget != nil},set:{if !$0 {restoreTarget=nil}})){
             if let target=restoreTarget {
@@ -366,11 +366,11 @@ struct SettingsView: View {
                 FormChoice(title: "Workspace Sorting", selection: $state.sortMode, options: ConfigurationReset.sortOptions.map { ($0, ConfigurationReset.sortTitle($0)) })
             }
             FormRow("Sidebar Width") { FormPointSlider(title: "Sidebar Width", value: $width, range: 175...420) }
-            Divider()
+            PortlaneSurfaceDivider()
             Text("Local Workspace").font(.headline)
             Text("Saved connections and scripts are stored in ~/Library/Application Support/Portlane. No account, AI service or cloud synchronization.").font(.callout).foregroundStyle(.secondary)
             Button("Open Data Folder") { NSWorkspace.shared.open(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Portlane")) }
-            Divider()
+            PortlaneSurfaceDivider()
             Text("Configuration").font(.headline)
             Text("Reset preferences to their defaults or restore a previous configuration backup. Saved connections, scripts, credentials and vault settings are preserved.").font(.callout).foregroundStyle(.secondary)
             HStack(spacing: 10) {
@@ -401,7 +401,7 @@ struct SettingsView: View {
             Toggle("Confirm Multiline Terminal Paste",isOn:$confirmMultilinePaste).toggleStyle(PortlaneCheckboxStyle())
             Text("Only enable forwarding for connections you trust. Tests and SFTP remain restricted.").font(.caption).foregroundStyle(.secondary)
             Button("Manage Trusted Hosts…") { managingTrustedHosts = true }
-            Divider()
+            PortlaneSurfaceDivider()
             Text("Local Recovery").font(.headline)
             Text("Portlane keeps one previous validated snapshot of saved hosts and scripts. Backups do not include vault passwords.").foregroundStyle(.secondary)
             Button("Restore Workspace Backup…"){restoreTarget="hosts"}.disabled(!state.hasWorkspaceBackup)
@@ -423,11 +423,11 @@ struct SettingsView: View {
             }
             Text("Transfer or back up your saved connections.").foregroundStyle(.secondary)
             FormRow("Format") { FormChoice(title: "Format", selection: $format, options: HostFormat.allCases.map { ($0, $0.rawValue) }) }
-            Divider()
+            PortlaneSurfaceDivider()
             Text("Import Hosts").font(.headline)
             HStack { VStack(alignment: .leading, spacing: 4) { Text("Import From a File"); Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Choose File…", action: importHosts) }
             if format == .ssh { Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary) }
-            Divider()
+            PortlaneSurfaceDivider()
             Text("Export Hosts").font(.headline)
             FormRow("Scope") { FormChoice(title: "Export Scope", selection: $selectedFolder, options: [("All hosts", "All Hosts")] + Array(Set(state.workspace.folders + state.workspace.hosts.map(\.folder).filter { !$0.isEmpty })).sorted().map { ($0, $0) }) }
             HStack { Text("\(exportWorkspace.hosts.count) connections").foregroundStyle(.secondary); Spacer(); Button("Export…", action: exportHosts) }
@@ -497,14 +497,14 @@ private struct PortlaneAboutCard: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 4)
             .padding(.bottom, 20)
-            Divider()
+            PortlaneSurfaceDivider()
             HStack(spacing: 12) {
                 Text("Developer").foregroundStyle(.secondary)
                 Spacer(minLength: 12)
                 Text("Mohammad Naeim")
             }
             .padding(.vertical, 16)
-            Divider()
+            PortlaneSurfaceDivider()
             HStack(spacing: 12) {
                 Text("Website").foregroundStyle(.secondary)
                 Spacer(minLength: 12)
@@ -514,7 +514,7 @@ private struct PortlaneAboutCard: View {
                     .help("Open rootprompt.ir")
             }
             .padding(.vertical, 16)
-            Divider()
+            PortlaneSurfaceDivider()
             VStack(spacing: 12) {
                 Text("No telemetry. Saved passwords are protected by the encrypted credential vault.")
                     .fixedSize(horizontal: false, vertical: true)

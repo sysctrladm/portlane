@@ -1,3 +1,5 @@
+import Foundation
+
 /// The application chrome is independent of terminal ANSI colors and the OS theme.
 /// Both the SwiftUI and AppKit renderers consume these same sRGB values.
 public struct InterfacePalette: Equatable {
@@ -11,6 +13,18 @@ public struct InterfacePalette: Equatable {
     public var selection: Double { light ? 0.88 : 0.14 }
     public var neutralInk: Double { light ? 0 : 1 }
     public var fieldFill: Double { light ? 1 : panel + (1 - panel) * 0.055 }
+    /// The disabled unlock background retains its existing 50% accent fade.
+    /// Choose an undimmed label with maximum contrast against that surface.
+    public func disabledUnlockInk(accentRGB: UInt32) -> Double {
+        let channels = [16, 8, 0].map { shift in
+            (Double((accentRGB >> shift) & 255) / 255 + panel) / 2
+        }
+        func linear(_ x: Double) -> Double {
+            x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(channels[0]) + 0.7152 * linear(channels[1]) + 0.0722 * linear(channels[2])
+        return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? 0 : 1
+    }
     public static let fieldBorderOpacity = 0.18
     public static let buttonFillOpacity = 0.065
     public static let buttonBorderOpacity = 0.13

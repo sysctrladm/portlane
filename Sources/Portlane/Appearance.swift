@@ -74,10 +74,12 @@ extension View {
     func portlaneSheetSurface() -> some View { modifier(PortlaneWindowSurface(sheet: true)) }
 }
 struct PortlaneSurfaceDivider: View {
+    var vertical = false
     @AppStorage("lightTheme") private var light = false
     var body: some View {
         let palette = InterfacePalette(light: light)
-        Rectangle().fill(palette.gray(palette.border)).frame(height: 1)
+        Rectangle().fill(palette.gray(palette.border))
+            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
             .accessibilityHidden(true)
     }
 }
