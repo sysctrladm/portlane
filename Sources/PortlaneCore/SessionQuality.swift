@@ -45,12 +45,26 @@ public struct SFTPConnectionLifecycle: Equatable {
     public mutating func end(failed: Bool = false) { phase = failed ? .failed : .disconnected }
 }
 
+/// Independent dotfile visibility for the two panes of one SFTP tab.
+public struct SFTPFileVisibility: Equatable {
+    public var local: Bool
+    public var remote: Bool
+    public init(local: Bool = false, remote: Bool = false) { self.local = local; self.remote = remote }
+    public var bothVisible: Bool { local && remote }
+    public func showsHidden(remote: Bool) -> Bool { remote ? self.remote : local }
+    public func permits(_ name: String, remote: Bool) -> Bool { showsHidden(remote: remote) || !name.hasPrefix(".") }
+    public mutating func toggle(remote: Bool) { if remote { self.remote.toggle() } else { local.toggle() } }
+    /// Existing global keyboard shortcut remains a toggle for both panes.
+    public mutating func toggleBoth() { let show = !bothVisible; local = show; remote = show }
+}
+
 /// The workspace needs only tab/menu state, not per-file progress or directory data.
 public struct FileSessionSummary: Equatable {
     public let phase: SessionPhase
-    public let busy, localLoading, hasLocalSelection, hasRemoteSelection, hidden, cancelled: Bool
-    public init(phase: SessionPhase, busy: Bool, localLoading: Bool, hasLocalSelection: Bool, hasRemoteSelection: Bool, hidden: Bool, cancelled: Bool) {
-        self.phase=phase; self.busy=busy; self.localLoading=localLoading; self.hasLocalSelection=hasLocalSelection; self.hasRemoteSelection=hasRemoteSelection; self.hidden=hidden; self.cancelled=cancelled
+    public let busy, localLoading, hasLocalSelection, hasRemoteSelection, cancelled: Bool
+    public let visibility: SFTPFileVisibility
+    public init(phase: SessionPhase, busy: Bool, localLoading: Bool, hasLocalSelection: Bool, hasRemoteSelection: Bool, visibility: SFTPFileVisibility, cancelled: Bool) {
+        self.phase=phase; self.busy=busy; self.localLoading=localLoading; self.hasLocalSelection=hasLocalSelection; self.hasRemoteSelection=hasRemoteSelection; self.visibility=visibility; self.cancelled=cancelled
     }
 }
 

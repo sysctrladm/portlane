@@ -73,11 +73,41 @@ final class SessionQualityTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(DiagnosticRecord.self,from:JSONEncoder().encode(record)),record)
         XCTAssertTrue(DiagnosticReport.line(record).contains(id.uuidString))
     }
+    func testIndependentFileVisibilityAndSourceFiltering() {
+        var visibility = SFTPFileVisibility()
+        XCTAssertFalse(visibility.permits(".part", remote: false))
+        XCTAssertFalse(visibility.permits(".part", remote: true))
+        visibility.toggle(remote: false)
+        XCTAssertTrue(visibility.permits(".part", remote: false))
+        XCTAssertFalse(visibility.permits(".part", remote: true))
+        visibility.toggle(remote: true)
+        visibility.toggle(remote: false)
+        XCTAssertFalse(visibility.permits(".part", remote: false))
+        XCTAssertTrue(visibility.permits(".part", remote: true))
+        XCTAssertTrue(visibility.permits("file.txt", remote: false))
+        XCTAssertTrue(visibility.permits("file.txt", remote: true))
+        let snapshot = visibility
+        visibility.toggle(remote: true)
+        XCTAssertTrue(snapshot.remote)
+        XCTAssertFalse(visibility.remote)
+    }
+    func testGlobalHiddenShortcutFromMixedState() {
+        for initial in [SFTPFileVisibility(), .init(local: true), .init(remote: true), .init(local: true, remote: true)] {
+            var visibility = initial
+            visibility.toggleBoth()
+            XCTAssertEqual(visibility.local, !initial.bothVisible)
+            XCTAssertEqual(visibility.remote, !initial.bothVisible)
+            visibility.toggleBoth()
+            XCTAssertEqual(visibility.local, initial.bothVisible)
+            XCTAssertEqual(visibility.remote, initial.bothVisible)
+        }
+    }
     func testWorkspaceSummaryIgnoresTransferCounters() {
-        let a=FileSessionSummary(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,hidden:false,cancelled:false)
-        let b=FileSessionSummary(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,hidden:false,cancelled:false)
+        let a=FileSessionSummary(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,visibility:.init(),cancelled:false)
+        let b=FileSessionSummary(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,visibility:.init(),cancelled:false)
         XCTAssertEqual(a,b)
-        XCTAssertNotEqual(a,.init(phase:.connected,busy:false,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,hidden:false,cancelled:false))
-        XCTAssertNotEqual(a,.init(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,hidden:true,cancelled:false))
+        XCTAssertNotEqual(a,.init(phase:.connected,busy:false,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,visibility:.init(),cancelled:false))
+        XCTAssertNotEqual(a,.init(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,visibility:.init(local:true),cancelled:false))
+        XCTAssertNotEqual(a,.init(phase:.connected,busy:true,localLoading:false,hasLocalSelection:true,hasRemoteSelection:false,visibility:.init(remote:true),cancelled:false))
     }
 }

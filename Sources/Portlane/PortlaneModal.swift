@@ -62,7 +62,7 @@ private final class ModalResultBox: @unchecked Sendable {
     }
     /// A single native modal owns both password and explicit biometric actions.
     static func unlockVault(biometric: (() throws -> Void)?, prepare: @escaping (String) throws -> VaultModalWork) -> Bool {
-        run(title: "Unlock Vault", detail: "Unlock your saved connection credentials to continue.",
+        run(title: "Unlock Credential Vault", detail: "Unlock your saved connection credentials to continue.",
             fields: ["Master Password"], action: "Unlock Vault", destructive: false, cancel: true,
             compactUnlock: true, biometric: biometric, prepare:{values in try prepare(values[0])}) {_ in}
     }

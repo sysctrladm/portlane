@@ -22,7 +22,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
                 guard sender.modalWindow == nil, !sender.windows.contains(where: { $0.attachedSheet != nil }) else {
                     self.exitConfirmation.reset(); return
                 }
-                let accepted = PortlaneModal.confirm(title: "Quit Portlane?", message: risk.message,
+                let accepted = PortlaneModal.confirm(title: "Quit Portlane", message: risk.message,
                                                      action: "Quit Portlane", destructive: true)
                 guard self.exitConfirmation.complete(confirmed: accepted) else { return }
                 defer { self.exitConfirmation.reset() }
@@ -58,10 +58,10 @@ private struct SFTPCommands: Commands {
             }.keyboardShortcut(ShortcutPreferences(stored: storedShortcuts).binding(for: .download).keyboardShortcut)
                 .disabled(files.map { !$0.connected || $0.busy || $0.localLoading || $0.remoteSelection.isEmpty } ?? true)
             Divider()
-            Button(files?.showHiddenFiles == true ? "Hide Hidden Files" : "Show Hidden Files") {
+            Button(files?.visibility.bothVisible == true ? "Hide Hidden Files in Both Panes" : "Show Hidden Files in Both Panes") {
                 guard let files, let window = NSApp.keyWindow,
                       window.sheetParent == nil, window.attachedSheet == nil else { return }
-                files.showHiddenFiles.toggle()
+                files.visibility.toggleBoth()
             }
             .keyboardShortcut(ShortcutPreferences(stored: storedShortcuts).binding(for: .hiddenFiles).keyboardShortcut)
             .disabled(files == nil)

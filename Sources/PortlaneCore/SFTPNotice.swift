@@ -29,6 +29,9 @@ public struct SFTPTransientNotice: Equatable, Identifiable {
     public func remaining(at now: TimeInterval) -> TimeInterval {
         max(0, budget - (resumedAt.map { max(0, now - $0) } ?? 0))
     }
+    public func remainingSeconds(at now: TimeInterval) -> Int {
+        Int(remaining(at: now).rounded(.up))
+    }
     public mutating func setPaused(_ value: Bool, now: TimeInterval) {
         guard value != paused else { return }
         if value { budget = remaining(at: now); resumedAt = nil }

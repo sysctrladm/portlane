@@ -18,8 +18,8 @@ public struct WorkspaceCloseRequest: Equatable, Identifiable {
 
     public var title: String {
         switch target {
-        case .tab: return "Close Tab?"
-        case .pane: return "Close Pane?"
+        case .tab: return "Close Tab"
+        case .pane: return "Close Pane"
         }
     }
     public var confirmTitle: String {

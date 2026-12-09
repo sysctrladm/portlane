@@ -2,6 +2,18 @@ import XCTest
 @testable import PortlaneCore
 
 final class SFTPNoticeTests: XCTestCase {
+    func testDisplayedSecondsRoundUpAndFreezeOnPause() {
+        var notice = SFTPTransientNotice(kind: .cancelled, now: 100)
+        XCTAssertEqual(notice.remainingSeconds(at: 100), 8)
+        XCTAssertEqual(notice.remainingSeconds(at: 100.9), 8)
+        XCTAssertEqual(notice.remainingSeconds(at: 101), 7)
+        notice.setPaused(true, now: 102.3)
+        XCTAssertEqual(notice.remainingSeconds(at: 200), 6)
+        notice.setPaused(false, now: 210)
+        XCTAssertEqual(notice.remainingSeconds(at: 215.5), 1)
+        XCTAssertEqual(notice.remainingSeconds(at: 216), 0)
+        XCTAssertEqual(SFTPTransientNotice(kind: .uploaded, now: 10).remainingSeconds(at: 10), 5)
+    }
     func testDurations() {
         for kind:SFTPNoticeKind in [.uploaded,.downloaded,.renamed,.createdFolder,.deleted] {
             let notice=SFTPTransientNotice(kind:kind,now:10)

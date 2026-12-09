@@ -8,7 +8,7 @@ final class WorkspaceCloseRequestTests: XCTestCase {
         XCTAssertTrue(request.matches(paneID: pane, sessionIDs: [session, replacement]))
         XCTAssertFalse(request.matches(paneID: UUID(), sessionIDs: [session]))
         XCTAssertFalse(request.matches(paneID: pane, sessionIDs: [replacement]))
-        XCTAssertEqual(request.title, "Close Tab?")
+        XCTAssertEqual(request.title, "Close Tab")
         XCTAssertTrue(request.message.contains("Production"))
     }
     func testSuccessiveCloseRequestsHaveDifferentIdentities() {
@@ -26,6 +26,7 @@ final class WorkspaceCloseRequestTests: XCTestCase {
         XCTAssertFalse(request.matches(paneID: pane, sessionIDs: [a, c]))
         XCTAssertFalse(request.matches(paneID: pane, sessionIDs: [a]))
         XCTAssertTrue(request.message.contains("2 tabs"))
+        XCTAssertEqual(request.title, "Close Pane")
     }
     func testEmptyPaneRequestDoesNotCloseNewSession() {
         let pane = UUID()
