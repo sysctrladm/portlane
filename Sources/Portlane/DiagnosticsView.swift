@@ -160,22 +160,21 @@ struct DiagnosticsPreferences: View {
                     .frame(width: 180)
             }.onChange(of: retention) { _, _ in Diagnostics.shared.prune(); refresh() }
             Divider()
-            HStack(spacing: 10) {
-                PortlaneIcon(glyph: .fileText, color: .secondary)
+            VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Application Logs").fontWeight(.medium)
                     Text(enabled ? "Debug Logging Enabled" : "Debug Logging Disabled").font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("View Logs") { showing = true }
+                HStack(spacing: 8) {
+                    Button("View Logs") { showing = true }
+                    Button("Open Logs Folder") {
+                        Diagnostics.shared.openDirectory { success in
+                            if !success { report("Could Not Open Logs Folder.", error: true) }
+                        }
+                    }
+                }
             }
-            Button { Diagnostics.shared.openDirectory { success in if !success { report("Could Not Open Logs Folder.", error: true) } } } label: {
-                HStack(spacing: 10) {
-                    PortlaneIcon(glyph: .folder, color: .secondary)
-                    Text("Open Logs Folder"); Spacer()
-                    PortlaneIcon(glyph: .chevronRight, color: .secondary)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            Divider()
             HStack {
                 Text("Log Storage"); Spacer()
                 Text("\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) / 50 MB").monospacedDigit()

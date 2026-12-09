@@ -11,7 +11,10 @@ struct WorkspaceWindowAnchor: NSViewRepresentable {
     private final class Anchor: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { SettingsWindowController.shared.registerWorkspace(window) }
+            if let window {
+                WorkspaceWindowSizeController.shared.register(window)
+                SettingsWindowController.shared.registerWorkspace(window)
+            }
         }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }

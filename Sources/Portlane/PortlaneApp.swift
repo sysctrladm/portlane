@@ -52,7 +52,7 @@ struct PortlaneApp:App {
     }
     var body:some Scene {
         Window("Portlane",id:"workspace") { WorkspaceView(state:state).background(WorkspaceWindowAnchor().allowsHitTesting(false)).focusedSceneValue(\.portlaneWorkspace, true).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? IconPreference.defaultIcon.rawValue)} }
-            .defaultSize(width:1160,height:800)
+            .defaultSize(width: WorkspaceWindowLayout.savedSize().width, height: WorkspaceWindowLayout.savedSize().height)
             .commands {
                 CommandGroup(replacing: .appSettings) {
                     Button("Settings…") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings))

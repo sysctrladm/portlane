@@ -1,4 +1,4 @@
-# Portlane 0.2.31 — Graphite & Mint
+# Portlane 0.2.32 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.31-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.32-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.31 - fixed centered Settings window"
+git commit -m "Portlane v0.2.32 - Diagnostics buttons and workspace size persistence"
 git push origin main
 ```
 
@@ -236,3 +236,7 @@ The native vault password field uses its single-line AppKit cell height centered
 ## v0.2.31 — Settings window polish (build 43)
 
 About now inherits the Settings window background in both themes, without a contrasting card fill or outline. The existing 780 × 550 point Settings content is hosted in a single non-resizable, non-draggable native child panel, centered on the workspace window rather than the desktop. It stays above its owner, follows workspace geometry changes and remains at normal application window level. The menu, custom Settings shortcut and workspace gear all invoke the same panel. Minimizing the workspace closes Settings; reopening retains the selected section. Near display edges, the panel stays on screen where possible.
+
+## v0.2.32 — Diagnostics buttons and workspace size persistence (build 44)
+
+Diagnostics places View Logs and Open Logs Folder together under Application Logs, using the existing shared button style. Logging, retention, export and folder-opening behavior are unchanged. The main workspace remembers its last normal content size in local defaults and restores it on launch, constrained by the current display and minimum workspace size. Full-screen and Settings dimensions are not saved as workspace sizes. Settings remains a fixed, centered child panel.

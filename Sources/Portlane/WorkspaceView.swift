@@ -109,7 +109,7 @@ struct WorkspaceView: View {
                 Text("UTF-8").font(.system(size:10)).foregroundStyle(c.muted).padding(.trailing,10)
             }.frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
         }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
-        .frame(minWidth:750,minHeight:480).buttonStyle(PortlaneButtonStyle())
+        .frame(minWidth: WorkspaceWindowLayout.minimumContentSize.width, minHeight: WorkspaceWindowLayout.minimumContentSize.height).buttonStyle(PortlaneButtonStyle())
     }
     private var pendingDialogs: [WorkspaceDialogRoute] {
         var result: [WorkspaceDialogRoute] = []

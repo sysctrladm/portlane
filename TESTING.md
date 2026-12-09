@@ -355,3 +355,14 @@ Linux Swift core suite: 205 tests executed, 203 passed, 2 skipped, zero failures
 ### Local v0.2.31 verification record
 
 Linux Swift core suite: 211 tests executed, 209 passed, 2 environment-dependent OpenSSH skips, 0 failures. Six new geometry tests cover centering, resizing, multiple monitors, screen edges and the fixed size. Five Lucide generator fixture tests passed. Application Swift syntax parsing, shell syntax and plist validation passed. macOS type checking, native window ordering, presentation of nested sheets and GUI acceptance are pending CI and testing on macOS.
+
+## v0.2.32 Diagnostics and workspace size acceptance
+
+- Settings → Diagnostics: confirm Application Logs has two equal-height text buttons on the next line, View Logs and Open Logs Folder. No leading file/folder icons or trailing chevron. Both use the shared button style. Confirm the log viewer and Finder directory open as before, including when debug logging is disabled. Check light/dark mode and keyboard navigation. Log settings, Clear Logs and Export Debug Report are unchanged.
+- Resize the main workspace to a distinctive non-default size. Quit with Command-Q and reopen; the content width and height should be restored. Repeat with the close button, minimum-size window, and a different size. Test with Settings open and with a sheet; they must never replace the saved workspace dimensions. The Settings panel remains fixed and centered.
+- Resize, enter full screen, exit full screen, quit and relaunch. Repeat quitting while full screen; the stored normal workspace size must not become the full-screen dimensions. When macOS itself restores full screen, verify leaving full screen restores the normal size. On a smaller monitor, ensure the restored frame fits the visible area where the minimum content size permits; otherwise the title bar must remain accessible. Check external displays with negative coordinates and normal window zoom.
+- Confirm version 0.2.32/build 44 and the universal build/DMG release. The native window lifecycle, appearance and actual quit/relaunch behavior must be verified on macOS.
+
+### Local v0.2.32 verification record
+
+Linux Swift core suite: 218 tests executed, 216 passed, 2 environment-dependent OpenSSH skips, zero failures. Seven new tests cover defaults persistence, invalid values, minimum size, restoration geometry and display constraints. Application Swift syntax parsing, five Lucide converter fixture tests, shell syntax and plist checks passed. Native macOS type checking and GUI/quit-relaunch acceptance remain pending. The original macOS Package.resolved was preserved.
