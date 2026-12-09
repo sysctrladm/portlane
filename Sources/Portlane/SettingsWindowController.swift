@@ -5,15 +5,25 @@ import PortlaneCore
 /// Capture the actual workspace window, rather than whichever window happens
 /// to be key when Settings is invoked (e.g. a password prompt or another sheet).
 struct WorkspaceWindowAnchor: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Anchor(frame: .zero) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    let state: AppState
+    func makeNSView(context: Context) -> NSView {
+        let anchor = Anchor(frame: .zero)
+        anchor.state = state
+        return anchor
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let window = nsView.window else { return }
+        WorkspaceCloseController.shared.register(window, state: state)
+    }
 
     private final class Anchor: NSView {
+        weak var state: AppState?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let window {
                 WorkspaceWindowSizeController.shared.register(window)
                 SettingsWindowController.shared.registerWorkspace(window)
+                if let state { WorkspaceCloseController.shared.register(window, state: state) }
             }
         }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }

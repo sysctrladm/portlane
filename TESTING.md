@@ -1,4 +1,19 @@
-# Portlane 0.1.6 testing
+# Portlane 0.2.33 testing
+
+## Current release acceptance (build 45)
+
+- Run `bash Scripts/remove-retired-assets.sh --check` and confirm only Onyx branding source assets remain. Build from the original release baseline plus the update and cleanup script. Inspect the built bundle: AppIcon.icns is generated from Onyx and Onyx.png is the only application-icon PNG. No old icon selector in Appearance. Check Dock, Finder, app switcher, About, vault unlock and SSH/host-key prompts after replacing the old app. Old icon preferences must not reappear after restore/reset; other settings and existing credentials remain untouched.
+- Open two split panes with local, SSH, serial and SFTP sessions. With an active transfer (use disposable files), click the main red close button, use File → Close Window, then Cmd-Q separately. Each action should show one native confirmation; Cancel/Return keeps the same workspace and sessions, and confirming Quit exits once. Test with only disconnected/failed tabs and with no tabs: no unnecessary exit dialog. Attempt exit during an existing sheet; it must not stack another prompt. Confirm native window delegate callbacks, Settings child panel ordering and stored window size remain intact.
+- Re-run the v0.2.29 tab/pane close acceptance: the first click must target the correct tab, Cancel must preserve it, and confirmation must not close newly added tabs. Verify shortcuts, reconnection, serial, vault/Touch ID, SFTP operations, diagnostics and the v0.2.31–0.2.32 window behavior.
+- Export a diagnostic report and inspect `system-info.json`: version 0.2.33, build 45, macOS and architecture. No stale hardcoded version or additional private data.
+- CI: prepare pinned Lucide 0.468.0 and run the native renderer self-test. Download `Portlane-Lucide-Vendor` from that trusted run, extract into Vendor/Lucide and exercise `bash Scripts/prepare-lucide.sh` without npm/PyPI access. Check that the generated source and license match the artifact and that tampered/stale manifest files fail before compilation. The original source ZIP does not contain the artifact yet. Verify universal binary, signature, DMG and release. 
+- Native macOS type checking and GUI acceptance are required before calling this release stable. The Linux tests cannot exercise AppKit or SwiftUI.
+
+## Archived test history (previous versions)
+
+The following entries document prior release acceptance. Historical icon selectors, counts and version numbers are not current requirements; the checklist above supersedes them.
+
+### Portlane 0.1.6 testing
 
 ## Local verification
 
@@ -366,3 +381,7 @@ Linux Swift core suite: 211 tests executed, 209 passed, 2 environment-dependent 
 ### Local v0.2.32 verification record
 
 Linux Swift core suite: 218 tests executed, 216 passed, 2 environment-dependent OpenSSH skips, zero failures. Seven new tests cover defaults persistence, invalid values, minimum size, restoration geometry and display constraints. Application Swift syntax parsing, five Lucide converter fixture tests, shell syntax and plist checks passed. Native macOS type checking and GUI/quit-relaunch acceptance remain pending. The original macOS Package.resolved was preserved.
+
+### Local v0.2.33 verification record
+
+Linux Swift core suite: 222 tests executed, 220 passed, two OpenSSH-dependent skips, zero failures. The old four-choice icon tests were replaced with a single migration test; three configuration compatibility tests and four exit-risk tests were added. Five Lucide generator and five vendor-manifest fixture tests passed. App Swift syntax, shell syntax, workflow YAML and Info.plist were checked. The original macOS Package.resolved was restored. Native AppKit delegate forwarding, actual quit/cancel behavior, universal compilation, GUI/Touch ID/serial/SSH acceptance and DMG verification require macOS. The upstream archive could not be fetched in this environment; the vendor export/install test uses fixtures only, and the first CI run must still generate real assets.

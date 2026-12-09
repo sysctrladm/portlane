@@ -115,3 +115,34 @@ extension ConfigurationResetTests {
         XCTAssertThrowsError(try ConfigurationReset.read(dir))
     }
 }
+
+
+extension ConfigurationResetTests {
+    func testLegacyIconBackupRestoresOtherSettingsWithoutRestoringIcon() throws {
+        let (defaults, name, dir) = try fixture()
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        for icon in ["Graphite", "Titanium", "Keystone", "Onyx", "Silver & Mint", "Original", "unknown"] {
+            defaults.set(icon, forKey: IconPreference.legacyStorageKey)
+            let snapshot = try ConfigurationReset.decode(encoded(["dockIcon": icon, "fontSize": 18.0]))
+            XCTAssertEqual(snapshot.count, 1)
+            let backup = try ConfigurationReset.restore(snapshot, defaults: defaults, directory: dir)
+            XCTAssertNil(defaults.object(forKey: IconPreference.legacyStorageKey))
+            XCTAssertEqual(defaults.double(forKey: "fontSize"), 18)
+            let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: backup), options: [], format: nil) as? [String: Any])
+            let preferences = try XCTUnwrap(plist["preferences"] as? [String: Any])
+            XCTAssertNil(preferences["dockIcon"])
+        }
+    }
+    func testInvalidLegacyIconTypesStillRejected() throws {
+        for value: Any in [42, true, ["Onyx"], "Onyx\n"] {
+            XCTAssertThrowsError(try ConfigurationReset.decode(encoded(["dockIcon": value])))
+        }
+    }
+    func testResetClearsRetiredIconPreference() throws {
+        let (defaults, name, dir) = try fixture()
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        defaults.set("Titanium", forKey: "dockIcon")
+        _ = try ConfigurationReset.perform(defaults: defaults, directory: dir)
+        XCTAssertNil(defaults.object(forKey: "dockIcon"))
+    }
+}

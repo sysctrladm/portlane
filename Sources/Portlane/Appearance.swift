@@ -58,20 +58,6 @@ extension View {
 }
 enum AppAppearance {
     static let accents=[("Portlane Mint","54DFBB"),("Emerald","34C759"),("Ocean Blue","64A8F5"),("Lavender","B4A0E5"),("Amber","E5B567"),("Silver","C0C0C0")]
-    static let icons = IconPreference.allCases.map { ($0.rawValue, $0.resourceName) }
-    static func applyIcon(_ name: String) {
-        let icon = IconPreference.resolve(name)
-        let defaults = UserDefaults.standard
-        if defaults.string(forKey: "dockIcon") != icon.rawValue {
-            defaults.set(icon.rawValue, forKey: "dockIcon")
-        }
-        guard let url = Bundle.main.url(forResource: icon.resourceName, withExtension: "png"),
-              let image = NSImage(contentsOf: url) else {
-            NSApplication.shared.applicationIconImage = nil
-            return
-        }
-        NSApplication.shared.applicationIconImage = image
-    }
     static func registerFonts() {guard let root=Bundle.main.resourceURL?.appendingPathComponent("Fonts"),let files=try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil) else{return};for file in files where file.pathExtension.lowercased()=="ttf" {_ = CTFontManagerRegisterFontsForURL(file as CFURL,.process,nil)}}
     static var fonts:[String]{let installed=NSFontManager.shared.availableFonts.filter{NSFont(name:$0,size:14)?.isFixedPitch == true};return Array(Set(["Menlo","Monaco","System Monospaced"]+installed)).sorted()}
     static func palette(host:PortlaneCore.Host?=nil)->TerminalPalette {

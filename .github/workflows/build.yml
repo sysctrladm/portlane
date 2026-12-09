@@ -34,6 +34,8 @@ jobs:
           xcodebuild -version
           swift --version
           sw_vers
+      - name: Verify retired branding assets were removed
+        run: bash Scripts/remove-retired-assets.sh --check
       - name: Prepare pinned original Lucide artwork
         timeout-minutes: 5
         run: bash Scripts/prepare-lucide.sh
@@ -54,6 +56,15 @@ jobs:
         with:
           name: Portlane-Icon-Gallery
           path: ${{ runner.temp }}/Portlane-Icon-Gallery.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Export verified native Lucide build inputs
+        run: python3 Scripts/lucide-vendor.py export "$RUNNER_TEMP/Portlane-Lucide-Vendor"
+      - name: Upload Lucide vendor artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # pinned v4
+        with:
+          name: Portlane-Lucide-Vendor
+          path: ${{ runner.temp }}/Portlane-Lucide-Vendor
           if-no-files-found: error
           retention-days: 14
       - name: Test isolated native SSH handshakes

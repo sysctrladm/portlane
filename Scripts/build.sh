@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'This build must run on macOS.' >&2; exit 1; }
+bash Scripts/remove-retired-assets.sh --check
 bash Scripts/prepare-lucide.sh
 mkdir -p dist
 # Independent architecture builds avoid requiring an Intel runner.
@@ -23,7 +24,7 @@ for size in 16 32 128 256 512; do
   sips -z "$double" "$double" Resources/Onyx.png --out "dist/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
-cp Resources/{AppIcon,GraphitePro,SilverMint,Onyx}.png "$app/Contents/Resources/"
+cp Resources/Onyx.png "$app/Contents/Resources/"
 license=$(find .build -path '*/checkouts/SwiftTerm/LICENSE*' -type f -print -quit)
 if [[ -z "$license" ]]; then license=$(find .build -ipath '*/checkouts/swiftterm/license*' -type f -print -quit); fi
 if [[ -z "$license" ]]; then echo 'SwiftTerm license not found; aborting distribution.' >&2; exit 1; fi

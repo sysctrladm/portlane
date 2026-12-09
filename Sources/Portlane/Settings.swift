@@ -292,7 +292,6 @@ struct SettingsView: View {
     @AppStorage("lightTheme") private var light = false
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("accentColor") private var accent = "54DFBB"
-    @AppStorage("dockIcon") private var dockIcon = IconPreference.defaultIcon.rawValue
     @AppStorage("sftpLocalDirectory") private var localDirectory = NSHomeDirectory()
     @AppStorage("sftpMaxDownloadGiB") private var sftpMaxDownloadGiB=100
     @AppStorage("sidebarWidth") private var width = 230.0
@@ -387,9 +386,6 @@ struct SettingsView: View {
             Text("Neutral graphite surfaces, muted sage folders and a restrained accent.").font(.callout).foregroundStyle(.secondary)
             FormRow("Interface Theme") { FormThemeSwitch(light: $light) }
             FormRow("Accent Color") { FormChoice(title: "Accent Color", selection: $accent, options: AppAppearance.accents.map { ($0.1, $0.0) }, swatch: { uiColor($0) }) }
-            FormRow("Dock Icon") { FormChoice(title: "Dock Icon", selection: $dockIcon, options: AppAppearance.icons.map { ($0.0, $0.0) }) }
-            Text("The Finder icon remains Onyx. The Dock icon changes immediately.").font(.caption).foregroundStyle(.secondary)
-                .onChange(of: dockIcon) { _, value in AppAppearance.applyIcon(value) }
         case "Terminal":
             TerminalPreferences()
         case "Serial":

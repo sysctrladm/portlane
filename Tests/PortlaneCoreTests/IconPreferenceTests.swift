@@ -2,27 +2,18 @@ import XCTest
 @testable import PortlaneCore
 
 final class IconPreferenceTests: XCTestCase {
-    func testFourChoicesAndStableResources() {
-        XCTAssertEqual(IconPreference.allCases.map(\.rawValue), ["Graphite", "Titanium", "Keystone", "Onyx"])
-        XCTAssertEqual(IconPreference.allCases.map(\.resourceName), ["GraphitePro", "SilverMint", "AppIcon", "Onyx"])
-        XCTAssertEqual(IconPreference.defaultIcon, .onyx)
-    }
-    func testMigrateRetainedIcons() {
-        XCTAssertEqual(IconPreference.resolve("Graphite Pro"), .graphite)
-        XCTAssertEqual(IconPreference.resolve("Silver & Mint"), .titanium)
-        XCTAssertEqual(IconPreference.resolve("Silver Mint"), .titanium)
-        XCTAssertEqual(IconPreference.resolve("Command Key"), .keystone)
-        for icon in IconPreference.allCases { XCTAssertEqual(IconPreference.resolve(icon.rawValue), icon) }
-    }
-    func testOnyxSelectionRoundTrip() {
-        XCTAssertEqual(IconPreference.resolve("Onyx"), .onyx)
-        XCTAssertEqual(IconPreference.onyx.resourceName, "Onyx")
-        XCTAssertEqual(IconPreference.defaultIcon, .onyx)
-    }
-    func testRemovedOrUnknownIconsFallBack() {
-        for name in ["Original", "Prompt", "Workspace", "unknown", ""] {
-            XCTAssertEqual(IconPreference.resolve(name), .onyx)
+    func testAllLegacySelectionsAreRemovedWithoutChangingOtherPreferences() throws {
+        let name = "portlane-icon-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("34C759", forKey: "accentColor")
+        for icon in ["Graphite", "Titanium", "Keystone", "Onyx", "Silver Mint", "unknown"] {
+            defaults.set(icon, forKey: IconPreference.legacyStorageKey)
+            IconPreference.removeLegacySelection(defaults: defaults)
+            XCTAssertNil(defaults.object(forKey: IconPreference.legacyStorageKey))
+            XCTAssertEqual(defaults.string(forKey: "accentColor"), "34C759")
         }
-        XCTAssertEqual(IconPreference.resolve(nil), .onyx)
+        IconPreference.removeLegacySelection(defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: IconPreference.legacyStorageKey))
     }
 }

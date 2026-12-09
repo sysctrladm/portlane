@@ -17,8 +17,7 @@ import PortlaneCore
         let light = defaults.bool(forKey: "lightTheme")
         let storedAccent = defaults.string(forKey: "accentColor") ?? "54DFBB"
         let accent = AppAppearance.accents.contains(where: { $0.1 == storedAccent }) ? storedAccent : "54DFBB"
-        let icon = IconPreference.resolve(defaults.string(forKey: "dockIcon"))
-        let image = Bundle.main.url(forResource: icon.resourceName, withExtension: "png")
+        let image = Bundle.main.url(forResource: "Onyx", withExtension: "png")
             .flatMap { NSImage(contentsOf: $0) } ?? app.applicationIconImage ?? NSImage(size: NSSize(width: 48, height: 48))
         let kind = AuthenticationPrompt(prompt: prompt, hint: hint)
         var response: String?

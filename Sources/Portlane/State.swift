@@ -242,7 +242,7 @@ final class AppState: ObservableObject {
         let defaults = UserDefaults.standard
         sortMode = defaults.string(forKey: "workspaceSort") ?? "Name (A–Z)"
         composerOpen = false // Keep unsent commands and active sessions.
-        AppAppearance.applyIcon(defaults.string(forKey: "dockIcon") ?? IconPreference.defaultIcon.rawValue)
+        IconPreference.removeLegacySelection(defaults: defaults)
         applyAppearance()
         Diagnostics.shared.prune()
     }
@@ -439,6 +439,12 @@ final class AppState: ObservableObject {
     func moveHost(_ id:UUID,to folder:String,before target:UUID?=nil){var w=workspace;guard let i=w.hosts.firstIndex(where:{$0.id==id}),target != id else{return};var h=w.hosts.remove(at:i);h.folder=folder;if !folder.isEmpty && !w.folders.contains(folder){w.folders.append(folder)};let position=target.flatMap{t in w.hosts.firstIndex(where:{$0.id==t})} ?? w.hosts.endIndex;w.hosts.insert(h,at:position);sortMode="Manual";persist(w)}
     func moveFolder(_ folder:String,before target:String){guard folder != target, !target.hasPrefix(folder+"/"), (folder as NSString).deletingLastPathComponent == (target as NSString).deletingLastPathComponent else{return};var w=workspace;for path in [folder,target] where !w.folders.contains(path){w.folders.append(path)};let moved=w.folders.filter{$0==folder || $0.hasPrefix(folder+"/")};w.folders.removeAll{$0==folder || $0.hasPrefix(folder+"/")};let index=w.folders.firstIndex(of:target) ?? w.folders.endIndex;w.folders.insert(contentsOf:moved,at:index);sortMode="Manual";persist(w)}
     func applyAppearance() { panes.flatMap(\.sessions).forEach{$0.appearance()} }
+    var exitRisk: WorkspaceExitRisk {
+        WorkspaceExitRisk(panes.flatMap(\.sessions).map { session in
+            .init(phase: session.phase, busy: session.files?.busy ?? false,
+                  transferring: session.files?.transferring ?? false)
+        })
+    }
     func stopAll() { panes.flatMap(\.sessions).forEach{$0.stop()};Diagnostics.shared.record(.applicationStopped);_ = Diagnostics.shared.records(limit:1) }
 }
 

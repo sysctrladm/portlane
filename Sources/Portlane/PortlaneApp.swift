@@ -2,9 +2,30 @@ import SwiftUI
 import AppKit
 import PortlaneCore
 
+@MainActor
 final class AppDelegate:NSObject,NSApplicationDelegate {
     weak var state:AppState?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { true }
+    private var confirmingExit = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !confirmingExit else { return .terminateCancel }
+        guard let risk = state?.exitRisk, risk.requiresConfirmation else { return .terminateNow }
+        // Do not open a second modal over a credential or transfer dialog.
+        guard sender.modalWindow == nil, !sender.windows.contains(where: { $0.attachedSheet != nil }) else {
+            NSSound.beep(); return .terminateCancel
+        }
+        confirmingExit = true
+        defer { confirmingExit = false }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Quit Portlane?"
+        alert.informativeText = risk.message
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Portlane")
+        alert.buttons[0].keyEquivalent = "\r"
+        alert.buttons[1].keyEquivalent = ""
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
     func applicationWillTerminate(_ notification:Notification){state?.stopAll();LocalVault.shared.lock()}
 }
 private struct PortlaneWorkspaceFocusKey: FocusedValueKey {
@@ -51,7 +72,7 @@ struct PortlaneApp:App {
         ShortcutPreferences(stored: storedShortcuts).binding(for: action).keyboardShortcut
     }
     var body:some Scene {
-        Window("Portlane",id:"workspace") { WorkspaceView(state:state).background(WorkspaceWindowAnchor().allowsHitTesting(false)).focusedSceneValue(\.portlaneWorkspace, true).onAppear{delegate.state=state;AppAppearance.registerFonts();AppAppearance.applyIcon(UserDefaults.standard.string(forKey:"dockIcon") ?? IconPreference.defaultIcon.rawValue)} }
+        Window("Portlane",id:"workspace") { WorkspaceView(state:state).background(WorkspaceWindowAnchor(state: state).allowsHitTesting(false)).focusedSceneValue(\.portlaneWorkspace, true).onAppear{delegate.state=state;AppAppearance.registerFonts();IconPreference.removeLegacySelection()} }
             .defaultSize(width: WorkspaceWindowLayout.savedSize().width, height: WorkspaceWindowLayout.savedSize().height)
             .commands {
                 CommandGroup(replacing: .appSettings) {

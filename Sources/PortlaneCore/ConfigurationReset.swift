@@ -10,7 +10,7 @@ import Glibc
 public enum ConfigurationReset {
     public static let keys = [
         "sidebarVisible", "sidebarWidth", "workspaceSort", "scriptsPanelExpanded", "scriptsPanelFraction",
-        "lightTheme", "accentColor", "dockIcon", "fontSize", "terminalFont", "terminalTheme",
+        "lightTheme", "accentColor", "fontSize", "terminalFont", "terminalTheme",
         "customTerminalBackground", "customTerminalForeground", "customTerminalANSI",
         "terminalPaddingX", "terminalPaddingY", ScrollbackPreference.storageKey,
         "sftpLocalDirectory", "sftpMaxDownloadGiB", "sftpHidden", "serialDefaults",
@@ -23,6 +23,7 @@ public enum ConfigurationReset {
     public static func perform(defaults: UserDefaults = .standard, directory: URL) throws -> URL {
         let backup = try saveBackup(defaults: defaults, directory: directory, reason: "reset")
         for key in keys { defaults.removeObject(forKey: key) }
+        IconPreference.removeLegacySelection(defaults: defaults)
         return backup
     }
     private static func saveBackup(defaults: UserDefaults, directory: URL, reason: String) throws -> URL {
@@ -74,6 +75,14 @@ public enum ConfigurationReset {
               let values = root["preferences"] as? [String: Any] else { throw HostError.invalid("Unsupported Configuration Backup.") }
         var checked: [String: Any] = [:]
         for (key, value) in values {
+            if key == IconPreference.legacyStorageKey {
+                // Accept old icon names without restoring an obsolete preference.
+                guard let name = value as? String, name.utf8.count <= 65536,
+                      !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                    throw HostError.invalid("Invalid Backup Preference: \(key)")
+                }
+                continue
+            }
             guard keys.contains(key) else { throw HostError.invalid("Unsupported Preference: \(key)") }
             checked[key] = try validate(key, value)
         }
@@ -86,6 +95,7 @@ public enum ConfigurationReset {
             if let value = snapshot.values[key] { defaults.set(value, forKey: key) }
             else { defaults.removeObject(forKey: key) }
         }
+        IconPreference.removeLegacySelection(defaults: defaults)
         return backup
     }
     private static func number(_ value: Any?) -> Double? {
@@ -115,7 +125,6 @@ public enum ConfigurationReset {
         case "terminalPaddingX", "terminalPaddingY": return try bounded(0...24)
         case "workspaceSort": return try stringChoice(sortOptions)
         case "accentColor": return try stringChoice(["54DFBB", "34C759", "64A8F5", "B4A0E5", "E5B567", "C0C0C0"])
-        case "dockIcon": return try stringChoice(IconPreference.allCases.map(\.rawValue))
         case "terminalTheme": return try stringChoice(["Follow Interface", "Custom"] + TerminalPalette.all.map(\.name))
         case "terminalFont", "customTerminalBackground", "customTerminalForeground", "customTerminalANSI": return try text()
         case "sftpLocalDirectory": return try text()

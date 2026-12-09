@@ -1,4 +1,4 @@
-# Portlane 0.2.32 — Graphite & Mint
+# Portlane 0.2.33 — Stability & Cleanup
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.32-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.33-update.zip
+bash Scripts/remove-retired-assets.sh
 git status
-git add .
-git commit -m "Portlane v0.2.32 - Diagnostics buttons and workspace size persistence"
+git add -A
+git commit -m "Portlane v0.2.33 - Stability and Onyx cleanup"
 git push origin main
 ```
 
@@ -18,7 +19,7 @@ After a successful main build, the separate release job publishes `v<CFBundleSho
 
 ### Lucide build assets
 
-The macOS CI workflow and `Scripts/build.sh` run `bash Scripts/prepare-lucide.sh` automatically before compilation. It acquires the pinned official `lucide-static@0.468.0` npm package without running package scripts, verifies its name/version, and converts the mapped SVGs using pinned fontTools. It also retains the original ISC/Feather MIT attribution. The archive and Python environment are cached in `.build/lucide-inputs`. The application uses native Core Graphics paths and has no runtime npm, Python, font, or network dependency for icons. Generated Swift artwork is deliberately not checked in; do not use `swift build` or macOS `swift test` directly before running preparation once. For a local developer build use Node.js/npm, Python 3 and network access to npm and PyPI, then:
+The macOS CI workflow and `Scripts/build.sh` run `bash Scripts/prepare-lucide.sh` automatically before compilation. It acquires the pinned official `lucide-static@0.468.0` npm package without running package scripts, verifies its name/version, and converts the mapped SVGs using pinned fontTools. It also retains the original ISC/Feather MIT attribution. The archive and Python environment are cached in `.build/lucide-inputs`. The application uses native Core Graphics paths and has no runtime npm, Python, font, or network dependency for icons. Generated Swift artwork is installed into the target by preparation. For the initial upstream conversion, use Node.js/npm, Python 3 and network access to npm and PyPI; a trusted local vendor export needs only Python 3. Run preparation before direct Swift builds or macOS tests:
 
 ```sh
 bash Scripts/prepare-lucide.sh
@@ -26,7 +27,18 @@ swift test --force-resolved-versions
 swift build --force-resolved-versions --product Portlane
 ```
 
-The Linux core package tests do not require the artwork. A normal CI build fails rather than falling back to Codicons or manually recreated artwork if the pinned package cannot be retrieved or converted. The native icon review gallery is produced after the native build.
+The Linux core package tests do not require the artwork. No fallback or recreated artwork is used. CI uploads the native icon review gallery and a separate `Portlane-Lucide-Vendor` artifact after the native renderer self-test. To remove future icon downloads, download that artifact from a trusted successful Actions run, extract and commit it:
+
+```sh
+mkdir -p Vendor/Lucide
+unzip -o ~/Downloads/Portlane-Lucide-Vendor.zip -d Vendor/Lucide
+python3 Scripts/lucide-vendor.py install Vendor/Lucide
+git add Vendor/Lucide
+git commit -m "Vendor verified Lucide 0.468.0 build assets"
+git push origin main
+```
+
+The vendor manifest checks the two files, mapping and generator digests; it is not an authenticity signature. Only use artifacts from your own trusted CI or from `PORTLANE_LUCIDE_REFRESH=1 bash Scripts/prepare-lucide.sh` followed by `python3 Scripts/lucide-vendor.py export Vendor/Lucide`. The source ZIP does not contain the upstream package or generated files yet because the package could not be retrieved in the preparation environment. A committed vendor export avoids npm/PyPI downloads for icons; other SwiftPM/DMG build dependencies are unchanged. If the mapping changes, regenerate and commit a new export. The normal release continues to contain only the DMG.
 
 ## DMG installer (v0.2.14)
 
@@ -53,16 +65,16 @@ Right-click a folder → Delete Folder. Choose Delete folder and all contents (d
 - Sort menu: A–Z, Z–A, added order, recently opened, manual. Folders remain above hosts. In manual mode, drag a host onto a host to insert before it, onto a folder to move it inside, or into the root area. Drag folders onto sibling folders to reorder them. Added order for old workspaces is inferred from pre-update storage order, not original creation timestamps.
 - Quick Connect (`Command-K`): accepts `ssh username@address`, `username@address`, bare host and optional `-p port`. Does not run shell commands. Saving a quick connection is optional.
 - Settings -> Import & Export remains the only location for host import/export. Existing host UUIDs, local storage path and credential account format are unchanged. JSON carries new optional appearance fields; CSV/OpenSSH interchange omits them.
-- App icon: Onyx (monochrome Graphite) by default, with Graphite, Titanium and Keystone alternatives in Settings -> Appearance. Alternate icons apply to the Dock only. Finder uses the bundled default. Existing retained icon preferences migrate automatically; the retired Original/Prompt and Workspace preferences fall back to Onyx. Six interface accents available.
+- App icon: Onyx exclusively in the Dock, Finder, About and authentication prompts. Legacy Dock icon settings are ignored and cleared, including on configuration restore. Six interface accents remain available.
 - Terminal settings: 14 built-in palettes, custom 16-color ANSI palette, global font and font size, live sample, per-host theme/font/size override. Terminal theme is independent of the interface. System installed fixed-pitch fonts are listed. The build attempts to bundle checksum-verified JetBrains Mono 2.304 and Fira Code 6.2 with OFL notices; on download or license failure it logs a warning and omits that font. No font installation on the user's machine. Other fonts already installed on macOS may also be selected.
 
 ## Form refinement
 
 - All form dropdowns use a plain SwiftUI button rendering the full-width 34 pt bordered field with a trailing chevron, independently of a native AppKit menu anchored below the field. The selected menu item has a checkmark. macOS may reposition menus at screen boundaries. The Folder selector includes No Folder, existing explicit and implicit nested paths, and New Folder…; an explicitly created folder is saved immediately and selected in the host draft, even if the host editor is later cancelled. Existing folder paths are preserved; invalid and duplicate new paths are rejected. SSH identity file and SFTP directory fields retain their integrated browse controls.
 - App-owned New Folder, delete/remove, command confirmation and error dialogs now use shared custom sheets rather than system alert buttons. New Script, Quick Connect, host editor, import review, SFTP actions and authentication use matching 34 pt action buttons, with accent primary actions and red destructive confirmation actions. Destructive and command-send confirmations have no default Return action. System file choosers, context menus and OS security dialogs remain native.
-- Sidebar folder and host symbols share a 15 x 14 pt optical bounding box within an 18 pt slot and matched indentation. Open folders use the open-folder symbol if available, otherwise the native filled folder, and the selected accent color; closed folders use muted sage. Settings sidebar is slightly wider to show the section names.
+- Sidebar folder and host symbols use the original Lucide geometry in a shared 16-point slot with matched indentation. Open folders use the Lucide folder-open icon and selected accent color; closed folders use muted sage.
 - Six application-owned toggles share a flat 16 pt checkbox with a selected-accent fill, contrast-adjusted light-mode colors, hover, disabled and keyboard-focus styling. Native Toggle accessibility semantics are represented explicitly; actual VoiceOver and keyboard behavior require macOS acceptance testing. System file choosers and security dialogs retain their own styling.
-- Onyx uses the refined Graphite vector paths and 87% canvas scale with a near-black neutral background and white prompt. Onyx is the default Finder icon. All existing icon resources and migration mappings are preserved.
+- Onyx uses the existing near-black neutral background and white prompt. It is the only bundled application icon. The retired branding PNG/SVG files have been removed.
 
 ## Connection testing and reconnect
 
@@ -240,3 +252,10 @@ About now inherits the Settings window background in both themes, without a cont
 ## v0.2.32 — Diagnostics buttons and workspace size persistence (build 44)
 
 Diagnostics places View Logs and Open Logs Folder together under Application Logs, using the existing shared button style. Logging, retention, export and folder-opening behavior are unchanged. The main workspace remembers its last normal content size in local defaults and restores it on launch, constrained by the current display and minimum workspace size. Full-screen and Settings dimensions are not saved as workspace sizes. Settings remains a fixed, centered child panel.
+
+
+## v0.2.33 — Stability & Cleanup (build 45)
+
+Onyx is the sole application icon; the Dock selector, runtime switching and obsolete Codicon files have been removed. Older configuration backups remain readable and their retired Dock preference is discarded without affecting other settings. Use the cleanup script when overlaying the update ZIP, because ZIP extraction cannot delete paths.
+
+Closing the main workspace with active or opening sessions or file operations routes through the same native exit confirmation as Quit Portlane. Cancel is the default; cancel leaves sessions open. With only ended/failed tabs or no sessions, ordinary exit remains immediate. A dialog already in progress prevents a second exit prompt. Tab and pane close confirmation remains unchanged. Exported diagnostics read application version and build from bundle metadata (or report Unknown). The pinned Lucide artwork and native rendering are unchanged; CI exports an optional reusable vendor bundle after verification.
