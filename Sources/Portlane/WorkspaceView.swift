@@ -104,14 +104,10 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Settings").onHover { settingsHover = $0 }
                 Rectangle().fill(c.border).frame(width:1,height:16)
                 ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
-                if let session = state.selectedSession {
-                    Rectangle().fill(c.border).frame(width:1,height:12)
-                    SessionFooterStatus(session:session,c:c).layoutPriority(0)
-                }
                 Spacer(minLength:4)
-                Text("\(state.panes.flatMap(\.sessions).count) \(state.panes.flatMap(\.sessions).count == 1 ? "Session" : "Sessions")").font(.system(size:10)).foregroundStyle(c.muted)
-                Rectangle().fill(c.border).frame(width:1,height:12)
-                Text("UTF-8").font(.system(size:10)).foregroundStyle(c.muted).padding(.trailing,10)
+                if let session = state.selectedSession, session.host != nil {
+                    SessionFooterStatus(session:session,c:c).id(session.id).padding(.trailing,10)
+                }
             }.frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
         }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
         .frame(minWidth: WorkspaceWindowLayout.minimumContentSize.width, minHeight: WorkspaceWindowLayout.minimumContentSize.height).buttonStyle(PortlaneButtonStyle())
@@ -213,21 +209,21 @@ struct WorkspaceView: View {
                 Text("My Workspace").font(.system(size:13,weight:.semibold))
                     .foregroundStyle(c.green).padding(.leading,12)
                 Spacer(minLength:0)
-            }.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+            }.frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).overlay(alignment:.bottom){c.border.frame(height:1)}
             if WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: sidebarWidth) {
                 HStack(spacing:0) {
                     connectionFilter
                     connectionActions
-                }.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                }.frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).overlay(alignment:.bottom){c.border.frame(height:1)}
             } else {
                 // Preserve a useful filter width at narrow sidebar sizes.
                 HStack(spacing:0) {
                     connectionFilter
-                }.frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                }.frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).overlay(alignment:.bottom){c.border.frame(height:1)}
                 HStack(spacing:0) {
                     connectionActions
                     Spacer(minLength:0)
-                }.padding(.leading,8).frame(height:32).overlay(alignment:.bottom){c.border.frame(height:1)}
+                }.padding(.leading,8).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).overlay(alignment:.bottom){c.border.frame(height:1)}
             }
             if state.workspace.hosts.isEmpty && state.workspace.folders.isEmpty {
                 VStack(spacing:9) {
@@ -632,27 +628,51 @@ struct SessionContent: View {
 private struct SessionFooterStatus: View {
     @ObservedObject var session: Session
     let c: Chrome
+    @State private var statistics = RemoteStatistics()
     private var statusColor: Color {
         switch session.footerPhase {
         case .connected: return uiColor(c.light ? "18765E" : "54DFBB")
         case .opening, .pending: return c.amber
         case .failed: return c.red
-        case .running: return session.host == nil ? c.green : c.muted
-        case .disconnected: return c.muted
+        case .running, .disconnected: return c.muted
         }
+    }
+    private var showStatistics: Bool { session.footerPhase == .connected && !session.isSerial }
+    private func metric(_ name: String, _ value: Int?) -> some View {
+        Text(name + " " + (value.map { "\($0)%" } ?? "—"))
+            .monospacedDigit().frame(width: name == "Disk" ? 54 : 51, alignment: .trailing)
     }
     var body: some View {
         HStack(spacing:6) {
-            Circle().fill(statusColor).frame(width:6,height:6).accessibilityHidden(true)
-            Text(session.footerIdentity).foregroundStyle(c.text).lineLimit(1).truncationMode(.middle)
+            if showStatistics {
+                HStack(spacing:4) {
+                    metric("CPU", statistics.cpu); Text("·")
+                    metric("Mem", statistics.memory); Text("·")
+                    metric("Disk", statistics.disk)
+                }.help("Remote CPU utilization, memory usage and root filesystem usage")
+                Rectangle().fill(c.border).frame(width:1,height:12)
+            }
             if session.footerPhase == .connected, session.footerDuration.startedAt != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text("Connected " + (session.footerDuration.display(at:ProcessInfo.processInfo.systemUptime) ?? ""))
-                        .monospacedDigit().foregroundStyle(c.muted).fixedSize()
-                }
-            } else {
-                Text(session.footerPhase.title).foregroundStyle(c.muted).lineLimit(1)
+                    Text(session.footerDuration.display(at:ProcessInfo.processInfo.systemUptime) ?? "—")
+                        .monospacedDigit().fixedSize()
+                }.help("Connected duration")
             }
-        }.font(.system(size:10)).lineLimit(1).help(session.title)
+            Circle().fill(statusColor).frame(width:6,height:6)
+                .accessibilityLabel(session.footerPhase.title)
+                .help("\(session.footerIdentity) · \(session.footerPhase.title)")
+        }.font(.system(size:10)).foregroundStyle(c.muted).lineLimit(1)
+        .task(id: showStatistics) {
+            statistics = RemoteStatistics()
+            guard showStatistics, let socket = session.monitorSocket else { return }
+            while !Task.isCancelled {
+                let start = ProcessInfo.processInfo.systemUptime
+                let sample = await socket.sample()
+                guard !Task.isCancelled else { return }
+                statistics = sample
+                let delay = max(0.1, RemoteStatistics.refreshInterval - (ProcessInfo.processInfo.systemUptime-start))
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            }
+        }
     }
 }

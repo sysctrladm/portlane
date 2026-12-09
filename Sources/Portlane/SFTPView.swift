@@ -55,7 +55,9 @@ final class FileWorkspace: ObservableObject {
     @Published private(set) var busy=false
     @Published private(set) var status="Connecting…"
     @Published private(set) var connectionFailure:String?
-    @Published private(set) var transferNotice:String?
+    @Published private(set) var transferNotice:SFTPTransientNotice?
+    private var noticeTimer:Timer?
+    private(set) var monitorSocket:RemoteMonitorSocket?
     @Published var failure:String?
     @Published var transferDirection=""
     @Published var transferring=false; @Published var progress:Double=0; @Published var transferText=""; @Published var bytesPerSecond:Double=0
@@ -137,7 +139,8 @@ final class FileWorkspace: ObservableObject {
     private func launchConnection(arguments:[String],env:[String:String],current:UUID) {
         do {
             let proc=Process(),inPipe=Pipe(),outPipe=Pipe(),errPipe=Pipe()
-            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=arguments;proc.environment=env
+            monitorSocket=RemoteMonitorSocket()
+            proc.executableURL=URL(fileURLWithPath:"/usr/bin/ssh");proc.arguments=monitorSocket?.masterArguments(arguments) ?? arguments;proc.environment=env
             proc.standardInput=inPipe;proc.standardOutput=outPipe;proc.standardError=errPipe
             stderrPipe=errPipe;process=proc
             errPipe.fileHandleForReading.readabilityHandler={ [weak self] handle in
@@ -180,6 +183,7 @@ final class FileWorkspace: ObservableObject {
         }
     }
     func stop(failed:Bool=false){
+        monitorSocket?.close();monitorSocket=nil;dismissTransferNotice()
         generation=UUID();cancellation.cancel();client?.invalidate();broker?.stop();broker=nil
         stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil
         if let p=process,p.isRunning {
@@ -198,16 +202,63 @@ final class FileWorkspace: ObservableObject {
         connectionDuration.reset();lifecycle.end(failed:failed);status="Disconnected"
     }
     func dismissTransferNotice(){
-        transferNotice=nil
+        noticeTimer?.invalidate();noticeTimer=nil;transferNotice=nil
+    }
+    private func showNotice(_ kind:SFTPNoticeKind,detail:String?=nil){
+        transferNotice=SFTPTransientNotice(kind:kind,detail:detail,now:ProcessInfo.processInfo.systemUptime)
+        scheduleNoticeDismissal()
+    }
+    func pauseNotice(_ pause:Bool){
+        guard var notice=transferNotice,notice.paused != pause else{return}
+        notice.setPaused(pause,now:ProcessInfo.processInfo.systemUptime);transferNotice=notice
+        scheduleNoticeDismissal()
+    }
+    private func scheduleNoticeDismissal(){
+        noticeTimer?.invalidate();noticeTimer=nil
+        guard let notice=transferNotice,!notice.paused else{return}
+        let remaining=notice.remaining(at:ProcessInfo.processInfo.systemUptime)
+        guard remaining>0 else{dismissTransferNotice();return}
+        let timer=Timer(timeInterval:remaining,repeats:false){[weak self] _ in
+            guard let self,self.transferNotice?.id==notice.id,self.transferNotice?.paused==false else{return}
+            self.scheduleNoticeDismissal()
+        }
+        noticeTimer=timer;RunLoop.main.add(timer,forMode:.common)
     }
     func cancel(){
         guard transferring else{return}
         guard !cancellation.cancelled else{return}
         cancellation.cancel();status="Cancelling…"
     }
-    private func perform(_ label:String,transfer:Bool=false,_ operation:@escaping(SFTPClient,UUID)throws->Void){
-        guard let connection=client,connected,!busy else{return};if transfer{self.record(.sftpTransferStarted)};let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil;transferNotice=nil
-        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {self.record(.sftpTransferCancelled,.warning);self.transferNotice="Transfer cancelled. Completed files may remain. For uploads, enable Hidden Files to check for partial files named .portlane-<UUID>.part before retrying."}else{self.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);if case SFTPError.protocolError = error {self.stop(failed:true);self.status="Disconnected · SFTP Error";self.connectionFailure=error.localizedDescription+(transfer ? "\n"+Self.interruptedTransferNotice:"")}else{self.failure=error.localizedDescription}}}}}
+    private func perform(_ label:String,transfer:Bool=false,notice:SFTPNoticeKind?=nil,_ operation:@escaping(SFTPClient,UUID)throws->Void){
+        guard let connection=client,connected,!busy else{return}
+        if transfer{record(.sftpTransferStarted)}
+        let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil;dismissTransferNotice()
+        queue.async{[weak self] in
+            guard let self else{return}
+            do{
+                try operation(connection,current)
+                DispatchQueue.main.async{
+                    guard self.generation==current else{return}
+                    self.busy=false;self.transferring=false;self.status="Connected"
+                    if transfer{self.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}
+                    if let notice{self.showNotice(notice)}
+                }
+            }catch{
+                DispatchQueue.main.async{
+                    guard self.generation==current else{return}
+                    self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription
+                    if case SFTPError.cancelled = error {
+                        self.record(.sftpTransferCancelled,.warning)
+                        self.showNotice(.cancelled,detail:"Transfer cancelled. Completed files may remain. For uploads, enable Hidden Files to check for partial files named .portlane-<UUID>.part before retrying.")
+                    }else{
+                        self.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error)
+                        if case SFTPError.protocolError = error {
+                            self.stop(failed:true);self.status="Disconnected · SFTP Error";self.connectionFailure=error.localizedDescription+(transfer ? "\n"+Self.interruptedTransferNotice:"")
+                        }else{self.failure=error.localizedDescription}
+                    }
+                }
+            }
+        }
     }
     private func publishRemote(_ client:SFTPClient,path:String,current:UUID)throws{let entries=try client.list(path);DispatchQueue.main.async{guard self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.remoteSelection=[]}}
     func loadRemote(_ path:String){perform("Reading remote directory…"){client,current in let resolved=try client.realpath(path);try self.publishRemote(client,path:resolved,current:current)}}
@@ -216,14 +267,15 @@ final class FileWorkspace: ObservableObject {
     func edit(remote isRemote:Bool,operation:String,name:String="",items:[FileRow]){
         guard !busy,!previousConnectionClosing,(isRemote ? connected : !localLoading) else{return}
         let path=isRemote ? remotePath:localPath
+        let notice:SFTPNoticeKind = operation == "mkdir" ? .createdFolder : operation == "rename" ? .renamed : .deleted
         do{
             if operation != "delete"{_=try SFTPClient.child(path,name)}
-            if isRemote {perform("Updating remote files…"){client,current in
+            if isRemote {perform("Updating remote files…",notice:notice){client,current in
                 switch operation{case "mkdir":try client.mkdir(SFTPClient.child(path,name));case "rename":if let item=items.first{let target=try SFTPClient.child(path,name);do{_=try client.stat(target);throw SFTPError.protocolError("Destination already exists.")}catch SFTPError.status(2,_){};try client.rename(SFTPClient.child(path,item.name),to:target)};default:for item in items{try client.remove(SFTPClient.child(path,item.name),directory:item.directory && !item.symlink)}}
                 try self.publishRemote(client,path:path,current:current)
             }} else {
                 let base=URL(fileURLWithPath:path);let fm=FileManager.default
-                switch operation{case "mkdir":try fm.createDirectory(at:base.appendingPathComponent(name),withIntermediateDirectories:false);case "rename":if let item=items.first{try fm.moveItem(at:base.appendingPathComponent(item.name),to:base.appendingPathComponent(name))};default:for item in items{try fm.trashItem(at:base.appendingPathComponent(item.name),resultingItemURL:nil)}};loadLocal(path)
+                switch operation{case "mkdir":try fm.createDirectory(at:base.appendingPathComponent(name),withIntermediateDirectories:false);case "rename":if let item=items.first{try fm.moveItem(at:base.appendingPathComponent(item.name),to:base.appendingPathComponent(name))};default:for item in items{try fm.trashItem(at:base.appendingPathComponent(item.name),resultingItemURL:nil)}};loadLocal(path);showNotice(notice)
             }
         }catch{failure=error.localizedDescription}
     }
@@ -234,7 +286,7 @@ final class FileWorkspace: ObservableObject {
         let lp=localPath,rp=remotePath;guard !items.isEmpty else{return}
         guard items.allSatisfy({!$0.symlink && ($0.directory || $0.regular)}) else{failure="Only regular files and directories can be transferred; symbolic links are not followed.";return}
         let token=TransferCancellation();cancellation=token
-        perform(upload ? "Uploading…":"Downloading…",transfer:true){client,current in
+        perform(upload ? "Uploading…":"Downloading…",transfer:true,notice:upload ? .uploaded : .downloaded){client,current in
             var completed=0;let start=ProcessInfo.processInfo.systemUptime;var bytes:UInt64=0
             var meter=TransferProgress()
             let localRoot=try TransferDirectory(root:URL(fileURLWithPath:lp))
@@ -274,7 +326,11 @@ struct SFTPWorkspaceView:View {
     @State private var action:String?;@State private var actionRemote=false;@State private var actionName="";@State private var actionItems:[FileRow]=[]
     @State private var localDraft="";@State private var remoteDraft=""
     @State private var showNoticeDetails=false
-    private var noticeDetail: String? { model.reconnectAvailable ? model.connectionFailure : model.transferNotice }
+    @State private var noticeHovered=false
+    private var connectionIssue:Bool { model.reconnectAvailable && model.connectionFailure != nil }
+    private var noticeDetail: String? { connectionIssue ? model.connectionFailure : model.transferNotice?.detail }
+    private var noticeTitle:String? { connectionIssue ? "Connection details available." : model.transferNotice?.kind.title }
+    private func updateNoticePause(){model.pauseNotice(noticeHovered || showNoticeDetails)}
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:8){
@@ -286,21 +342,24 @@ struct SFTPWorkspaceView:View {
                 Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1)
                 Spacer(minLength:4)
                 Toggle("Hidden Files",isOn:$model.showHiddenFiles).toggleStyle(PortlaneCheckboxStyle()).font(.caption)
-                if model.reconnectAvailable{Button("Reconnect",action:reconnect).disabled(model.previousConnectionClosing).help(model.previousConnectionClosing ? "Waiting for the previous connection to close" : "Reconnect using the current host settings")}
-            }.padding(.horizontal,9).frame(height:38).background(c.panel)
-            if let detail = noticeDetail {
-                Divider()
-                noticeRow(detail)
+                if model.reconnectAvailable{Button("Reconnect",action:reconnect).controlSize(.small).disabled(model.previousConnectionClosing).help(model.previousConnectionClosing ? "Waiting for the previous connection to close" : "Reconnect using the current host settings")}
+            }.padding(.horizontal,9).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
+                .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
+            if let title = noticeTitle {
+                noticeRow(title,detail:noticeDetail)
+                    .id(model.transferNotice?.id)
+                    .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
             }
             if model.transferring {
-                Divider()
-                transferBar
+                transferBar.overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
             }
-            Divider()
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
         }.buttonStyle(PortlaneButtonStyle()).background(c.terminal)
         .onAppear{localDraft=model.localPath;remoteDraft=model.remotePath;DispatchQueue.main.async{[weak model] in model?.startIfNeeded()}}
-        .onChange(of:noticeDetail){_,_ in showNoticeDetails=false}
+        .onChange(of:model.transferNotice?.id){_,_ in noticeHovered=false;showNoticeDetails=false;updateNoticePause()}
+        .onChange(of:model.connectionFailure){_,_ in showNoticeDetails=false}
+        .onChange(of:showNoticeDetails){_,_ in updateNoticePause()}
+        .onDisappear{noticeHovered=false;showNoticeDetails=false;model.pauseNotice(false)}
         .onChange(of:model.lifecycle.phase){_,phase in
             if phase == .disconnected || phase == .failed {
                 if actionRemote {action=nil}
@@ -318,39 +377,47 @@ struct SFTPWorkspaceView:View {
     }
     // Keep routine notices compact and non-modal; preserve the full warning
     // (including the partial-upload filename) in a selectable details popover.
-    private func noticeRow(_ detail: String) -> some View {
-        let connectionIssue = model.reconnectAvailable
+    private func noticeRow(_ title:String,detail:String?) -> some View {
+        let connectionIssue = self.connectionIssue
         return HStack(spacing: 8) {
             PortlaneIcon(glyph: .info, color: c.muted)
-            Text(connectionIssue ? "Connection details available." : "Transfer cancelled. Completed files may remain.")
-                .font(.caption).foregroundStyle(c.text).lineLimit(1)
+            Text(title).font(.caption).foregroundStyle(c.text).lineLimit(1)
             Spacer(minLength: 4)
-            Button("Details") { showNoticeDetails.toggle() }
-                .help(connectionIssue ? "Show connection details" : "Show cancellation and partial-file details")
-                .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
-                            .font(.headline).foregroundStyle(c.text)
-                        ScrollView {
-                            Text(detail).font(.caption).foregroundStyle(c.text)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(height: 100)
-                        HStack {
-                            Spacer()
-                            Button("Close") { showNoticeDetails = false }
-                        }
-                    }.padding(12).frame(width: 350).background(c.panel)
-                }
+            if let detail {
+                Button("Details") { showNoticeDetails.toggle() }
+                    .help(connectionIssue ? "Show connection details" : "Show cancellation and partial-file details")
+                    .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
+                                .font(.headline).foregroundStyle(c.text)
+                            ScrollView {
+                                Text(detail).font(.caption).foregroundStyle(c.text)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }.frame(height: 100)
+                            HStack { Spacer(); Button("Close") { showNoticeDetails = false } }
+                        }.padding(12).frame(width: 350).background(c.panel)
+                    }
+            }
             if !connectionIssue {
                 ToolButton(symbol: .close, title: "Dismiss Transfer Notice", color: c.muted) {
-                    showNoticeDetails = false
-                    model.dismissTransferNotice()
+                    showNoticeDetails = false;model.dismissTransferNotice()
                 }
             }
         }.padding(.horizontal, 9)
             .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
             .background(c.panel)
+            .onHover{noticeHovered=$0;updateNoticePause()}
+            .overlay(alignment:.bottomLeading){
+                if !connectionIssue,let notice=model.transferNotice {
+                    TimelineView(.periodic(from:.now,by:0.1)){_ in
+                        GeometryReader{geometry in
+                            let fraction=notice.remaining(at:ProcessInfo.processInfo.systemUptime)/notice.kind.duration
+                            Rectangle().fill(c.green).frame(width:geometry.size.width*CGFloat(fraction),height:2)
+                        }.frame(height:2)
+                    }.allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
     }
     private var transferBar: some View {
         VStack(alignment: .leading, spacing: 0) {

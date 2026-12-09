@@ -14,6 +14,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     @Published private(set) var serialReady = false
     @Published private(set) var connectionDuration = ConnectionDuration()
     private var sshReadyDirectory: String?
+    private var sshMonitorSocket: RemoteMonitorSocket?
+    var monitorSocket: RemoteMonitorSocket? { files?.monitorSocket ?? sshMonitorSocket }
     private var sshReadyTimer: Timer?
     var footerPhase: SessionPhase {
         if host != nil, !isSFTP, !isSerial, phase == .running {
@@ -200,7 +202,9 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                             self.broker?.stop();self.broker=nil;self.startupError="SSH trust configuration changed. Reconnect and retry.";self.ended=true;self.record(.sshStartFailed,.error);return
                         }
                         let observed = self.observeSSHAuthentication(configured)
-                        self.record(.sshStarted);self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:observed,environment:environment,currentDirectory:NSHomeDirectory())
+                        self.sshMonitorSocket = RemoteMonitorSocket()
+                        let monitored = self.sshMonitorSocket?.masterArguments(observed) ?? observed
+                        self.record(.sshStarted);self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:monitored,environment:environment,currentDirectory:NSHomeDirectory())
                     }
                 }
             } catch {
@@ -208,13 +212,13 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;record(.sshStartFailed,.error)}; ended = true
             }
     }
-    func stop() { cleanSSHMarker(); connectionDuration.reset(); files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
+    func stop() { sshMonitorSocket?.close(); sshMonitorSocket=nil; cleanSSHMarker(); connectionDuration.reset(); files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
     func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     private var lastResizeLog: TimeInterval = -.infinity
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { let now=ProcessInfo.processInfo.systemUptime;guard now-lastResizeLog >= 0.25 else{return};lastResizeLog=now;record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
-    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
+    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.sshMonitorSocket?.close(); self?.sshMonitorSocket=nil; self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
         if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; self.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }

@@ -169,6 +169,51 @@ Subsystem sftp internal-sftp
             # The same isolated trust policy must support the SFTP v3 subsystem.
             negotiate_sftp(options()+['-s','-l',user,'127.0.0.1','sftp'])
 
+            # Keep a real SFTP subsystem alive while a private mux channel
+            # runs a command. No extra authentication or remote fallback.
+            control = root/'monitor.sock'
+            master_args = options()+['-o','ControlMaster=yes','-o',f'ControlPath={control}',
+                '-o','ControlPersist=no','-o','ForkAfterAuthentication=no','-s','-l',user,'127.0.0.1','sftp']
+            client_args = [SSH,'-F','/dev/null','-S',str(control),'-T','-n','-o','ControlMaster=no',
+                '-o','ControlPersist=no','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
+                '-o','ProxyCommand=/usr/bin/false','-o','ConnectTimeout=2','-o','ClearAllForwardings=yes',
+                '-o','ForwardAgent=no','-o','ForwardX11=no','-o','PermitLocalCommand=no',
+                '-o','IdentityAgent=none','--','portlane-monitor.invalid']
+            with tempfile.TemporaryFile() as master_errors:
+                master = subprocess.Popen(master_args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=master_errors,bufsize=0)
+                try:
+                    master.stdin.write(struct.pack('>IBI',5,1,3)); master.stdin.flush()
+                    deadline=time.monotonic()+10
+                    def read_exact(count):
+                        data=bytearray()
+                        while len(data)<count:
+                            remaining=deadline-time.monotonic()
+                            if remaining<=0 or not select.select([master.stdout],[],[],remaining)[0]:
+                                raise TimeoutError('SFTP master did not respond')
+                            chunk=os.read(master.stdout.fileno(),count-len(data))
+                            if not chunk: raise RuntimeError('SFTP master exited')
+                            data.extend(chunk)
+                        return bytes(data)
+                    length,=struct.unpack('>I',read_exact(4))
+                    assert 5<=length<=256*1024
+                    payload=read_exact(length)
+                    assert struct.unpack('>BI',payload[:5])==(2,3)
+                    result=subprocess.run(client_args+['printf PLMONITOR'],capture_output=True,timeout=8)
+                    assert result.returncode==0 and result.stdout==b'PLMONITOR', result.stderr
+                    # The original SFTP stream must still handle a request.
+                    packet=struct.pack('>BII',16,41,1)+b'.'
+                    master.stdin.write(struct.pack('>I',len(packet))+packet);master.stdin.flush()
+                    length,=struct.unpack('>I',read_exact(4))
+                    assert 5<=length<=256*1024
+                    response=read_exact(length)
+                    assert struct.unpack('>BI',response[:5])==(104,41), response[:5]
+                    master.stdin.close();assert master.wait(timeout=8)==0
+                finally:
+                    if master.poll() is None: master.kill();master.wait(timeout=5)
+            result=subprocess.run(client_args+['printf PLMONITOR'],capture_output=True,timeout=8)
+            assert result.returncode!=0 and not result.stdout, 'Monitor fell back to a new login'
+            print('Private monitoring channel verified alongside SFTP; missing socket fails closed.')
+
             pin('other')
             result=connect()
             assert result.returncode != 0 and 'REMOTE HOST IDENTIFICATION HAS CHANGED' in result.stderr, result.stderr
