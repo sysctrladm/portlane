@@ -81,7 +81,7 @@ struct PortlaneApp:App {
             .defaultSize(width: WorkspaceWindowLayout.savedSize().width, height: WorkspaceWindowLayout.savedSize().height)
             .commands {
                 CommandGroup(replacing: .appSettings) {
-                    Button("Settings…") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings))
+                    Button("Settings") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings))
                 }
                 // Remove the competing default Command-W for Close Window. It
                 // otherwise survives when Close Terminal Tab is reassigned.
@@ -89,7 +89,7 @@ struct PortlaneApp:App {
                     Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 }
                 CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut(shortcut(.localTerminal));Button("New Connection"){state.editing=PortlaneCore.Host()}.keyboardShortcut(shortcut(.newConnection));Button("New Folder"){state.newFolder=true}}
-                CommandMenu("Workspace") {Button("Quick Connect…"){state.quickConnect=true}.keyboardShortcut(shortcut(.quickConnect));Button(sidebar ? "Hide Sidebar":"Show Sidebar"){sidebar.toggle()}.keyboardShortcut(shortcut(.sidebar));Divider();Button("Split Left / Right"){state.split(sideBySide:true)}.keyboardShortcut(shortcut(.splitHorizontal));Button("Split Top / Bottom"){state.split(sideBySide:false)}.keyboardShortcut(shortcut(.splitVertical));Button("Close Tab"){state.closeSelected()}.keyboardShortcut(shortcut(.closeTab)).disabled(state.selectedSession == nil || state.pendingCloseRequest != nil)}
+                CommandMenu("Workspace") {Button("Quick Connect"){state.quickConnect=true}.keyboardShortcut(shortcut(.quickConnect));Button(sidebar ? "Hide Sidebar":"Show Sidebar"){sidebar.toggle()}.keyboardShortcut(shortcut(.sidebar));Divider();Button("Split Left / Right"){state.split(sideBySide:true)}.keyboardShortcut(shortcut(.splitHorizontal));Button("Split Top / Bottom"){state.split(sideBySide:false)}.keyboardShortcut(shortcut(.splitVertical));Button("Close Tab"){state.closeSelected()}.keyboardShortcut(shortcut(.closeTab)).disabled(state.selectedSession == nil || state.pendingCloseRequest != nil)}
                 CommandMenu("Serial") { Button("Send Break"){state.selectedSession?.sendBreak()}.disabled(state.selectedSession?.serialReady != true || state.selectedSession?.ended == true) }
                 SFTPCommands(state: state)
             }

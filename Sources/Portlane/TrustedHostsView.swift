@@ -23,7 +23,7 @@ struct TrustedHostsView:View {
                             Text(entry.hosts.hasPrefix("|1|") ? "Hashed Host — Line \(entry.line)":entry.hosts).font(.system(size:13,weight:.medium)).textSelection(.enabled)
                             Text(entry.type+" · "+HostKeyVerification.fingerprint(entry.key)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                             if !entry.editable {Text("Protected Entry").font(.caption).foregroundStyle(.secondary)}
-                        };Spacer();Button("Remove…"){pending=entry}.disabled(!loaded || !entry.editable)
+                        };Spacer();Button("Remove"){pending=entry}.disabled(!loaded || !entry.editable)
                     };PortlaneSurfaceDivider()
                 }
                 if entries.isEmpty {Text("No Matching Trusted Hosts").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(20)}

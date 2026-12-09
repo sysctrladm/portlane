@@ -286,7 +286,7 @@ final class LocalVault: ObservableObject {
                 }
             }})).toggleStyle(PortlaneCheckboxStyle()).disabled(!vault.created || (!vault.touchIDAvailable && !vault.biometricEnabled))
             Spacer(minLength:8)
-            Button("Change Master Password…"){perform{
+            Button("Change Master Password"){perform{
                 guard try vault.ensureUnlocked(createIfMissing:false) else{return}
                 _ = PortlaneModal.preparedPasswords(title:"Change Master Password",detail:"Touch ID must be enabled again after changing the master password. Older exported backups retain their original password.",fields:["Current Master Password","New Master Password","Confirm New Master Password"],action:"Change Password") { v in
                     if let error=VaultPasswordPolicy.confirmationError(v[1],v[2]) {throw HostError.invalid(error)}
@@ -306,8 +306,8 @@ final class LocalVault: ObservableObject {
         Text("Passwords are saved or updated only after successful direct SSH password authentication. Other authentication responses are never saved.").font(.caption).foregroundStyle(.secondary)
         PortlaneSurfaceDivider();Text("Backup & Restore").font(.headline)
         if vault.recoveryPending {Text("Automatic vault backup recovery is pending. Unlock the vault to retry; keep an exported encrypted backup.").font(.caption).foregroundStyle(.orange)}
-        Button("Export Encrypted Vault…"){perform{let panel=NSSavePanel();panel.nameFieldStringValue="Portlane-Credentials.vault";if panel.runModal() == .OK,let url=panel.url{try vault.export(to:url)}}}.disabled(!vault.created)
-        Button("Restore Encrypted Vault…"){perform{
+        Button("Export Encrypted Vault"){perform{let panel=NSSavePanel();panel.nameFieldStringValue="Portlane-Credentials.vault";if panel.runModal() == .OK,let url=panel.url{try vault.export(to:url)}}}.disabled(!vault.created)
+        Button("Restore Encrypted Vault"){perform{
             let panel=NSOpenPanel();panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
             guard panel.runModal() == .OK,let url=panel.url else{return}
             let replacing=vault.created
@@ -317,7 +317,7 @@ final class LocalVault: ObservableObject {
         }}
         PortlaneSurfaceDivider();Text("Remove Vault").font(.headline)
         Text("Remove the local vault and its automatic backups. Saved hosts and exported backups are not removed.").font(.caption).foregroundStyle(.secondary)
-        Button("Remove Vault…") { perform {
+        Button("Remove Vault") { perform {
             _ = PortlaneModal.preparedPasswords(title:"Remove Credential Vault?",detail:"All locally saved passwords and automatic vault backups will be removed. Hosts, folders and active connections will remain. Enter your master password to confirm. Exported backups are not removed.",fields:["Master Password"],action:"Remove Vault",destructive:true) { values in
                 try vault.prepareRemoval(password:values[0])
             }

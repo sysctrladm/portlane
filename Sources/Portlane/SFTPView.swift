@@ -507,8 +507,8 @@ struct SFTPWorkspaceView:View {
                 open: { if stillCurrent($0) { model.enter($0,remote:remote) } },
                 menu: { item in
                     [ ("Open", !disabled && (item.directory || item.symlink), { guard stillCurrent(item) else{return};model.enter(item,remote:remote) }),
-                      ("Rename…", !disabled, { guard stillCurrent(item) else{return};selection.wrappedValue=[item.id];request(remote,"rename") }),
-                      ("Delete…", !disabled, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete") }),
+                      ("Rename", !disabled, { guard stillCurrent(item) else{return};selection.wrappedValue=[item.id];request(remote,"rename") }),
+                      ("Delete", !disabled, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete") }),
                       (remote ? "Download":"Upload", !model.busy && !model.localLoading && model.connected, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote) }) ]
                 }, dragPayload: { item in "portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())" },
                 canDrop: { dropItem($0, remote:remote) != nil },

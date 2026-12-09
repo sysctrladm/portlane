@@ -381,8 +381,8 @@ struct SettingsView: View {
             Text("Configuration").font(.headline)
             Text("Reset preferences to their defaults or restore a previous configuration backup. Saved connections, scripts, credentials and vault settings are preserved.").font(.callout).foregroundStyle(.secondary)
             HStack(spacing: 10) {
-                Button("Reset Configuration…") { resetMessage=nil; confirmingReset=true }
-                Button("Restore Configuration…", action: chooseConfigurationBackup)
+                Button("Reset Configuration") { resetMessage=nil; confirmingReset=true }
+                Button("Restore Configuration", action: chooseConfigurationBackup)
             }.disabled(!state.canResetConfiguration)
             if let resetMessage {
                 Text(resetMessage).font(.caption).foregroundStyle(resetFailed ? Color.red : Color.secondary).textSelection(.enabled)
@@ -407,12 +407,12 @@ struct SettingsView: View {
             Toggle("Allow Forwarding Configured In SSH Config",isOn:$configuredForwarding).toggleStyle(PortlaneCheckboxStyle())
             Toggle("Confirm Multiline Terminal Paste",isOn:$confirmMultilinePaste).toggleStyle(PortlaneCheckboxStyle())
             Text("Only enable forwarding for connections you trust. Tests and SFTP remain restricted.").font(.caption).foregroundStyle(.secondary)
-            Button("Manage Trusted Hosts…") { managingTrustedHosts = true }
+            Button("Manage Trusted Hosts") { managingTrustedHosts = true }
             PortlaneSurfaceDivider()
             Text("Local Recovery").font(.headline)
             Text("Portlane keeps one previous validated snapshot of saved hosts and scripts. Backups do not include vault passwords.").foregroundStyle(.secondary)
-            Button("Restore Workspace Backup…"){restoreTarget="hosts"}.disabled(!state.hasWorkspaceBackup)
-            Button("Restore Script Backup…"){restoreTarget="scripts"}.disabled(!state.hasScriptBackup)
+            Button("Restore Workspace Backup"){restoreTarget="hosts"}.disabled(!state.hasWorkspaceBackup)
+            Button("Restore Script Backup"){restoreTarget="scripts"}.disabled(!state.hasScriptBackup)
         case "Vault":
             VaultPreferences()
         case "SFTP":
@@ -438,12 +438,12 @@ struct SettingsView: View {
             FormRow("Format") { FormChoice(title: "Format", selection: $format, options: HostFormat.allCases.map { ($0, $0.rawValue) }) }
             PortlaneSurfaceDivider()
             Text("Import Hosts").font(.headline)
-            HStack { VStack(alignment: .leading, spacing: 4) { Text("Import From a File"); Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Choose File…", action: importHosts) }
+            HStack { VStack(alignment: .leading, spacing: 4) { Text("Import From a File"); Text("Review hosts and duplicates before saving.").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Choose File", action: importHosts) }
             if format == .ssh { Text("Imports literal Host entries and basic connection fields only. Include, Match, wildcard defaults and commands are not evaluated.").font(.caption).foregroundStyle(.secondary) }
             PortlaneSurfaceDivider()
             Text("Export Hosts").font(.headline)
             FormRow("Scope") { FormChoice(title: "Export Scope", selection: $selectedFolder, options: [("All hosts", "All Hosts")] + Array(Set(state.workspace.folders + state.workspace.hosts.map(\.folder).filter { !$0.isEmpty })).sorted().map { ($0, $0) }) }
-            HStack { Text("\(exportWorkspace.hosts.count) connections").foregroundStyle(.secondary); Spacer(); Button("Export…", action: exportHosts) }
+            HStack { Text("\(exportWorkspace.hosts.count) connections").foregroundStyle(.secondary); Spacer(); Button("Export", action: exportHosts) }
             Text(format == .json ? "JSON preserves folders and SSH/serial profiles. Passwords and private key contents are excluded." : format == .ssh ? "OpenSSH exports SSH hosts only; serial profiles are omitted." : "CSV includes serial profiles. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
             ShortcutSettingsView()

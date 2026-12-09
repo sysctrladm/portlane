@@ -229,7 +229,7 @@ struct WorkspaceView: View {
                 VStack(spacing:9) {
                     Text("No Saved Connections").font(.system(size:12,weight:.medium))
                     Text("Add a host or import existing connections in Settings.").font(.system(size:11)).foregroundStyle(c.muted).fixedSize(horizontal:false,vertical:true)
-                    Button("Add Host…"){state.editing=PortlaneCore.Host()}.controlSize(.small)
+                    Button("Add Host"){state.editing=PortlaneCore.Host()}.controlSize(.small)
                 }.multilineTextAlignment(.center).padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView { LazyVStack(alignment:.leading,spacing:0) {
@@ -339,15 +339,16 @@ struct WorkspaceView: View {
                         PortlaneIcon(glyph: .fileText, color: c.green)
                         Text(s.name).lineLimit(1)
                         Spacer()
-                        ToolButton(symbol: .fileUp, title: "Open In Composer", color: c.muted) {
-                            state.composer = s.text; state.composerOpen = true
+                        HStack(spacing: 0) {
+                            ToolButton(symbol: .fileUp, title: "Open In Composer", color: c.muted) {
+                                state.composer = s.text; state.composerOpen = true
+                            }
+                            ToolButton(symbol: .trash, title: "Delete Script", color: c.red) {
+                                confirmSnippet = s
+                            }
                         }
                     }
                     .font(.system(size: 12)).padding(.leading, 12).frame(height: 28)
-                    .contextMenu {
-                        Button("Open In Composer") { state.composer = s.text; state.composerOpen = true }
-                        Button("Delete", role: .destructive) { confirmSnippet = s }
-                    }
                 }
             }
         }
@@ -480,7 +481,6 @@ struct WorkspaceView: View {
                     .scrollContentBackground(.hidden)
                     .frame(height: 100).padding(6).background(c.terminal)
                 HStack {
-                    Text(state.selectedSession?.title ?? "No selected session").font(.caption).foregroundStyle(c.muted)
                     Spacer()
                     Button("Clear") { state.composer = "" }
                     Button("Copy") {
@@ -529,7 +529,7 @@ struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
     private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.lifecycle.phase == .failed}){return c.red};return c.muted}
-    var body:some View{HStack(spacing:8){Color.clear.frame(width:InterfaceGlyph.disclosureCanvas).accessibilityHidden(true);PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit…"){state.editing=host};Button("Duplicate…"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete…",role:.destructive,action:delete)}}
+    var body:some View{HStack(spacing:8){Color.clear.frame(width:InterfaceGlyph.disclosureCanvas).accessibilityHidden(true);PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,7+CGFloat(depth)*14).padding(.trailing,8).frame(height:28).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit"){state.editing=host};Button("Duplicate"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete",role:.destructive,action:delete)}}
 }
 struct SessionTab: View {
     @ObservedObject var session: Session
