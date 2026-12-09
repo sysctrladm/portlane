@@ -26,6 +26,7 @@ struct FileBrowserPreferences {
     let visibility: SFTPFileVisibility
 }
 final class FileWorkspace: ObservableObject {
+    let reconnecting:Bool
     let host:PortlaneCore.Host; let id=UUID(); let sessionID:UUID
     private func record(_ event:DiagnosticEvent,_ level:LogLevel = .info,code:Int?=nil){Diagnostics.shared.record(event,level,code:code,sessionID:sessionID)}
     @Published private(set) var localLoading=false
@@ -35,20 +36,6 @@ final class FileWorkspace: ObservableObject {
     @Published var localPath=NSHomeDirectory(); @Published var remotePath="."
     @Published var local:[FileRow]=[]; @Published var remote:[FileRow]=[]
     @Published var localSelection=Set<String>(); @Published var remoteSelection=Set<String>()
-    private var localSelectionAnchor = SFTPRowSelection()
-    private var remoteSelectionAnchor = SFTPRowSelection()
-    func selectRow(_ id: String, remote: Bool, contextual: Bool, command: Bool, shift: Bool, repeated: Bool = false) {
-        guard !busy, !previousConnectionClosing, remote ? connected : !localLoading else { return }
-        let visible = (remote ? self.remote : local).filter { visibility.permits($0.name, remote: remote) }.map(\.id)
-        let click: SFTPRowSelection.Click = contextual ? .contextual : .primary
-        if remote {
-            let next = remoteSelectionAnchor.select(id, visibleIDs: visible, current: remoteSelection, click: click, command: command, shift: shift, repeated: repeated)
-            if next != remoteSelection { remoteSelection = next }
-        } else {
-            let next = localSelectionAnchor.select(id, visibleIDs: visible, current: localSelection, click: click, command: command, shift: shift, repeated: repeated)
-            if next != localSelection { localSelection = next }
-        }
-    }
     // Browser-only, session-local visibility. New SFTP tabs hide dotfiles.
     @Published var visibility = SFTPFileVisibility() {
         didSet {
@@ -81,8 +68,8 @@ final class FileWorkspace: ObservableObject {
     private var cancellation=TransferCancellation()
     @Published private var retiringProcess:Process?; private var process:Process?; private var broker:PasswordBroker?; private var client:SFTPClient?
     private var generation=UUID(); private var stderrPipe:Pipe?; private var diagnostics=""
-    init(host:PortlaneCore.Host,sessionID:UUID=UUID(),browserPreferences:FileBrowserPreferences?=nil){
-        self.host=host;self.sessionID=sessionID
+    init(host:PortlaneCore.Host,sessionID:UUID=UUID(),browserPreferences:FileBrowserPreferences?=nil,reconnecting:Bool=false){
+        self.host=host;self.sessionID=sessionID;self.reconnecting=reconnecting
         let configured=browserPreferences?.localPath ?? UserDefaults.standard.string(forKey:"sftpLocalDirectory") ?? NSHomeDirectory()
         localPath=(configured as NSString).expandingTildeInPath
         visibility=browserPreferences?.visibility ?? SFTPFileVisibility()
@@ -345,11 +332,11 @@ struct SFTPWorkspaceView:View {
     @AppStorage(SFTPTransferDisplay.storageKey) private var storedTransferDisplay = SFTPTransferDisplay.defaultMode.rawValue
     private var transferDisplay: SFTPTransferDisplay { SFTPTransferDisplay(stored: storedTransferDisplay) }
     private var transferAreaHeight: CGFloat {
-        CGFloat(transferDisplay.reservedHeight(transferring: model.transferring, hasNotice: model.transferNotice != nil && !connectionIssue))
+        CGFloat(transferDisplay.reservedHeight(transferring: model.transferring, hasNotice: model.transferNotice != nil || connectionIssue))
     }
-    private var connectionIssue:Bool { model.reconnectAvailable && model.connectionFailure != nil }
-    private var noticeDetail: String? { connectionIssue ? model.connectionFailure : model.transferNotice?.detail }
-    private var noticeTitle:String? { connectionIssue ? "Connection details available." : model.transferNotice?.kind.title }
+    private var reconnectInProgress:Bool { model.reconnecting && (model.lifecycle.phase == .pending || model.lifecycle.phase == .opening) }
+    private var connectionIssue:Bool { model.reconnectAvailable || reconnectInProgress }
+    private var noticeDetail: String? { connectionIssue ? (model.connectionFailure ?? model.status) : model.transferNotice?.detail }
     private func updateNoticePause(){model.pauseNotice(noticeHovered || showNoticeDetails)}
     var body:some View {
         VStack(spacing:0){
@@ -360,16 +347,8 @@ struct SFTPWorkspaceView:View {
                     ProgressView().controlSize(.mini).accessibilityLabel("Connecting")
                 }
                 Spacer(minLength:4)
-                if model.reconnectAvailable{Button("Reconnect",action:reconnect).controlSize(.small).disabled(model.previousConnectionClosing).help(model.previousConnectionClosing ? "Waiting for the previous connection to close" : "Reconnect using the current host settings")}
             }.padding(.horizontal,9).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
                 .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
-            // Keep persistent connection failures beside Reconnect; only transfer
-            // progress and temporary operation notices move into the selected display.
-            if connectionIssue, let title = noticeTitle {
-                noticeRow(title,detail:noticeDetail)
-                    .background(c.panel)
-                    .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
-            }
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
                 .overlay(alignment: .bottomTrailing) {
                     transferArea
@@ -400,7 +379,7 @@ struct SFTPWorkspaceView:View {
     // Keep routine notices compact and non-modal; preserve the full warning
     // (including the partial-upload filename) in a selectable details popover.
     @ViewBuilder private var transferArea: some View {
-        if model.transferring || (!connectionIssue && model.transferNotice != nil) {
+        if connectionIssue || model.transferring || model.transferNotice != nil {
             if transferDisplay == .bottomBar {
                 transferContent(floating: false)
                     .frame(maxWidth: .infinity)
@@ -413,14 +392,15 @@ struct SFTPWorkspaceView:View {
                     .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
-                    .background(SFTPRowMouseTarget(blocksRows: true).allowsHitTesting(false))
                     .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
                     .padding(10)
             }
         }
     }
     @ViewBuilder private func transferContent(floating: Bool) -> some View {
-        if model.transferring {
+        if connectionIssue {
+            noticeRow(reconnectInProgress ? "Reconnecting…" : "Connection lost.",detail:noticeDetail,floating:floating)
+        } else if model.transferring {
             if floating { floatingTransferCard } else { transferBar }
         } else if let notice = model.transferNotice {
             noticeRow(notice.kind.title, detail: notice.detail, floating: floating)
@@ -428,67 +408,12 @@ struct SFTPWorkspaceView:View {
         }
     }
     private func noticeRow(_ title:String,detail:String?,floating: Bool = false) -> some View {
-        let connectionIssue = self.connectionIssue
-        let noticeTint = connectionIssue ? Color.clear : c.green.opacity(c.light ? 0.06 : 0.14)
-        let noticeBorder = connectionIssue ? Color.clear : c.green.opacity(c.light ? 0.18 : 0.22)
-        let infoColor = connectionIssue ? c.muted : c.green
-        return HStack(spacing: 8) {
-            if let detail {
-                ToolButton(symbol: .info, title: connectionIssue ? "Show connection details" : "Show cancellation and partial-file details", color: infoColor) {
-                    showNoticeDetails.toggle()
-                }
-                .popover(isPresented: $showNoticeDetails, arrowEdge: floating || !connectionIssue ? .top : .bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
-                            .font(.headline).foregroundStyle(c.text)
-                        ScrollView {
-                            Text(detail).font(.caption).foregroundStyle(c.text)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(height: 100)
-                        HStack { Spacer(); Button("Close") { showNoticeDetails = false } }
-                    }.padding(12).frame(width: 350).background(c.panel)
-                }
-            } else {
-                PortlaneIcon(glyph: .info, color: infoColor)
-                    .frame(width: InterfaceGlyph.toolbarHitWidth, height: InterfaceGlyph.toolbarHitWidth)
-            }
-            if !connectionIssue {
-                noticeBorder.frame(width: 1, height: 16).allowsHitTesting(false)
-            }
-            if floating, model.transferNotice?.kind == .cancelled {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Transfer cancelled").font(.caption.weight(.medium)).foregroundStyle(c.text)
-                    Text("Completed files may remain.").font(.caption2).foregroundStyle(c.muted)
-                }.fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(title).font(.caption).foregroundStyle(c.text).lineLimit(floating ? 2 : 1)
-                    .fixedSize(horizontal: false, vertical: floating)
-            }
-            Spacer(minLength: 4)
-            if !connectionIssue, let notice = model.transferNotice {
-                TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                    let seconds = notice.remainingSeconds(at: ProcessInfo.processInfo.systemUptime)
-                    Text("\(seconds)s")
-                        .font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(c.green)
-                        .frame(minWidth: 24).frame(height: 18)
-                        .background(c.green.opacity(c.light ? 0.08 : 0.12), in: Capsule())
-                        .accessibilityLabel("\(seconds) seconds remaining")
-                }
-                noticeBorder.frame(width: 1, height: 16).allowsHitTesting(false)
-                ToolButton(symbol: .close, title: "Dismiss Transfer Notice", color: c.muted) {
-                    showNoticeDetails = false;model.dismissTransferNotice()
-                }
-            }
-        }.padding(.horizontal, floating ? 8 : (connectionIssue ? 0 : 4))
-            .padding(.vertical, floating ? 8 : 0)
-            .frame(height: floating ? nil : InterfaceGlyph.toolbarHitWidth)
-            .background(noticeTint, in: RoundedRectangle(cornerRadius: 4))
-            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(floating ? Color.clear : noticeBorder, lineWidth: 1).allowsHitTesting(false) }
-            .padding(.horizontal, floating ? 0 : 9)
-            .frame(height: floating ? nil : CGFloat(ScriptsPanelLayout.headerHeight))
-            .onHover{noticeHovered=$0;updateNoticePause()}
+        PortlaneOperationNotice(c:c, title:title, detail:detail, floating:floating,
+            connectionIssue:connectionIssue, reconnecting:reconnectInProgress,
+            reconnectDisabled:model.previousConnectionClosing || reconnectInProgress,
+            notice:connectionIssue ? nil : model.transferNotice,
+            showDetails:$showNoticeDetails, hover:{noticeHovered=$0;updateNoticePause()},
+            action:{if connectionIssue { reconnect() } else {showNoticeDetails=false;model.dismissTransferNotice()}})
     }
     private var transferBar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -558,33 +483,37 @@ struct SFTPWorkspaceView:View {
         .accessibilityValue(Text(visible ? "Visible" : "Hidden"))
         .accessibilityAddTraits(visible ? .isSelected : [])
     }
+    private func dropItem(_ text:String,remote:Bool)->FileRow? {
+        guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return nil}
+        let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):"
+        guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return nil}
+        return (remote ? model.local:model.remote).first{ $0.name==name && model.visibility.permits($0.name,remote:!remote) }
+    }
     private func filePane(_ remote:Bool)->some View{
         let all=remote ? model.remote:model.local;let entries=all.filter{model.visibility.permits($0.name, remote: remote)};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || model.previousConnectionClosing || (remote ? !model.connected : model.localLoading)
+        let directory = remote ? model.remotePath : model.localPath
+        func stillCurrent(_ item:FileRow) -> Bool {
+            !model.busy && !model.previousConnectionClosing && (remote ? model.connected : !model.localLoading)
+                && directory == (remote ? model.remotePath : model.localPath)
+                && model.visibility.permits(item.name,remote:remote)
+                && (remote ? model.remote : model.local).contains(item)
+        }
         return VStack(alignment:.leading,spacing:0){
             HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();hiddenFilesToggle(remote:remote);c.border.frame(width:1,height:14).allowsHitTesting(false);ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
             TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
-            ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
-                HStack(spacing:6){PortlaneIcon(glyph:item.symbol,color:item.directory ? c.sage:c.muted);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())
-                    .background(SFTPRowMouseTarget(onMouseDown: { event in
-                        guard !disabled else { return }
-                        activatePane()
-                        let flags = event.modifierFlags
-                        model.selectRow(item.id, remote: remote,
-                                        contextual: event.type == .rightMouseDown || flags.contains(.control),
-                                        command: flags.contains(.command), shift: flags.contains(.shift),
-                                        repeated: event.clickCount > 1)
-                    }).allowsHitTesting(false))
-                    .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")")
-                    .onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}
-                    .accessibilityAddTraits(selection.wrappedValue.contains(item.id) ? .isSelected : [])
-                    .accessibilityAction(named: Text("Select")) {
-                        guard !disabled else { return }; activatePane()
-                        model.selectRow(item.id, remote: remote, contextual: false, command: false, shift: false)
-                    }
-                    .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download":"Upload"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
-                    .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}
-            }}}.frame(maxWidth:.infinity,maxHeight:.infinity)
+            SFTPFileTable(entries: entries, selection: selection.wrappedValue, disabled: disabled, c: c,
+                activate: activatePane, select: { selection.wrappedValue = $0 },
+                open: { if stillCurrent($0) { model.enter($0,remote:remote) } },
+                menu: { item in
+                    [ ("Open", !disabled && (item.directory || item.symlink), { guard stillCurrent(item) else{return};model.enter(item,remote:remote) }),
+                      ("Rename…", !disabled, { guard stillCurrent(item) else{return};selection.wrappedValue=[item.id];request(remote,"rename") }),
+                      ("Delete…", !disabled, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete") }),
+                      (remote ? "Download":"Upload", !model.busy && !model.localLoading && model.connected, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote) }) ]
+                }, dragPayload: { item in "portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())" },
+                canDrop: { dropItem($0, remote:remote) != nil },
+                drop: { text in guard let item=dropItem(text,remote:remote) else{return false};model.transfer(upload:remote,items:[item]);return true })
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
             if transferAreaHeight > 0 {
                 Color.clear.frame(height: transferAreaHeight).accessibilityHidden(true).allowsHitTesting(false)
             }
@@ -593,5 +522,68 @@ struct SFTPWorkspaceView:View {
         }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in
             guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};let localPath=model.localPath,remotePath=model.remotePath;_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,model.localPath==localPath,model.remotePath==remotePath else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name && model.visibility.permits($0.name, remote: !remote)}) else{return};model.transfer(upload:remote,items:[item])}};return true
         }
+    }
+}
+
+// Shared transfer and connection notice, in either presentation mode.
+struct PortlaneOperationNotice: View {
+    let c: Chrome
+    let title: String
+    let detail: String?
+    let floating: Bool
+    let connectionIssue: Bool
+    let reconnecting: Bool
+    let reconnectDisabled: Bool
+    let notice: SFTPTransientNotice?
+    @Binding var showDetails: Bool
+    let hover: (Bool) -> Void
+    let action: () -> Void
+    var body: some View {
+        let tone = connectionIssue ? c.red : c.green
+        let noticeTint = tone.opacity(c.light ? 0.06 : 0.14)
+        let noticeBorder = tone.opacity(c.light ? 0.18 : 0.22)
+        return HStack(spacing: 8) {
+            if let detail {
+                ToolButton(symbol:.info,title:connectionIssue ? "Show connection details" : "Show cancellation and partial-file details",color:tone) {showDetails.toggle()}
+                    .popover(isPresented:$showDetails,arrowEdge:.top) {
+                        VStack(alignment:.leading,spacing:8) {
+                            Text(connectionIssue ? "Connection Details" : "Transfer Cancelled").font(.headline).foregroundStyle(c.text)
+                            ScrollView { Text(detail).font(.caption).foregroundStyle(c.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(height:100)
+                            HStack { Spacer();Button("Close"){showDetails=false} }
+                        }.padding(12).frame(width:350).background(c.panel)
+                    }
+            } else {
+                PortlaneIcon(glyph:.info,color:tone).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)
+            }
+            noticeBorder.frame(width:1,height:16).allowsHitTesting(false)
+            if floating && (connectionIssue || notice?.kind == .cancelled) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(connectionIssue ? title : "Transfer cancelled").font(.caption.weight(.medium)).foregroundStyle(c.text)
+                    Text(connectionIssue ? (reconnecting ? "Restoring connection." : "Reconnect to continue.") : "Completed files may remain.").font(.caption2).foregroundStyle(c.muted)
+                }.fixedSize(horizontal:false,vertical:true)
+            } else {
+                Text(title).font(.caption).foregroundStyle(c.text).lineLimit(floating ? 2 : 1).fixedSize(horizontal:false,vertical:floating)
+            }
+            Spacer(minLength:4)
+            if connectionIssue {
+                noticeBorder.frame(width:1,height:16).allowsHitTesting(false)
+                ToolButton(symbol:.refresh,title:reconnecting ? "Reconnecting" : "Reconnect",color:c.muted,action:action).disabled(reconnectDisabled)
+            } else if let notice {
+                TimelineView(.periodic(from:.now,by:0.2)) { _ in
+                    let seconds = notice.remainingSeconds(at:ProcessInfo.processInfo.systemUptime)
+                    Text("\(seconds)s").font(.system(size:10,weight:.semibold)).monospacedDigit().foregroundStyle(c.green)
+                        .frame(minWidth:24).frame(height:18).background(c.green.opacity(c.light ? 0.08 : 0.12),in:Capsule())
+                        .accessibilityLabel("\(seconds) seconds remaining")
+                }
+                noticeBorder.frame(width:1,height:16).allowsHitTesting(false)
+                ToolButton(symbol:.close,title:"Dismiss Transfer Notice",color:c.muted,action:action)
+            }
+        }.padding(.horizontal,floating ? 8 : 4).padding(.vertical,floating ? 8 : 0)
+            .frame(height:floating ? nil : InterfaceGlyph.toolbarHitWidth)
+            .background(noticeTint,in:RoundedRectangle(cornerRadius:4))
+            .overlay { RoundedRectangle(cornerRadius:4).strokeBorder(floating ? Color.clear : noticeBorder,lineWidth:1).allowsHitTesting(false) }
+            .padding(.horizontal,floating ? 0 : 9)
+            .frame(height:floating ? nil : CGFloat(ScriptsPanelLayout.headerHeight))
+            .onHover(perform:hover)
     }
 }

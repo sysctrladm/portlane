@@ -29,3 +29,12 @@ public struct InterfacePalette: Equatable {
     public static let buttonFillOpacity = 0.065
     public static let buttonBorderOpacity = 0.13
 }
+
+/// The primary (left-hand) appearance option for unset preferences.
+public enum InterfaceThemePreference {
+    public static let key = "lightTheme"
+    public static let defaultLight = true
+    public static func isLight(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? defaultLight
+    }
+}

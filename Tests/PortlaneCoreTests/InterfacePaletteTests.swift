@@ -2,6 +2,19 @@ import XCTest
 @testable import PortlaneCore
 
 final class InterfacePaletteTests: XCTestCase {
+    func testDefaultLightAndSavedDarkPreference() throws {
+        let suite = "portlane-theme-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { defaults.removePersistentDomain(forName:suite) }
+        XCTAssertTrue(InterfaceThemePreference.isLight(defaults:defaults))
+        defaults.set(false,forKey:InterfaceThemePreference.key)
+        XCTAssertFalse(InterfaceThemePreference.isLight(defaults:defaults))
+        defaults.set(true,forKey:InterfaceThemePreference.key)
+        XCTAssertTrue(InterfaceThemePreference.isLight(defaults:defaults))
+        defaults.removeObject(forKey:InterfaceThemePreference.key)
+        XCTAssertTrue(InterfaceThemePreference.isLight(defaults:defaults))
+    }
+
     func testExistingWorkspaceChromeValuesArePreserved() {
         let light = InterfacePalette(light: true), dark = InterfacePalette(light: false)
         XCTAssertEqual(light.panel, 0.94)

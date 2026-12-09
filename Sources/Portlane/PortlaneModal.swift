@@ -133,7 +133,7 @@ private final class DialogSurface: NSView {
         self.compactUnlock = compactUnlock; self.biometric = biometric
         sectionLayout = compactUnlock || fields.isEmpty
         width = sectionLayout ? PortlaneDialogMetrics.width : 460
-        light = UserDefaults.standard.bool(forKey: "lightTheme")
+        light = InterfaceThemePreference.isLight()
         panel = PortlaneDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 240),
                         styleMask: sectionLayout ? [.borderless] : [.titled], backing: .buffered, defer: false)
         heading = NSTextField(wrappingLabelWithString: title)

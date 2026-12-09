@@ -40,7 +40,7 @@ struct WorkspaceView: View {
     @AppStorage("scriptsPanelExpanded") private var scriptsExpanded = true
     @AppStorage("scriptsPanelFraction") private var scriptsFraction = ScriptsPanelLayout.defaultFraction
     @GestureState private var scriptsDragTranslation: Double? = nil
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @AppStorage("fontSize") private var fontSize = 14.0
     @AppStorage("accentColor") private var accent = "54DFBB"
     @AppStorage("terminalFont") private var terminalFont = "Menlo"
@@ -106,7 +106,7 @@ struct WorkspaceView: View {
                 ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
                 Spacer(minLength:4)
                 if let session = state.selectedSession, session.host != nil {
-                    SessionFooterStatus(session:session,c:c).id(session.id).padding(.trailing,10)
+                    SessionFooterStatus(session:session,c:c,metrics:session.metrics).id(session.id).padding(.trailing,10)
                 }
             }.frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
         }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
@@ -599,20 +599,43 @@ struct SessionContent: View {
         if session.phase == .pending || session.phase == .opening { return "Opening Session…" }
         return session.phase.title
     }
+    @AppStorage(SFTPTransferDisplay.storageKey) private var storedTransferDisplay = SFTPTransferDisplay.defaultMode.rawValue
+    @State private var showNoticeDetails = false
+    private var floating: Bool { SFTPTransferDisplay(stored:storedTransferDisplay) == .floatingCard }
+    private var reconnectInProgress: Bool {
+        session.reconnecting && !session.ended && (session.footerPhase == .pending || session.footerPhase == .opening)
+    }
+    private var hasConnectionNotice: Bool { session.ended || reconnectInProgress }
+    private var connectionNotice: some View {
+        PortlaneOperationNotice(c:c,title:reconnectInProgress ? "Reconnecting…" : (session.host == nil ? "Session ended." : "Connection lost."),
+            detail:status,floating:floating,connectionIssue:true,reconnecting:reconnectInProgress,
+            reconnectDisabled:reconnectInProgress || session.serialStopping,notice:nil,showDetails:$showNoticeDetails,
+            hover:{_ in},action:reconnect)
+    }
     var body: some View {
         VStack(spacing:0) {
-            if session.phase == .pending || session.phase == .opening || session.ended {
-            HStack(spacing:7) {
-                if !session.ended { ProgressView().controlSize(.mini).accessibilityLabel("Opening Session") }
-                PortlaneIcon(glyph:session.ended ? .info : .terminal,color:c.muted)
-                Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
-                Spacer(minLength:4)
-                if session.ended {
-                    Button("Reconnect",action:reconnect).controlSize(.mini)
-                }
-            }.padding(.horizontal,8).padding(.vertical,4).frame(minHeight:24).background(c.panel)
+            if !hasConnectionNotice && (session.phase == .pending || session.phase == .opening) {
+                HStack(spacing:7) {
+                    ProgressView().controlSize(.mini).accessibilityLabel("Opening Session")
+                    PortlaneIcon(glyph:.terminal,color:c.muted)
+                    Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
+                    Spacer(minLength:4)
+                }.padding(.horizontal,8).padding(.vertical,4).frame(minHeight:24).background(c.panel)
             }
             TerminalSurface(session:session).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+                .overlay(alignment:.bottomTrailing) {
+                    if hasConnectionNotice && floating {
+                        connectionNotice.frame(maxWidth:320)
+                            .background(c.panel,in:RoundedRectangle(cornerRadius:8))
+                            .clipShape(RoundedRectangle(cornerRadius:8))
+                            .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(c.border,lineWidth:1).allowsHitTesting(false) }
+                            .shadow(color:.black.opacity(c.light ? 0.16 : 0.32),radius:8,x:0,y:3).padding(10)
+                    }
+                }
+            if hasConnectionNotice && !floating {
+                connectionNotice.frame(maxWidth:.infinity).background(c.panel)
+                    .overlay(alignment:.top){c.border.frame(height:1).allowsHitTesting(false)}
+            }
             if let serial=session.host?.serial,session.serialReady && !session.ended {
                 HStack(spacing:8){
                     PortlaneIcon(glyph:.serial,color:c.green)
@@ -621,6 +644,8 @@ struct SessionContent: View {
                 }.padding(.horizontal,8).frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
             }
         }.background(c.terminal).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+            .onChange(of:hasConnectionNotice){_,_ in showNoticeDetails=false}
+            .onChange(of:storedTransferDisplay){_,_ in showNoticeDetails=false}
     }
 }
 
@@ -628,7 +653,8 @@ struct SessionContent: View {
 private struct SessionFooterStatus: View {
     @ObservedObject var session: Session
     let c: Chrome
-    @State private var statistics = RemoteStatistics()
+    @ObservedObject var metrics: SessionMetrics
+    private var statistics: RemoteStatistics { metrics.statistics }
     private var statusColor: Color {
         switch session.footerPhase {
         case .connected: return uiColor(c.light ? "18765E" : "54DFBB")
@@ -662,17 +688,6 @@ private struct SessionFooterStatus: View {
                 .accessibilityLabel(session.footerPhase.title)
                 .help("\(session.footerIdentity) · \(session.footerPhase.title)")
         }.font(.system(size:10)).foregroundStyle(c.muted).lineLimit(1)
-        .task(id: showStatistics) {
-            statistics = RemoteStatistics()
-            guard showStatistics, let socket = session.monitorSocket else { return }
-            while !Task.isCancelled {
-                let start = ProcessInfo.processInfo.systemUptime
-                let sample = await socket.sample()
-                guard !Task.isCancelled else { return }
-                statistics = sample
-                let delay = max(0.1, RemoteStatistics.refreshInterval - (ProcessInfo.processInfo.systemUptime-start))
-                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
-            }
-        }
+
     }
 }

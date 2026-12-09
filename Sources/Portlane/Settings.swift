@@ -289,7 +289,7 @@ struct HostEditor: View {
 }
 struct SettingsView: View {
     @ObservedObject var state:AppState
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("accentColor") private var accent = "54DFBB"
     @AppStorage("sftpLocalDirectory") private var localDirectory = NSHomeDirectory()

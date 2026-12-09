@@ -42,7 +42,7 @@ struct FormRow<Content: View>: View {
 }
 
 private struct FormSurface: ViewModifier {
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
         let palette = InterfacePalette(light: light)
@@ -201,7 +201,7 @@ struct FormThemeSwitch: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing: 2) {
-            ForEach([false, true], id: \.self) { value in
+            ForEach([true, false], id: \.self) { value in
                 Button { light = value } label: {
                     Text(value ? "Light" : "Dark").font(.system(size: 13, weight: light == value ? .medium : .regular))
                         .frame(maxWidth: .infinity).frame(height: 28)
@@ -220,7 +220,7 @@ struct FormTransferDisplaySwitch: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(SFTPTransferDisplay.allCases, id: \.self) { value in
+            ForEach([SFTPTransferDisplay.floatingCard, .bottomBar], id: \.self) { value in
                 Button { selection = value } label: {
                     Text(value.title).font(.system(size: 13, weight: selection == value ? .medium : .regular))
                         .frame(maxWidth: .infinity).frame(height: 28)

@@ -232,7 +232,7 @@ private enum DiagnosticSeverity: String, CaseIterable {
 
 struct DiagnosticLogViewer: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @AppStorage("accentColor") private var accent = "54DFBB"
     @AppStorage("diagnosticEnabled") private var enabled = false
     @State private var records: [DiagnosticRecord] = []

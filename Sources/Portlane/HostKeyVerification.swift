@@ -165,7 +165,7 @@ private enum HostKeyDecision {case reject,once,accept}
     static func request(endpoint:String,type:String,fingerprint:String,previous:[String],aliases:[String])->HostKeyDecision {
         let app=NSApplication.shared;app.setActivationPolicy(.accessory)
         let parent=getppid();guard parent>1 else{return .reject}
-        let defaults=UserDefaults.standard, light=defaults.bool(forKey:"lightTheme")
+        let defaults=UserDefaults.standard, light=InterfaceThemePreference.isLight(defaults:defaults)
         let accent=defaults.string(forKey:"accentColor") ?? "54DFBB"
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:550,height:380),styleMask:[.titled],backing:.buffered,defer:false)
         panel.title="Portlane — SSH";panel.isReleasedWhenClosed=false;panel.hidesOnDeactivate=false;panel.appearance=NSAppearance(named:light ? .aqua:.darkAqua)

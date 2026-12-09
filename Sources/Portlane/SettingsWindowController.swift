@@ -94,7 +94,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window.standardWindowButton(.zoomButton)?.isEnabled = false
             panel = window
         }
-        updateAppearance(light: UserDefaults.standard.bool(forKey: "lightTheme"))
+        updateAppearance(light: InterfaceThemePreference.isLight())
         centerPanel()
         if window.parent !== workspace { workspace.addChildWindow(window, ordered: .above) }
         window.makeKeyAndOrderFront(nil)

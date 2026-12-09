@@ -14,7 +14,7 @@ import PortlaneCore
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let defaults = UserDefaults.standard
-        let light = defaults.bool(forKey: "lightTheme")
+        let light = InterfaceThemePreference.isLight(defaults:defaults)
         let storedAccent = defaults.string(forKey: "accentColor") ?? "54DFBB"
         let accent = AppAppearance.accents.contains(where: { $0.1 == storedAccent }) ? storedAccent : "54DFBB"
         let image = Bundle.main.url(forResource: "Onyx", withExtension: "png")

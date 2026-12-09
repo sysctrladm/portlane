@@ -8,7 +8,7 @@ func nativeColor(_ hex:String)->NSColor {let n=UInt32(hex,radix:16) ?? 0;return 
 func uiColor(_ hex:String)->SwiftUI.Color {SwiftUI.Color(nsColor:nativeColor(hex))}
 struct PortlaneButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     var height: CGFloat = 28
     var minWidth: CGFloat? = nil
     var accent: SwiftUI.Color? = nil
@@ -57,7 +57,7 @@ extension InterfacePalette {
     func gray(_ value: Double) -> SwiftUI.Color { SwiftUI.Color(nsColor: nativeGray(value)) }
 }
 private struct PortlaneWindowSurface: ViewModifier {
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     var sheet = false
     @ViewBuilder func body(content: Content) -> some View {
         let palette = InterfacePalette(light: light)
@@ -75,7 +75,7 @@ extension View {
 }
 struct PortlaneSurfaceDivider: View {
     var vertical = false
-    @AppStorage("lightTheme") private var light = false
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     var body: some View {
         let palette = InterfacePalette(light: light)
         Rectangle().fill(palette.gray(palette.border))
@@ -90,7 +90,7 @@ enum AppAppearance {
     static func palette(host:PortlaneCore.Host?=nil)->TerminalPalette {
         let d=UserDefaults.standard;let name=host?.terminalTheme ?? d.string(forKey:"terminalTheme") ?? "Follow Interface"
         if name=="Custom" {let bg=d.string(forKey:"customTerminalBackground") ?? "111111";let fg=d.string(forKey:"customTerminalForeground") ?? "D4D4D4";let raw=d.string(forKey:"customTerminalANSI") ?? TerminalPalette.all[0].ansi.joined(separator:" ");let entries=raw.split(whereSeparator:\.isWhitespace).map(String.init);if TerminalPalette.valid(bg),TerminalPalette.valid(fg),entries.count==16,entries.allSatisfy(TerminalPalette.valid){return TerminalPalette("Custom",bg,fg,entries.joined(separator:" "))}}
-        return TerminalPalette.all.first{$0.name==name} ?? TerminalPalette.all[d.bool(forKey:"lightTheme") ? 1:0]
+        return TerminalPalette.all.first{$0.name==name} ?? TerminalPalette.all[InterfaceThemePreference.isLight(defaults:d) ? 1:0]
     }
     static func font(host:PortlaneCore.Host?=nil)->NSFont {let d=UserDefaults.standard;let size=CGFloat(host?.terminalFontSize ?? (d.object(forKey:"fontSize") as? Double) ?? 14);let name=host?.terminalFont ?? d.string(forKey:"terminalFont") ?? "Menlo";return NSFont(name:name,size:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)}
     static func apply(to terminal:LocalProcessTerminalView,host:PortlaneCore.Host?){let palette=palette(host:host);terminal.font=font(host:host);terminal.nativeBackgroundColor=nativeColor(palette.background);terminal.nativeForegroundColor=nativeColor(palette.foreground);terminal.caretColor=nativeColor(palette.foreground);terminal.layer?.backgroundColor=terminal.nativeBackgroundColor.cgColor

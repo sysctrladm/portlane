@@ -1,6 +1,6 @@
-# Portlane 0.2.47 testing
+# Portlane 0.2.48 testing
 
-## Current release acceptance (build 59)
+## Current release acceptance (build 60)
 
 - In both Local and Remote lists, verify immediate selection on mouse-down, right-click/control-click selecting an unselected row before the menu opens, right-click preserving a multi-selection, Command-click toggle, Shift-click range, and double-click directory navigation. Test visible/hidden rows, scrolling, both transfer modes (floating card controls must not select underlying rows), split SFTP tabs, drag-and-drop, and menu actions on the highlighted items. Verify no file I/O is triggered by selecting a row.
 - Settings → General → Confirmations: both new checkboxes use the shared checkbox style and default to checked. Toggle each independently and test Cmd-Q, main window close, tab close and split pane close (including active transfers); confirm disabled options skip only their own prompt. With quit confirmation enabled, idle exit remains unprompted. Check preference persistence, reset, backup/restore and old backups; delete/overwrite protections and modal guards remain unchanged.
@@ -37,7 +37,7 @@
 - Run `bash Scripts/remove-retired-assets.sh --check` and confirm only Onyx branding source assets remain. Build from the original release baseline plus the update and cleanup script. Inspect the built bundle: AppIcon.icns is generated from Onyx and Onyx.png is the only application-icon PNG. No old icon selector in Appearance. Check Dock, Finder, app switcher, About, vault unlock and SSH/host-key prompts after replacing the old app. Old icon preferences must not reappear after restore/reset; other settings and existing credentials remain untouched.
 - With Confirm Before Quitting Portlane checked, open two split panes with local, SSH, serial and SFTP sessions. With an active transfer (use disposable files), click the main red close button, use File → Close Window, then Cmd-Q separately. Each action should show one native confirmation; Cancel/Return keeps the same workspace and sessions, and confirming Quit exits once. Test with only disconnected/failed tabs and with no tabs: no unnecessary exit dialog. Attempt exit during an existing sheet; it must not stack another prompt. Confirm native window delegate callbacks, Settings child panel ordering and stored window size remain intact.
 - With Confirm Before Closing Connections checked, re-run the v0.2.29 tab/pane close acceptance: the first click must target the correct tab, Cancel must preserve it, and confirmation must not close newly added tabs. Verify shortcuts, reconnection, serial, vault/Touch ID, SFTP operations, diagnostics and the v0.2.31–0.2.32 window behavior.
-- Export a diagnostic report and inspect `system-info.json`: version 0.2.47, build 59, macOS and architecture. No stale hardcoded version or additional private data.
+- Export a diagnostic report and inspect `system-info.json`: version 0.2.48, build 60, macOS and architecture. No stale hardcoded version or additional private data.
 - CI: prepare pinned Lucide 0.468.0 and run the native renderer self-test. Download `Portlane-Lucide-Vendor` from that trusted run, extract into Vendor/Lucide and exercise `bash Scripts/prepare-lucide.sh` without npm/PyPI access. Check that the generated source and license match the artifact and that tampered/stale manifest files fail before compilation. The original source ZIP does not contain the artifact yet. Verify universal binary, signature, DMG and release. 
 - Native macOS type checking and GUI acceptance are required before calling this release stable. The Linux tests cannot exercise AppKit or SwiftUI.
 
@@ -432,3 +432,13 @@ Linux Swift core suite: 222 tests executed, 220 passed, two OpenSSH-dependent sk
 - Start a local or SSH session, press Cmd-Q, click Cancel. Confirm the app and session remain open and usable. Repeat via Return, Escape and the main window close control. Reopen quit and click the red Quit Portlane button; confirm only that action quits. Repeat with an active SFTP transfer.
 - Confirm Unlock Vault, Close Tab, Close Pane and Quit Portlane have no separate Portlane title bar in both themes. Confirm the password field accepts keyboard input and Touch ID still works; Tab navigation reveals keyboard focus and Return/Escape cancel destructive prompts.
 - Confirm a quit request while another modal is visible cannot terminate the app or open another confirmation.
+
+## v0.2.48 native regression gate (macOS, not covered by Linux core tests)
+
+- In both file panes click the first, middle and last visible rows after scrolling; verify the clicked name and selected count, including after switching tabs and resizing the split. Right-click and Control-click unselected rows and selected multi-row groups; confirm menu targets match. Test Command/Shift selection, double-click navigation, keyboard selection, drag between panes, and cancel transfers. Use disposable files to verify rename/delete targets.
+- With Floating Card visible, click its controls and verify no underlying row selection changes. Verify both themes, header alignment and 27-point rows.
+- Connect two SSH hosts and an SFTP tab; wait for initial samples, switch tabs repeatedly and confirm metrics appear immediately and refresh on inactive tabs. Disconnect/close and verify sampling stops.
+- In Floating Card and Bottom Bar modes interrupt SSH/SFTP/serial connections. Verify the same notice styling, no timer or dismiss action, disabled reconnect during an attempt, retained notice on failure, and disappearance after success. Verify transfer cancellation countdown remains unchanged.
+- Verify Light | Dark and Floating Card | Bottom Bar ordering and that stored preferences are not reset; an unset theme preference uses Light.
+
+- The existing macOS `--portlane-self-test` also exercises native row coordinate mapping, contextual selection and scroll-coordinate conversion. It does not replace live mouse and drag testing.

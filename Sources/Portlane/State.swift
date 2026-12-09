@@ -5,10 +5,37 @@ import PortlaneCore
 import Combine
 import Darwin
 
+// Owned by the session, not by a visible footer. Only the footer observes samples.
+final class SessionMetrics: ObservableObject {
+    @Published private(set) var statistics = RemoteStatistics()
+    private var task: Task<Void, Never>?
+    private var socket: RemoteMonitorSocket?
+    func update(_ next: RemoteMonitorSocket?) {
+        guard socket !== next else { return }
+        stop()
+        guard let next else { return }
+        socket = next
+        task = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                let start = ProcessInfo.processInfo.systemUptime
+                let sample = await next.sample()
+                guard !Task.isCancelled, self?.socket === next else { return }
+                self?.statistics = sample
+                let delay = max(0.1, RemoteStatistics.refreshInterval - (ProcessInfo.processInfo.systemUptime-start))
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            }
+        }
+    }
+    func stop() { task?.cancel(); task=nil; socket=nil; statistics = RemoteStatistics() }
+    deinit { task?.cancel() }
+}
+
 final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let id: UUID
     let host: PortlaneCore.Host?
     let isSFTP: Bool
+    let metrics = SessionMetrics()
+    let reconnecting: Bool
     var savedProfile = false
     var isSerial: Bool { host?.serial != nil }
     @Published private(set) var serialReady = false
@@ -54,6 +81,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             if FileManager.default.fileExists(atPath: marker) {
                 self.connectionDuration.markConnected(at: ProcessInfo.processInfo.systemUptime)
                 self.cleanSSHMarker()
+                self.metrics.update(self.sshMonitorSocket)
             }
         }
         sshReadyTimer = timer
@@ -119,12 +147,12 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     @Published private(set) var cancelled = false
     var canSend: Bool { !isSFTP && processLaunched && !ended && (!isSerial || serialReady) }
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") + (isSerial ? " — Serial" : "") }
-    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true, fileBrowserPreferences:FileBrowserPreferences?=nil) {
+    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true, fileBrowserPreferences:FileBrowserPreferences?=nil, reconnecting:Bool=false) {
         let sessionID=UUID(); self.id=sessionID
         self.allowSavedPassword = allowSavedPassword
-        self.host = host; self.isSFTP = sftp
+        self.host = host; self.isSFTP = sftp; self.reconnecting = reconnecting
         historyLimit = ScrollbackPreference.read()
-        files = sftp ? host.map { FileWorkspace(host:$0,sessionID:sessionID,browserPreferences:fileBrowserPreferences) } : nil
+        files = sftp ? host.map { FileWorkspace(host:$0,sessionID:sessionID,browserPreferences:fileBrowserPreferences,reconnecting:reconnecting) } : nil
         super.init()
         fileSummary = files?.summary
         fileObserver = files?.objectWillChange.sink { [weak self] _ in
@@ -132,6 +160,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             self.fileUpdatePending=true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }; self.fileUpdatePending=false
+                self.metrics.update(self.files?.connected == true ? self.files?.monitorSocket : nil)
                 let next=self.files?.summary
                 guard next != self.fileSummary else { return }
                 self.fileSummary=next; self.objectWillChange.send()
@@ -212,13 +241,13 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;record(.sshStartFailed,.error)}; ended = true
             }
     }
-    func stop() { sshMonitorSocket?.close(); sshMonitorSocket=nil; cleanSSHMarker(); connectionDuration.reset(); files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
+    func stop() { metrics.stop(); sshMonitorSocket?.close(); sshMonitorSocket=nil; cleanSSHMarker(); connectionDuration.reset(); files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
     func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     private var lastResizeLog: TimeInterval = -.infinity
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { let now=ProcessInfo.processInfo.systemUptime;guard now-lastResizeLog >= 0.25 else{return};lastResizeLog=now;record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
-    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.sshMonitorSocket?.close(); self?.sshMonitorSocket=nil; self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
+    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.metrics.stop(); self?.sshMonitorSocket?.close(); self?.sshMonitorSocket=nil; self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
         if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; self.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }
@@ -415,7 +444,7 @@ final class AppState: ObservableObject {
         if session.serialStopping {self.error="The previous serial session is closing. Reconnect after the port has been released.";return}
         if session.isSFTP && (currentHost == nil || currentHost?.serial != nil) {self.error="This host is now a serial profile. Open it from the host list.";return}
         do {try currentHost?.validate()} catch {self.error=error.localizedDescription;return}
-        let replacement = Session(host:currentHost,sftp:session.isSFTP,allowSavedPassword:true,fileBrowserPreferences:session.files?.browserPreferences)
+        let replacement = Session(host:currentHost,sftp:session.isSFTP,allowSavedPassword:true,fileBrowserPreferences:session.files?.browserPreferences,reconnecting:true)
         replacement.savedProfile=session.savedProfile
         observers.removeValue(forKey:session.id);observe(replacement)
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
