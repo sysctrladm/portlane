@@ -1,4 +1,4 @@
-# Portlane 0.2.38 — Targeted UI Fixes
+# Portlane 0.2.39 — SFTP Cancellation Fix
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.38-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.39-update.zip
 bash Scripts/remove-retired-assets.sh
 git status
 git add -A
-git commit -m "Portlane v0.2.38 - Separator and unlock label fixes"
+git commit -m "Portlane v0.2.39 - Preserve SFTP connection on transfer cancellation"
 git push origin main
 ```
 
@@ -88,7 +88,7 @@ Right-click a folder → Delete Folder. Choose Delete folder and all contents (d
 
 Right-click a saved host -> Open SFTP, or use the folder button on its SSH tab. SFTP opens an independent tab with local and remote file lists, resizable split, paths, parent/refresh controls, hidden files toggle, selection, name/size/date and permission tooltips. A separate SSH subsystem connection authenticates using the same saved host settings. It is not a shared SSH transport. Standard host-key verification is retained. The password helper may show a dialog for unknown fingerprints, passphrases and interactive authentication. Verify fingerprints against a trusted source.
 
-Double-click directories to enter, use Command-click for multiple selection. Drag an item between the panes, use its context menu, or use the SFTP menu and keyboard shortcuts (Command-Shift-U and Command-Shift-J by default). The permanent Upload, Download and Transfers controls are removed. The compact transfer bar appears automatically during transfers, with percent and speed on the upper line and the cancel button aligned with the progress bar below; it disappears when idle. The transfer confirmation refuses overwrites. Files use exclusive remote creation or temporary local files linked into the final destination. Folder transfers are recursive and refuse symbolic links or special files. Cancel is cooperative between SFTP requests; disconnect can interrupt a stuck connection. Completed files in partially transferred folders may remain. Progress is byte-based per current file, with an approximate overall fraction for folder jobs. Local deletes move items to Trash. Remote deletes are permanent and limited to files/empty directories. No recursive deletion, overwrite or permission editing is provided in this first file-manager version.
+Double-click directories to enter, use Command-click for multiple selection. Drag an item between the panes, use its context menu, or use the SFTP menu and keyboard shortcuts (Command-Shift-U and Command-Shift-J by default). The permanent Upload, Download and Transfers controls are removed. The compact transfer bar appears automatically during transfers, with percent and speed on the upper line and the cancel button aligned with the progress bar below; it disappears when idle. The transfer confirmation refuses overwrites. Files use exclusive remote creation or temporary local files linked into the final destination. Folder transfers are recursive and refuse symbolic links or special files. Cancel is cooperative between SFTP requests: the active request drains, the transfer handle closes and the same healthy connection remains available at the current remote directory. A stalled or failed transport may still require reconnection. Completed files in partially transferred folders may remain, and cancelled uploads can leave hidden .portlane-<UUID>.part staging files. Cancelled downloads remove their local staging file. Transfers are not restarted automatically. Progress is byte-based per current file, with an approximate overall fraction for folder jobs. Local deletes move items to Trash. Remote deletes are permanent and limited to files/empty directories. No recursive deletion, overwrite or permission editing is provided in this first file-manager version.
 
 ## Security and limitations
 
@@ -284,3 +284,7 @@ App-owned AppKit panels and SwiftUI sheets share the workspace chrome palette in
 ## v0.2.38 — Targeted UI Fixes (build 50)
 
 Settings separators use the existing subtle dialog border color in both themes. The disabled Unlock Vault button retains its faded accent background but has a readable label, independent of AppKit disabled-cell dimming. Password validation, Touch ID, dialog layout, window behavior, and unrelated colors are unchanged.
+
+## v0.2.39 — SFTP Cancellation Fix (build 51)
+
+Cancelling an upload or download no longer deliberately stops the SFTP connection. The operation has its own cancellation token, closes its remote handle, refreshes the same remote directory and retains the connection when healthy. A failed handle close or transport failure is reported rather than silently ignored. Remote staging files may remain and are not automatically deleted by pathname. Existing layout, authentication and overwrite protection are preserved. Native macOS GUI and live SSH acceptance remain required.

@@ -64,6 +64,48 @@ final class NewFeaturesTests:XCTestCase {
         try withClient(responses){client,folder in let local=folder.appendingPathComponent("input");try Data("hello".utf8).write(to:local);var bytes:UInt64=0;try client.upload(local,to:"/remote",cancel:{false},progress:{bytes=$0});XCTAssertEqual(bytes,5)}
         try withClient(Data()){client,folder in let local=folder.appendingPathComponent("input");try Data("hello".utf8).write(to:local);XCTAssertThrowsError(try client.upload(local,to:"/remote",cancel:{true},progress:{_ in}))}
     }
+    func testSFTPActiveUploadCancellationKeepsConnectionUsable() throws {
+        func attrs(_ id:UInt32,_ size:UInt64,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(size);$0.u32(mode)}}
+        var responses=attrs(1,0,0o40700)+status(2,2)
+        responses += frame{$0.byte(102);$0.u32(3);$0.blob(Data([7]))}
+        responses += status(4,0)+status(5,0) // write, then close on cancellation
+        responses += attrs(6,0,0o40700) // next operation on same stream
+        try withClient(responses){client,folder in
+            let source=folder.appendingPathComponent("source");try Data(repeating:1,count:65536).write(to:source)
+            var cancelled=false
+            XCTAssertThrowsError(try client.upload(source,to:"/remote",cancel:{cancelled},progress:{_ in cancelled=true})) {
+                guard case SFTPError.cancelled = $0 else {return XCTFail("Expected cancellation, got \($0)")}
+            }
+            XCTAssertTrue(try client.stat("/").directory)
+        }
+    }
+    func testSFTPActiveDownloadCancellationKeepsConnectionUsable() throws {
+        func attrs(_ id:UInt32,_ size:UInt64,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(size);$0.u32(mode)}}
+        let payload=Data([1,2,3]);var responses=attrs(1,6,0o100600)
+        responses += frame{$0.byte(102);$0.u32(2);$0.blob(Data([7]))};responses += attrs(3,6,0o100600)
+        responses += frame{$0.byte(103);$0.u32(4);$0.blob(payload)};responses += status(5,0)
+        responses += attrs(6,0,0o40700)
+        try withClient(responses){client,folder in
+            let target=folder.appendingPathComponent("target");var cancelled=false
+            XCTAssertThrowsError(try client.download("/remote",to:target,cancel:{cancelled},progress:{_ in cancelled=true})) {
+                guard case SFTPError.cancelled = $0 else {return XCTFail("Expected cancellation, got \($0)")}
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath:target.path))
+            XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath:folder.path).contains{$0.hasPrefix(".portlane-")})
+            XCTAssertTrue(try client.stat("/").directory)
+        }
+    }
+    func testSFTPCancellationCloseFailureIsNotReportedAsCleanCancellation() throws {
+        func attrs(_ id:UInt32,_ size:UInt64,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(size);$0.u32(mode)}}
+        var responses=attrs(1,0,0o40700)+status(2,2)
+        responses += frame{$0.byte(102);$0.u32(3);$0.blob(Data([7]))};responses += status(4,0)+status(5,4)
+        try withClient(responses){client,folder in
+            let source=folder.appendingPathComponent("source");try Data(repeating:1,count:65536).write(to:source);var cancelled=false
+            XCTAssertThrowsError(try client.upload(source,to:"/remote",cancel:{cancelled},progress:{_ in cancelled=true})) {
+                guard case SFTPError.protocolError = $0 else {return XCTFail("Expected failed close, got \($0)")}
+            }
+        }
+    }
     func testSFTPUploadRefusesExistingDestination()throws {
         func attrs(_ id:UInt32,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(4);$0.u32(mode)}}
         try withClient(attrs(1,0o40700)+attrs(2,0o100600)){client,folder in
@@ -88,7 +130,22 @@ final class NewFeaturesTests:XCTestCase {
         let client=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);try client.initialize()
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false);defer{try? FileManager.default.removeItem(at:folder)}
         let remote=folder.path+"/remote";try client.mkdir(remote);let local=folder.appendingPathComponent("source");try Data("portlane integration".utf8).write(to:local)
+        let cancelledUpload=folder.appendingPathComponent("cancel-source");try Data(repeating:1,count:65536).write(to:cancelledUpload)
+        var cancelled=false
+        XCTAssertThrowsError(try client.upload(cancelledUpload,to:remote+"/cancelled.txt",cancel:{cancelled},progress:{_ in cancelled=true})) {
+            guard case SFTPError.cancelled = $0 else {return XCTFail("Expected cancellation, got \($0)")}
+        }
+        let staged=try client.list(remote).map(\.name)
+        XCTAssertEqual(staged.count,1);XCTAssertTrue(staged.first?.hasPrefix(".portlane-")==true)
+        for name in staged {try client.remove(SFTPClient.child(remote,name),directory:false)}
         try client.upload(local,to:remote+"/test.txt",cancel:{false},progress:{_ in});XCTAssertEqual(try client.list(remote).map(\.name),["test.txt"])
+        cancelled=false
+        let cancelledDownload=folder.appendingPathComponent("cancel-download")
+        XCTAssertThrowsError(try client.download(remote+"/test.txt",to:cancelledDownload,cancel:{cancelled},progress:{_ in cancelled=true})) {
+            guard case SFTPError.cancelled = $0 else {return XCTFail("Expected cancellation, got \($0)")}
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:cancelledDownload.path))
+        XCTAssertEqual(try client.list(remote).map(\.name),["test.txt"])
         try client.rename(remote+"/test.txt",to:remote+"/renamed.txt");let downloaded=folder.appendingPathComponent("copy");try client.download(remote+"/renamed.txt",to:downloaded,cancel:{false},progress:{_ in});XCTAssertEqual(try Data(contentsOf:local),try Data(contentsOf:downloaded));try client.remove(remote+"/renamed.txt",directory:false);try client.remove(remote,directory:true)
     }
 }

@@ -170,6 +170,16 @@ public final class SFTPClient {
             guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed before publication.")}
             if cancel(){throw SFTPError.cancelled}
             try rename(temporary,to:remote)
+        } catch SFTPError.cancelled {
+            // Finish the outstanding handle transaction before reusing this
+            // connection. Do not mask a transport/close failure as cancellation.
+            if !closed {
+                closed=true
+                do {try close(h)} catch {throw SFTPError.protocolError("Could not close the cancelled upload: \(error.localizedDescription)")}
+            }
+            // The random remote staging file may remain. Never unlink by name
+            // after cancellation (SFTP v3 cannot unlink by handle).
+            throw SFTPError.cancelled
         } catch {
             // Never unlink a remote pathname after failure; v3 has no unlink
             // by handle. Even rename has a residual source-name race.
@@ -195,21 +205,36 @@ public final class SFTPClient {
     }
     public func download(_ remote:String,to directory:TransferDirectory,name:String,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
         try TransferDirectory.validate(name)
+        if cancel(){throw SFTPError.cancelled}
         if let expectedSize,expectedSize>maxBytes {throw SFTPError.protocolError("Download exceeds configured batch limit.")}
         let before=try stat(remote)
         guard before.regular,!before.symlink else {throw SFTPError.protocolError("Remote source is not a regular file.")}
         if let expected=before.size ?? expectedSize,expected>maxBytes {throw SFTPError.protocolError("Download exceeds configured batch limit.")}
-        let h=try handle(3){$0.string(remote);$0.u32(1);$0.u32(0)};defer{try? close(h)}
-        var (kind,attributes)=try request(8){$0.blob(h)}
-        try check(kind,&attributes,105)
-        let opened=try attributes.attrs(name)
-        guard opened.regular,opened.size==before.size,opened.modified==before.modified else {throw SFTPError.protocolError("Remote source changed while opening.")}
-        let temp=".portlane-\(UUID().uuidString).part"
-        let file=try directory.createTemporary(temp)
-        defer{try? file.close();directory.removeTemporary(temp)}
-        var offset:UInt64=0
-        while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};guard offset<=maxBytes,UInt64(chunk.count)<=maxBytes-offset else {throw SFTPError.protocolError("Download exceeds configured batch limit.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
-        guard opened.size.map({$0==offset}) ?? true else {throw SFTPError.protocolError("Remote file size changed during download.")}
-        try file.close();try directory.publish(temp,to:name)
+        let h=try handle(3){$0.string(remote);$0.u32(1);$0.u32(0)}
+        var closed=false
+        defer{if !closed {try? close(h)}}
+        func closeTransfer()throws {
+            closed=true
+            do {try close(h)} catch {throw SFTPError.protocolError("Could not close the download: \(error.localizedDescription)")}
+        }
+        do {
+            var (kind,attributes)=try request(8){$0.blob(h)}
+            try check(kind,&attributes,105)
+            let opened=try attributes.attrs(name)
+            guard opened.regular,opened.size==before.size,opened.modified==before.modified else {throw SFTPError.protocolError("Remote source changed while opening.")}
+            let temp=".portlane-\(UUID().uuidString).part"
+            let file=try directory.createTemporary(temp)
+            defer{try? file.close();directory.removeTemporary(temp)}
+            var offset:UInt64=0
+            while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};guard offset<=maxBytes,UInt64(chunk.count)<=maxBytes-offset else {throw SFTPError.protocolError("Download exceeds configured batch limit.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
+            guard opened.size.map({$0==offset}) ?? true else {throw SFTPError.protocolError("Remote file size changed during download.")}
+            if cancel(){throw SFTPError.cancelled}
+            try closeTransfer()
+            if cancel(){throw SFTPError.cancelled}
+            try file.close();try directory.publish(temp,to:name)
+        } catch SFTPError.cancelled {
+            if !closed {try closeTransfer()}
+            throw SFTPError.cancelled
+        }
     }
 }
