@@ -339,9 +339,7 @@ struct SFTPWorkspaceView:View {
                 if model.lifecycle.phase == .pending || model.lifecycle.phase == .opening {
                     ProgressView().controlSize(.mini).accessibilityLabel("Connecting")
                 }
-                Text(model.status).font(.caption).foregroundStyle(c.muted).lineLimit(1)
                 Spacer(minLength:4)
-                Toggle("Hidden Files",isOn:$model.showHiddenFiles).toggleStyle(PortlaneCheckboxStyle()).font(.caption)
                 if model.reconnectAvailable{Button("Reconnect",action:reconnect).controlSize(.small).disabled(model.previousConnectionClosing).help(model.previousConnectionClosing ? "Waiting for the previous connection to close" : "Reconnect using the current host settings")}
             }.padding(.horizontal,9).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
                 .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
@@ -379,9 +377,12 @@ struct SFTPWorkspaceView:View {
     // (including the partial-upload filename) in a selectable details popover.
     private func noticeRow(_ title:String,detail:String?) -> some View {
         let connectionIssue = self.connectionIssue
+        let noticeTint = connectionIssue ? Color.clear : c.green.opacity(c.light ? 0.06 : 0.14)
+        let noticeBorder = connectionIssue ? Color.clear : c.green.opacity(c.light ? 0.18 : 0.22)
+        let infoColor = connectionIssue ? c.muted : c.green
         return HStack(spacing: 8) {
             if let detail {
-                ToolButton(symbol: .info, title: connectionIssue ? "Show connection details" : "Show cancellation and partial-file details", color: c.muted) {
+                ToolButton(symbol: .info, title: connectionIssue ? "Show connection details" : "Show cancellation and partial-file details", color: infoColor) {
                     showNoticeDetails.toggle()
                 }
                 .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
@@ -397,28 +398,24 @@ struct SFTPWorkspaceView:View {
                     }.padding(12).frame(width: 350).background(c.panel)
                 }
             } else {
-                PortlaneIcon(glyph: .info, color: c.muted)
+                PortlaneIcon(glyph: .info, color: infoColor)
                     .frame(width: InterfaceGlyph.toolbarHitWidth, height: InterfaceGlyph.toolbarHitWidth)
+            }
+            if !connectionIssue {
+                noticeBorder.frame(width: 1, height: 16).allowsHitTesting(false)
             }
             Text(title).font(.caption).foregroundStyle(c.text).lineLimit(1)
             Spacer(minLength: 4)
-            if !connectionIssue, let notice = model.transferNotice {
+            if !connectionIssue, model.transferNotice != nil {
                 ToolButton(symbol: .close, title: "Dismiss Transfer Notice", color: c.muted) {
                     showNoticeDetails = false;model.dismissTransferNotice()
                 }
-                .overlay {
-                    TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                        let fraction = CGFloat(min(1, max(0, notice.remaining(at: ProcessInfo.processInfo.systemUptime) / notice.kind.duration)))
-                        ZStack {
-                            Circle().stroke(c.border, lineWidth: 1.5)
-                            Circle().trim(from: 0, to: fraction)
-                                .stroke(c.green, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                        }.frame(width: 24, height: 24)
-                    }.allowsHitTesting(false).accessibilityHidden(true)
-                }
             }
-        }.padding(.horizontal, 9)
+        }.padding(.horizontal, connectionIssue ? 0 : 4)
+            .frame(height: InterfaceGlyph.toolbarHitWidth)
+            .background(noticeTint, in: RoundedRectangle(cornerRadius: 4))
+            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(noticeBorder, lineWidth: 1).allowsHitTesting(false) }
+            .padding(.horizontal, 9)
             .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
             .background(c.panel)
             .onHover{noticeHovered=$0;updateNoticePause()}
@@ -451,10 +448,19 @@ struct SFTPWorkspaceView:View {
     private var operationSheet:some View{
         VStack(alignment:.leading,spacing:14){Text(action == "mkdir" ? "New Folder" : action?.capitalized ?? "File Operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"")").fixedSize(horizontal:false,vertical:true)};PortlaneDialogActions(confirmTitle: action == "mkdir" ? "Create" : action == "rename" ? "Rename" : action == "delete" ? "Delete" : "Continue", destructive: action == "delete", defaultAction: action == "mkdir" || action == "rename", cancel: {action=nil}, confirm: {guard let op=action,["mkdir","rename","delete"].contains(op) else{return};action=nil;model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)})}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
     }
+    private var hiddenFilesToggle: some View {
+        ToolButton(symbol: hidden ? .eye : .eyeOff,
+                   title: hidden ? "Hide Hidden Files" : "Show Hidden Files",
+                   color: hidden ? c.green : c.muted) {
+            model.showHiddenFiles.toggle()
+        }
+        .accessibilityValue(Text(hidden ? "Visible in both file panes" : "Hidden in both file panes"))
+        .accessibilityAddTraits(hidden ? .isSelected : [])
+    }
     private func filePane(_ remote:Bool)->some View{
         let all=remote ? model.remote:model.local;let entries=all.filter{hidden || !$0.name.hasPrefix(".")};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || model.previousConnectionClosing || (remote ? !model.connected : model.localLoading)
         return VStack(alignment:.leading,spacing:0){
-            HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
+            HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();if remote {hiddenFilesToggle;c.border.frame(width:1,height:14).allowsHitTesting(false)};ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
             TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
             ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
