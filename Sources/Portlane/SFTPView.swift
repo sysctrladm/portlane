@@ -196,6 +196,9 @@ final class FileWorkspace: ObservableObject {
         }
         lifecycle.end(failed:failed);status="Disconnected"
     }
+    func dismissTransferNotice(){
+        transferNotice=nil
+    }
     func cancel(){
         guard transferring else{return}
         guard !cancellation.cancelled else{return}
@@ -203,7 +206,7 @@ final class FileWorkspace: ObservableObject {
     }
     private func perform(_ label:String,transfer:Bool=false,_ operation:@escaping(SFTPClient,UUID)throws->Void){
         guard let connection=client,connected,!busy else{return};if transfer{self.record(.sftpTransferStarted)};let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil;transferNotice=nil
-        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {self.record(.sftpTransferCancelled,.warning);self.status="Connected · Transfer Cancelled";self.transferNotice="Transfer cancelled. Completed files may remain. For uploads, enable Hidden Files to check for partial files named .portlane-<UUID>.part before retrying."}else{self.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);if case SFTPError.protocolError = error {self.stop(failed:true);self.status="Disconnected · SFTP Error";self.connectionFailure=error.localizedDescription+(transfer ? "\n"+Self.interruptedTransferNotice:"")}else{self.failure=error.localizedDescription}}}}}
+        queue.async{[weak self] in guard let self else{return};do{try operation(connection,current);DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";if transfer{self.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}}}catch{DispatchQueue.main.async{guard self.generation==current else{return};self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription;if case SFTPError.cancelled = error {self.record(.sftpTransferCancelled,.warning);self.transferNotice="Transfer cancelled. Completed files may remain. For uploads, enable Hidden Files to check for partial files named .portlane-<UUID>.part before retrying."}else{self.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error);if case SFTPError.protocolError = error {self.stop(failed:true);self.status="Disconnected · SFTP Error";self.connectionFailure=error.localizedDescription+(transfer ? "\n"+Self.interruptedTransferNotice:"")}else{self.failure=error.localizedDescription}}}}}
     }
     private func publishRemote(_ client:SFTPClient,path:String,current:UUID)throws{let entries=try client.list(path);DispatchQueue.main.async{guard self.generation==current else{return};self.remotePath=path;self.remote=self.rows(entries);self.remoteSelection=[]}}
     func loadRemote(_ path:String){perform("Reading remote directory…"){client,current in let resolved=try client.realpath(path);try self.publishRemote(client,path:resolved,current:current)}}
@@ -269,6 +272,8 @@ struct SFTPWorkspaceView:View {
     private var hidden: Bool { model.showHiddenFiles }
     @State private var action:String?;@State private var actionRemote=false;@State private var actionName="";@State private var actionItems:[FileRow]=[]
     @State private var localDraft="";@State private var remoteDraft=""
+    @State private var showNoticeDetails=false
+    private var noticeDetail: String? { model.reconnectAvailable ? model.connectionFailure : model.transferNotice }
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:8){
@@ -282,21 +287,19 @@ struct SFTPWorkspaceView:View {
                 Toggle("Hidden Files",isOn:$model.showHiddenFiles).toggleStyle(PortlaneCheckboxStyle()).font(.caption)
                 if model.reconnectAvailable{Button("Reconnect",action:reconnect).disabled(model.previousConnectionClosing).help(model.previousConnectionClosing ? "Waiting for the previous connection to close" : "Reconnect using the current host settings")}
             }.padding(.horizontal,9).frame(height:38).background(c.panel)
-            if let detail = model.reconnectAvailable ? model.connectionFailure : model.transferNotice {
+            if let detail = noticeDetail {
                 Divider()
-                HStack(alignment:.top,spacing:8){
-                    PortlaneIcon(glyph:.info,color:c.muted)
-                    ScrollView {Text(detail).font(.caption).foregroundStyle(c.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(maxHeight:74)
-                }.padding(8).background(c.panel)
+                noticeRow(detail)
             }
-            Divider()
-            HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
             if model.transferring {
                 Divider()
                 transferBar
             }
+            Divider()
+            HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
         }.buttonStyle(PortlaneButtonStyle()).background(c.terminal)
         .onAppear{localDraft=model.localPath;remoteDraft=model.remotePath;DispatchQueue.main.async{[weak model] in model?.startIfNeeded()}}
+        .onChange(of:noticeDetail){_,_ in showNoticeDetails=false}
         .onChange(of:model.lifecycle.phase){_,phase in
             if phase == .disconnected || phase == .failed {
                 if actionRemote || action == "upload" || action == "download" {action=nil}
@@ -311,6 +314,42 @@ struct SFTPWorkspaceView:View {
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
         .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File Operation", message: model.failure ?? "", close: {model.failure=nil})}
         .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet.portlaneSheetSurface()}
+    }
+    // Keep routine notices compact and non-modal; preserve the full warning
+    // (including the partial-upload filename) in a selectable details popover.
+    private func noticeRow(_ detail: String) -> some View {
+        let connectionIssue = model.reconnectAvailable
+        return HStack(spacing: 8) {
+            PortlaneIcon(glyph: .info, color: c.muted)
+            Text(connectionIssue ? "Connection details available." : "Transfer cancelled. Completed files may remain.")
+                .font(.caption).foregroundStyle(c.text).lineLimit(1)
+            Spacer(minLength: 4)
+            Button("Details") { showNoticeDetails.toggle() }
+                .help(connectionIssue ? "Show connection details" : "Show cancellation and partial-file details")
+                .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
+                            .font(.headline).foregroundStyle(c.text)
+                        ScrollView {
+                            Text(detail).font(.caption).foregroundStyle(c.text)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(height: 100)
+                        HStack {
+                            Spacer()
+                            Button("Close") { showNoticeDetails = false }
+                        }
+                    }.padding(12).frame(width: 350).background(c.panel)
+                }
+            if !connectionIssue {
+                ToolButton(symbol: .close, title: "Dismiss Transfer Notice", color: c.muted) {
+                    showNoticeDetails = false
+                    model.dismissTransferNotice()
+                }
+            }
+        }.padding(.horizontal, 9)
+            .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
+            .background(c.panel)
     }
     private var transferBar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -352,7 +391,8 @@ struct SFTPWorkspaceView:View {
                     .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download…":"Upload…"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
                     .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}
             }}}.frame(maxWidth:.infinity,maxHeight:.infinity)
-            HStack{Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.horizontal,7).frame(height:32).background(c.panel)
+            HStack{Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.horizontal,7).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
+                .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
         }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in
             guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name}) else{return};actionItems=[item];actionRemote=remote;action=remote ? "upload":"download"}};return true
         }

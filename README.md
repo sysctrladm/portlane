@@ -1,4 +1,4 @@
-# Portlane 0.2.39 — SFTP Cancellation Fix
+# Portlane 0.2.40 — SFTP Interface Polish
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.39-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.40-update.zip
 bash Scripts/remove-retired-assets.sh
 git status
 git add -A
-git commit -m "Portlane v0.2.39 - Preserve SFTP connection on transfer cancellation"
+git commit -m "Portlane v0.2.40 - Compact SFTP notices and aligned footer"
 git push origin main
 ```
 
@@ -288,3 +288,7 @@ Settings separators use the existing subtle dialog border color in both themes. 
 ## v0.2.39 — SFTP Cancellation Fix (build 51)
 
 Cancelling an upload or download no longer deliberately stops the SFTP connection. The operation has its own cancellation token, closes its remote handle, refreshes the same remote directory and retains the connection when healthy. A failed handle close or transport failure is reported rather than silently ignored. Remote staging files may remain and are not automatically deleted by pathname. Existing layout, authentication and overwrite protection are preserved. Native macOS GUI and live SSH acceptance remain required.
+
+## v0.2.40 — SFTP Interface Polish (build 52)
+
+SFTP uses a compact, non-modal notice row. Cancellation keeps the normal Connected status; the notice can be dismissed, and Details preserves the full partial-file warning. Genuine connection errors retain their status, reconnect control and full diagnostics under Details. The local and remote footer rows share the Scripts header height and top separator. Transfer progress sits above the file browser so both footers stay anchored. No SFTP transport, credential or unrelated UI changes. Native macOS layout and interaction acceptance remain required.
