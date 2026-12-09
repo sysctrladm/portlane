@@ -146,6 +146,10 @@ private final class DialogSurface: NSView {
             input.target = self; input.action = #selector(fieldReturn(_:))
             input.isEditable = true; input.isSelectable = true
             input.isBezeled = false; input.isBordered = false; input.drawsBackground = false
+            // Keep AppKit's native single-line editing geometry.
+            input.cell?.wraps = false
+            input.cell?.isScrollable = true
+            input.cell?.usesSingleLineMode = true
             input.focusRingType = .none; input.cell?.focusRingType = .none
             input.delegate = self
             let fieldSurface = DialogSurface()
@@ -235,7 +239,16 @@ private final class DialogSurface: NSView {
                 y += 23
             }
             inputSurfaces[i].frame = NSRect(x: padding, y: y, width: inner, height: FormMetrics.height)
-            let textHeight = min(FormMetrics.height, max(20, inputs[i].intrinsicContentSize.height))
+            // The surrounding border is 34 pt, not the native text cell.
+            // Avoid adding unused vertical space inside the editing control.
+            let input = inputs[i]
+            let nativeHeight = input.cell?.cellSize.height ?? input.intrinsicContentSize.height
+            let fittingHeight = input.intrinsicContentSize.height
+            let font = input.font ?? .systemFont(ofSize: 13)
+            let textHeight = VaultFieldAccessoryLayout.singleLineHeight(
+                nativeHeight: nativeHeight, fittingHeight: fittingHeight,
+                fallbackHeight: font.ascender - font.descender + font.leading,
+                fieldHeight: FormMetrics.height)
             let hasBiometric = fingerprint != nil && i == 0
             inputs[i].frame = VaultFieldAccessoryLayout.textFrame(width: inner, height: FormMetrics.height,
                                                                   textHeight: textHeight, hasBiometric: hasBiometric)

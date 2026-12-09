@@ -316,7 +316,7 @@ struct SettingsView: View {
     @State private var selectedFolder = "All hosts"
     private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("Connections",.network),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
-        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){Text(section).font(.title2.weight(.semibold));settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
+        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));Divider();ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:780,height:550).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
         .sheet(isPresented:Binding(get:{restoreTarget != nil},set:{if !$0 {restoreTarget=nil}})){
             if let target=restoreTarget {
@@ -444,11 +444,10 @@ struct SettingsView: View {
             Text(format == .json ? "JSON preserves folders and SSH/serial profiles. Passwords and private key contents are excluded." : format == .ssh ? "OpenSSH exports SSH hosts only; serial profiles are omitted." : "CSV includes serial profiles. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
+        case "About":
+            PortlaneAboutCard()
         default:
-            HStack(spacing: 14) { Image(nsImage: Bundle.main.url(forResource:"Onyx",withExtension:"png").flatMap{NSImage(contentsOf:$0)} ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width:64,height:64))).resizable().frame(width: 64, height: 64); VStack(alignment: .leading) { Text("Portlane").font(.title); Text("Version 0.2.29 · Development Preview").foregroundStyle(.secondary) } }
-            Text("Your servers. One workspace.")
-            Text("Native macOS SSH and serial client using SwiftTerm and system OpenSSH. No AI, telemetry or mandatory account.").foregroundStyle(.secondary)
-            Link("SwiftTerm Project and License", destination: URL(string: "https://github.com/migueldeicaza/SwiftTerm")!)
+            EmptyView()
         }
     }
     var exportWorkspace:Workspace { if selectedFolder == "All hosts" {return state.workspace};return Workspace(hosts:state.workspace.hosts.filter{$0.folder==selectedFolder || $0.folder.hasPrefix(selectedFolder+"/")},folders:state.workspace.folders.filter{$0==selectedFolder || $0.hasPrefix(selectedFolder+"/")}) }
@@ -474,4 +473,76 @@ struct SettingsView: View {
     }
     func importHosts(){let p=NSOpenPanel();p.canChooseFiles=true;p.canChooseDirectories=false;p.allowsMultipleSelection=false;p.showsHiddenFiles=true;if p.runModal() == .OK,let url=p.url{do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<10_000_000 else{throw HostError.invalid("Import file exceeds 10 MB.")};incoming=try Transfer.decode(Data(contentsOf:url),format:format);Diagnostics.shared.record(.importPassed);replace=false;preview=true}catch{Diagnostics.shared.record(.importFailed,.error);notice=error.localizedDescription}}}
     func exportHosts(){let p=NSSavePanel();p.nameFieldStringValue="portlane-hosts.\(format.ext)";if let type=UTType(filenameExtension:format.ext){p.allowedContentTypes=[type]};if p.runModal() == .OK,let url=p.url{do{try PrivateFile.write(Transfer.encode(exportWorkspace,format:format,spreadsheetSafe:spreadsheetSafe),to:url);Diagnostics.shared.record(.exportPassed)}catch{Diagnostics.shared.record(.exportFailed,.error);notice=error.localizedDescription}}}
+}
+
+
+/// The same restrained product-card layout as Mailane.
+/// Third-party license notices remain in the packaged application resources.
+private struct PortlaneAboutCard: View {
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unavailable"
+    }
+    private var icon: NSImage {
+        Bundle.main.url(forResource: "Onyx", withExtension: "png")
+            .flatMap { NSImage(contentsOf: $0) }
+            ?? NSApplication.shared.applicationIconImage
+            ?? NSImage(size: NSSize(width: 58, height: 58))
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 7) {
+                Image(nsImage: icon)
+                    .resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: 58, height: 58)
+                    .accessibilityHidden(true)
+                    .padding(.bottom, 4)
+                Text("Portlane").font(.system(size: 24, weight: .semibold))
+                Text("Version \(version)")
+                    .foregroundStyle(.secondary)
+                Text("A lightweight SSH, SFTP and serial client for macOS.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
+            Divider()
+            HStack(spacing: 12) {
+                Text("Developer").foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Text("Mohammad Naeim")
+            }
+            .padding(.vertical, 16)
+            Divider()
+            HStack(spacing: 12) {
+                Text("Website").foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Link("rootprompt.ir", destination: URL(string: "https://rootprompt.ir")!)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .help("Open rootprompt.ir")
+            }
+            .padding(.vertical, 16)
+            Divider()
+            VStack(spacing: 12) {
+                Text("No telemetry. Saved passwords are protected by the encrypted credential vault.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("© 2026 RootPrompt")
+            }
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 20)
+        }
+        .font(.system(size: 13))
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
 }

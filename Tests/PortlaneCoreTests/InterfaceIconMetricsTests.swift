@@ -13,6 +13,26 @@ final class InterfaceIconMetricsTests: XCTestCase {
         XCTAssertEqual(text.midY, button.midY)
         XCTAssertEqual(separator.midY, button.midY)
     }
+    func testNaturalSingleLineHeightIsCenteredWithoutMinimumInflation() {
+        let height = VaultFieldAccessoryLayout.singleLineHeight(nativeHeight: 16.25,
+            fittingHeight: 20, fallbackHeight: 15, fieldHeight: 34)
+        XCTAssertEqual(height, 17)
+        for biometric in [false, true] {
+            let frame = VaultFieldAccessoryLayout.textFrame(width: 356, height: 34,
+                textHeight: height, hasBiometric: biometric)
+            XCTAssertEqual(frame.midY, 17)
+            XCTAssertEqual(frame.minY, 8.5)
+            XCTAssertEqual(frame.height, 17)
+        }
+    }
+    func testSingleLineHeightFallsBackAndFitsSurface() {
+        XCTAssertEqual(VaultFieldAccessoryLayout.singleLineHeight(nativeHeight: 0,
+            fittingHeight: 18.5, fallbackHeight: 15, fieldHeight: 34), 19)
+        XCTAssertEqual(VaultFieldAccessoryLayout.singleLineHeight(nativeHeight: .nan,
+            fittingHeight: -1, fallbackHeight: 15.1, fieldHeight: 34), 16)
+        XCTAssertEqual(VaultFieldAccessoryLayout.singleLineHeight(nativeHeight: 45,
+            fittingHeight: 20, fallbackHeight: 15, fieldHeight: 34), 34)
+    }
     func testNoBiometricPreservesFullFieldWidth() {
         let rect = VaultFieldAccessoryLayout.textFrame(width: 356, height: 34, textHeight: 20, hasBiometric: false)
         XCTAssertEqual(rect, CGRect(x: 10, y: 7, width: 336, height: 20))

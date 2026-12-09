@@ -1,4 +1,4 @@
-# Portlane 0.2.29 — Graphite & Mint
+# Portlane 0.2.30 — Graphite & Mint
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,10 +7,10 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.29-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.30-update.zip
 git status
 git add .
-git commit -m "Portlane v0.2.29 - Lucide icons and confirmed tab close"
+git commit -m "Portlane v0.2.30 - centered fields and simplified About"
 git push origin main
 ```
 
@@ -228,3 +228,7 @@ Tab selection and closing are separate sibling buttons. The close button uses th
 Replaces the locally drawn Lucide/Feather-style interface glyphs with 42 genuine Microsoft Codicon outlines. The native 16-point grid is preserved; no per-icon painted-span normalization, rounded-stroke overrides, font baselines or mixed ordinary icon packs. `PortlaneIcon` and native AppKit menu templates use the same filled vector commands. Workspace and SFTP folders share the same closed/open family; disclosure arrows occupy the same 16-point slot with naturally smaller artwork. Toolbars retain 28-point targets. Both split directions have visible, separately accessible controls; Close Pane appears only when two panes exist and invokes the existing action. The prior v0.2.27 revised-build SFTP lifecycle, connection handling and all application artwork are retained.
 
 The bundled Swift path data is derived offline from a Codicon font with internal version 1.11; the input SHA-256, attribution and conversion method are recorded in Resources/InterfaceIcons-LICENSE.txt. No font file, runtime network request or new build dependency is required. The optional generator is for maintenance only. The native CI self-test checks 1x/2x raster geometry and menu template representations and uploads a separate review gallery as an Actions artifact, not a Release asset. Final macOS layout, color and interaction acceptance remains required.
+
+## v0.2.30 — Centered fields and simplified About (build 42)
+
+The native vault password field uses its single-line AppKit cell height centered inside the existing 34-point surface, including when Touch ID is available. Shared SwiftUI form fields preserve their natural vertical size. Settings → About uses a centered product card with the app icon, bundle version, short description, developer, clickable website, privacy note and RootPrompt copyright. The previous tagline, preview label and license button are removed from the card; bundled third-party licenses remain unchanged. No authentication, Touch ID, tab-close or icon-library behavior has changed.

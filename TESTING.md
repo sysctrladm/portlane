@@ -330,3 +330,15 @@ Swift 6.2.1 Linux core package: 196 tests executed, 194 passed, 2 skipped (OpenS
 ### Local v0.2.29 verification record
 
 Linux Swift core suite: 203 tests executed, 201 passed, 2 skipped because OpenSSH is unavailable, 0 failures. Five Python conversion-fixture tests passed. The converter CLI was exercised with a synthetic tarball in a temporary directory, not the actual Lucide archive. All app Swift files passed syntax parsing and shell scripts passed `bash -n`; the native AppKit/SwiftUI code has not been type-checked or built here. The npm registry could not be reached in this environment, so actual upstream icon generation and verification are pending macOS CI. The synthetic fixture and all generated test artwork are excluded from the delivered archives. The prior macOS Package.resolved was restored.
+
+## v0.2.30 field and About acceptance
+
+- In light and dark mode, unlock the credential vault with and without Touch ID enabled. Compare placeholder, focused insertion caret, masked characters while typing and selected text. They should remain vertically centered in the unchanged 34-point surface, with no clipping or overlapping the biometric button. Repeat on Retina and non-Retina displays.
+- Exercise create/change/restore/remove vault password dialogs, keyboard traversal, Escape, Return, invalid-password error relayout and Touch ID fallback. Verify native secure entry, confirmation and authentication remain unchanged.
+- Check plain and secure SwiftUI forms, quick connect, browse accessory fields and SFTP directory fields for consistent alignment and normal focus/typing.
+- Settings → About: confirm one centered card with the current bundled version, developer Mohammad Naeim, rootprompt.ir (opens in the browser), short description, privacy note and © 2026 RootPrompt. No duplicate About heading, development-preview label, old tagline or SwiftTerm button. Verify both themes, text wrapping and keyboard access. Confirm the packaged SwiftTerm and Lucide license files remain present.
+- Verify v0.2.30/build 42 via Info.plist and the new release tag; actual AppKit text baseline and SwiftUI rendering require native macOS acceptance.
+
+### Local v0.2.30 verification record
+
+Linux Swift core suite: 205 tests executed, 203 passed, 2 skipped, zero failures. Five Lucide generator fixture tests passed. App Swift syntax parsing, shell syntax and Info.plist validation passed. Native macOS type checking, rendering and click/keyboard behavior remain pending CI and GUI acceptance.

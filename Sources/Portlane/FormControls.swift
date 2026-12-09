@@ -41,7 +41,9 @@ private struct FormSurface: ViewModifier {
 
 extension View {
     func portlaneField() -> some View {
-        self.textFieldStyle(.plain).font(.system(size: 13)).modifier(FormSurface())
+        self.textFieldStyle(.plain).font(.system(size: 13))
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(FormSurface())
     }
 }
 
@@ -244,6 +246,7 @@ struct FormAccessoryField<Accessory: View>: View {
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(title)
             accessory()
