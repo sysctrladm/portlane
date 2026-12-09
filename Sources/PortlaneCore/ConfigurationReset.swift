@@ -13,7 +13,7 @@ public enum ConfigurationReset {
         "lightTheme", "accentColor", "fontSize", "terminalFont", "terminalTheme",
         "customTerminalBackground", "customTerminalForeground", "customTerminalANSI",
         "terminalPaddingX", "terminalPaddingY", ScrollbackPreference.storageKey,
-        "sftpLocalDirectory", "sftpMaxDownloadGiB", "sftpHidden", "serialDefaults",
+        "sftpLocalDirectory", "sftpMaxDownloadGiB", SFTPTransferDisplay.storageKey, "sftpHidden", "serialDefaults",
         "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding",
         ShortcutPreferences.storageKey, "diagnosticEnabled", "diagnosticLevel", "diagnosticRetentionDays"
     ]
@@ -128,6 +128,7 @@ public enum ConfigurationReset {
         case "terminalTheme": return try stringChoice(["Follow Interface", "Custom"] + TerminalPalette.all.map(\.name))
         case "terminalFont", "customTerminalBackground", "customTerminalForeground", "customTerminalANSI": return try text()
         case "sftpLocalDirectory": return try text()
+        case SFTPTransferDisplay.storageKey: return try stringChoice(SFTPTransferDisplay.allCases.map(\.rawValue))
         case ScrollbackPreference.storageKey: return ScrollbackPreference.normalized(try choice(ScrollbackPreference.choices + [25_000, 50_000]))
         case "sftpMaxDownloadGiB": return try choice([1, 10, 50, 100, 500, 1024])
         case "diagnosticLevel": return try choice(LogLevel.allCases.map(\.rawValue))

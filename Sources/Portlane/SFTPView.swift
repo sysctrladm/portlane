@@ -328,6 +328,11 @@ struct SFTPWorkspaceView:View {
     @State private var localDraft="";@State private var remoteDraft=""
     @State private var showNoticeDetails=false
     @State private var noticeHovered=false
+    @AppStorage(SFTPTransferDisplay.storageKey) private var storedTransferDisplay = SFTPTransferDisplay.defaultMode.rawValue
+    private var transferDisplay: SFTPTransferDisplay { SFTPTransferDisplay(stored: storedTransferDisplay) }
+    private var transferAreaHeight: CGFloat {
+        CGFloat(transferDisplay.reservedHeight(transferring: model.transferring, hasNotice: model.transferNotice != nil && !connectionIssue))
+    }
     private var connectionIssue:Bool { model.reconnectAvailable && model.connectionFailure != nil }
     private var noticeDetail: String? { connectionIssue ? model.connectionFailure : model.transferNotice?.detail }
     private var noticeTitle:String? { connectionIssue ? "Connection details available." : model.transferNotice?.kind.title }
@@ -344,19 +349,23 @@ struct SFTPWorkspaceView:View {
                 if model.reconnectAvailable{Button("Reconnect",action:reconnect).controlSize(.small).disabled(model.previousConnectionClosing).help(model.previousConnectionClosing ? "Waiting for the previous connection to close" : "Reconnect using the current host settings")}
             }.padding(.horizontal,9).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
                 .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
-            if let title = noticeTitle {
+            // Keep persistent connection failures beside Reconnect; only transfer
+            // progress and temporary operation notices move into the selected display.
+            if connectionIssue, let title = noticeTitle {
                 noticeRow(title,detail:noticeDetail)
-                    .id(model.transferNotice?.id)
+                    .background(c.panel)
                     .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
             }
-            if model.transferring {
-                transferBar.overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
-            }
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
+                .overlay(alignment: .bottomTrailing) {
+                    transferArea
+                        .padding(.bottom, CGFloat(ScriptsPanelLayout.headerHeight))
+                }
         }.buttonStyle(PortlaneButtonStyle()).background(c.terminal)
         .onAppear{localDraft=model.localPath;remoteDraft=model.remotePath;DispatchQueue.main.async{[weak model] in model?.startIfNeeded()}}
         .onChange(of:model.transferNotice?.id){_,_ in noticeHovered=false;showNoticeDetails=false;updateNoticePause()}
         .onChange(of:model.connectionFailure){_,_ in showNoticeDetails=false}
+        .onChange(of:transferDisplay){_,_ in noticeHovered=false;showNoticeDetails=false;updateNoticePause()}
         .onChange(of:showNoticeDetails){_,_ in updateNoticePause()}
         .onDisappear{noticeHovered=false;showNoticeDetails=false;model.pauseNotice(false)}
         .onChange(of:model.lifecycle.phase){_,phase in
@@ -376,7 +385,34 @@ struct SFTPWorkspaceView:View {
     }
     // Keep routine notices compact and non-modal; preserve the full warning
     // (including the partial-upload filename) in a selectable details popover.
-    private func noticeRow(_ title:String,detail:String?) -> some View {
+    @ViewBuilder private var transferArea: some View {
+        if model.transferring || (!connectionIssue && model.transferNotice != nil) {
+            if transferDisplay == .bottomBar {
+                transferContent(floating: false)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: transferAreaHeight)
+                    .background(c.panel)
+                    .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
+            } else {
+                transferContent(floating: true)
+                    .frame(maxWidth: 320)
+                    .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
+                    .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
+                    .padding(10)
+            }
+        }
+    }
+    @ViewBuilder private func transferContent(floating: Bool) -> some View {
+        if model.transferring {
+            if floating { floatingTransferCard } else { transferBar }
+        } else if let notice = model.transferNotice {
+            noticeRow(notice.kind.title, detail: notice.detail, floating: floating)
+                .id(notice.id)
+        }
+    }
+    private func noticeRow(_ title:String,detail:String?,floating: Bool = false) -> some View {
         let connectionIssue = self.connectionIssue
         let noticeTint = connectionIssue ? Color.clear : c.green.opacity(c.light ? 0.06 : 0.14)
         let noticeBorder = connectionIssue ? Color.clear : c.green.opacity(c.light ? 0.18 : 0.22)
@@ -386,7 +422,7 @@ struct SFTPWorkspaceView:View {
                 ToolButton(symbol: .info, title: connectionIssue ? "Show connection details" : "Show cancellation and partial-file details", color: infoColor) {
                     showNoticeDetails.toggle()
                 }
-                .popover(isPresented: $showNoticeDetails, arrowEdge: .bottom) {
+                .popover(isPresented: $showNoticeDetails, arrowEdge: floating || !connectionIssue ? .top : .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(connectionIssue ? "Connection Details" : "Transfer Cancelled")
                             .font(.headline).foregroundStyle(c.text)
@@ -405,7 +441,15 @@ struct SFTPWorkspaceView:View {
             if !connectionIssue {
                 noticeBorder.frame(width: 1, height: 16).allowsHitTesting(false)
             }
-            Text(title).font(.caption).foregroundStyle(c.text).lineLimit(1)
+            if floating, model.transferNotice?.kind == .cancelled {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Transfer cancelled").font(.caption.weight(.medium)).foregroundStyle(c.text)
+                    Text("Completed files may remain.").font(.caption2).foregroundStyle(c.muted)
+                }.fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(title).font(.caption).foregroundStyle(c.text).lineLimit(floating ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: floating)
+            }
             Spacer(minLength: 4)
             if !connectionIssue, let notice = model.transferNotice {
                 TimelineView(.periodic(from: .now, by: 0.2)) { _ in
@@ -422,13 +466,13 @@ struct SFTPWorkspaceView:View {
                     showNoticeDetails = false;model.dismissTransferNotice()
                 }
             }
-        }.padding(.horizontal, connectionIssue ? 0 : 4)
-            .frame(height: InterfaceGlyph.toolbarHitWidth)
+        }.padding(.horizontal, floating ? 8 : (connectionIssue ? 0 : 4))
+            .padding(.vertical, floating ? 8 : 0)
+            .frame(height: floating ? nil : InterfaceGlyph.toolbarHitWidth)
             .background(noticeTint, in: RoundedRectangle(cornerRadius: 4))
-            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(noticeBorder, lineWidth: 1).allowsHitTesting(false) }
-            .padding(.horizontal, 9)
-            .frame(height: CGFloat(ScriptsPanelLayout.headerHeight))
-            .background(c.panel)
+            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(floating ? Color.clear : noticeBorder, lineWidth: 1).allowsHitTesting(false) }
+            .padding(.horizontal, floating ? 0 : 9)
+            .frame(height: floating ? nil : CGFloat(ScriptsPanelLayout.headerHeight))
             .onHover{noticeHovered=$0;updateNoticePause()}
     }
     private var transferBar: some View {
@@ -444,14 +488,43 @@ struct SFTPWorkspaceView:View {
             }
         }.padding(.horizontal, 10).padding(.vertical, 5).background(c.panel)
     }
+    private var transferLabel: String {
+        model.status == "Cancelling…" ? "Cancelling…" : "\(model.transferDirection) \(model.transferText == model.transferDirection ? "" : model.transferText)"
+    }
+    private var transferPercent: String { "\(Int(min(1, max(0, model.progress)) * 100))%" }
+    private var transferSpeed: String {
+        ByteCountFormatter.string(fromByteCount: Int64(max(0, model.bytesPerSecond)), countStyle: .file) + "/s"
+    }
     private var transferSummary: some View {
         HStack(spacing: 8) {
-            Text(model.status == "Cancelling…" ? "Cancelling…" : "\(model.transferDirection) \(model.transferText == model.transferDirection ? "" : model.transferText)")
-                .font(.system(size: 11, weight: .medium)).lineLimit(1)
+            Text(transferLabel).font(.system(size: 11, weight: .medium)).lineLimit(1)
             Spacer(minLength: 4)
-            Text("\(Int(min(1, max(0, model.progress)) * 100))% · " + ByteCountFormatter.string(fromByteCount: Int64(max(0, model.bytesPerSecond)), countStyle: .file) + "/s")
+            Text(transferPercent + " · " + transferSpeed)
                 .font(.system(size: 10)).monospacedDigit().foregroundStyle(c.muted).lineLimit(1)
         }
+    }
+    private var floatingTransferCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                PortlaneIcon(glyph: .arrowUp, color: c.green)
+                    .rotationEffect(.degrees(model.transferDirection == "Downloading…" ? 180 : 0))
+                    .accessibilityHidden(true)
+                Text(transferLabel).font(.system(size: 11, weight: .medium)).foregroundStyle(c.text)
+                    .lineLimit(1).help(transferLabel)
+                Spacer(minLength: 4)
+                ToolButton(symbol: .close, title: "Cancel Transfer", color: c.muted) { model.cancel() }
+                    .disabled(model.status == "Cancelling…")
+            }
+            ProgressView(value: model.progress)
+                .progressViewStyle(.linear).tint(c.green)
+                .accessibilityLabel("Transfer Progress")
+                .frame(maxWidth: .infinity)
+            HStack {
+                Text(transferSpeed).foregroundStyle(c.muted)
+                Spacer()
+                Text(transferPercent).foregroundStyle(c.text)
+            }.font(.system(size: 10)).monospacedDigit().lineLimit(1)
+        }.padding(10)
     }
     private func selected(_ remote:Bool)->[FileRow]{let ids=remote ? model.remoteSelection:model.localSelection;return (remote ? model.remote:model.local).filter{ids.contains($0.id) && model.visibility.permits($0.name, remote: remote)}}
     private func requestTransfer(_ upload:Bool){guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};model.transfer(upload:upload,items:items)}
@@ -482,6 +555,9 @@ struct SFTPWorkspaceView:View {
                     .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download":"Upload"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
                     .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}
             }}}.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if transferAreaHeight > 0 {
+                Color.clear.frame(height: transferAreaHeight).accessibilityHidden(true).allowsHitTesting(false)
+            }
             HStack{Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.horizontal,7).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
                 .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
         }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in

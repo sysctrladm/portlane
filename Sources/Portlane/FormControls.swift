@@ -214,6 +214,25 @@ struct FormThemeSwitch: View {
     }
 }
 
+/// The SFTP display selector uses the existing theme-switch geometry and styling.
+struct FormTransferDisplaySwitch: View {
+    @Binding var selection: SFTPTransferDisplay
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(SFTPTransferDisplay.allCases, id: \.self) { value in
+                Button { selection = value } label: {
+                    Text(value.title).font(.system(size: 13, weight: selection == value ? .medium : .regular))
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(selection == value ? (scheme == .dark ? Color.white.opacity(0.15) : Color.white) : Color.clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(selection == value ? .isSelected : [])
+            }
+        }.padding(3).frame(height: FormMetrics.height)
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: FormMetrics.radius))
+            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+    }
+}
+
 /// Match the General sidebar-width control. A continuous native slider avoids
 /// the tick marks that SwiftUI adds when a step is supplied. Snap the binding
 /// to whole points without changing the native track or thumb.

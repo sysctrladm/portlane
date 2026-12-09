@@ -294,6 +294,7 @@ struct SettingsView: View {
     @AppStorage("accentColor") private var accent = "54DFBB"
     @AppStorage("sftpLocalDirectory") private var localDirectory = NSHomeDirectory()
     @AppStorage("sftpMaxDownloadGiB") private var sftpMaxDownloadGiB=100
+    @AppStorage(SFTPTransferDisplay.storageKey) private var storedTransferDisplay = SFTPTransferDisplay.defaultMode.rawValue
     @AppStorage("sidebarWidth") private var width = 230.0
     @AppStorage("confirmMultilinePaste") private var confirmMultilinePaste=true
     @AppStorage("allowAgentForwarding") private var agentForwarding=false
@@ -415,6 +416,12 @@ struct SettingsView: View {
                 }
             }
             FormRow("Download Limit") {FormChoice(title:"Download Limit Per Batch",selection:$sftpMaxDownloadGiB,options:[1,10,50,100,500,1024].map{($0,"\($0) GiB per batch")})}
+            FormRow("Transfer Display") {
+                FormTransferDisplaySwitch(selection: Binding(
+                    get: { SFTPTransferDisplay(stored: storedTransferDisplay) },
+                    set: { storedTransferDisplay = $0.rawValue }))
+            }
+            Text(SFTPTransferDisplay(stored: storedTransferDisplay).explanation).font(.caption).foregroundStyle(.secondary)
             Text("Transfers never overwrite an existing destination. Remote deletion is permanent and limited to files and empty folders.").font(.callout).foregroundStyle(.secondary)
         case "Import & Export":
             if format == .csv {
