@@ -46,6 +46,7 @@ final class FileWorkspace: ObservableObject {
     }
     @Published var unlockCancelled=false
     @Published private(set) var lifecycle = SFTPConnectionLifecycle()
+    @Published private(set) var connectionDuration = ConnectionDuration()
     var connected: Bool { lifecycle.connected }
     var reconnectAvailable: Bool { lifecycle.reconnectAvailable }
     var previousConnectionClosing: Bool { retiringProcess != nil || workerDraining }
@@ -165,7 +166,7 @@ final class FileWorkspace: ObservableObject {
             try proc.run()
             let connection=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);client=connection
             queue.async{[weak self] in
-                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current,self.lifecycle.ready() else{return};self.remotePath=path;self.remote=self.rows(entries);self.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
+                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current,self.lifecycle.ready() else{return};self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.remotePath=path;self.remote=self.rows(entries);self.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
                 catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;if let event=DiagnosticEvent.sshError(detail){self.record(event,.error)};self.stop(failed:true);self.status="Connection Failed";self.record(.sftpFailed,.error);self.connectionFailure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
             }
         }catch{finishConnectionError(error)}
@@ -194,7 +195,7 @@ final class FileWorkspace: ObservableObject {
                 self.workerDraining=false
             }
         }
-        lifecycle.end(failed:failed);status="Disconnected"
+        connectionDuration.reset();lifecycle.end(failed:failed);status="Disconnected"
     }
     func dismissTransferNotice(){
         transferNotice=nil
@@ -302,7 +303,7 @@ struct SFTPWorkspaceView:View {
         .onChange(of:noticeDetail){_,_ in showNoticeDetails=false}
         .onChange(of:model.lifecycle.phase){_,phase in
             if phase == .disconnected || phase == .failed {
-                if actionRemote || action == "upload" || action == "download" {action=nil}
+                if actionRemote {action=nil}
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .portlaneUpload)) { note in
@@ -374,10 +375,10 @@ struct SFTPWorkspaceView:View {
         }
     }
     private func selected(_ remote:Bool)->[FileRow]{let ids=remote ? model.remoteSelection:model.localSelection;return (remote ? model.remote:model.local).filter{ids.contains($0.id) && (hidden || !$0.name.hasPrefix("."))}}
-    private func requestTransfer(_ upload:Bool){guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};actionRemote=upload;actionItems=items;action=upload ? "upload":"download"}
+    private func requestTransfer(_ upload:Bool){guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let items=selected(!upload);guard !items.isEmpty else{return};model.transfer(upload:upload,items:items)}
     private func request(_ remote:Bool,_ operation:String){guard action == nil,model.failure == nil,!model.busy,!model.previousConnectionClosing,(remote ? model.connected : !model.localLoading) else{return};actionRemote=remote;actionItems=selected(remote);actionName=operation=="rename" ? actionItems.first?.name ?? "":"";action=operation}
     private var operationSheet:some View{
-        VStack(alignment:.leading,spacing:14){Text(action == "mkdir" ? "New Folder" : action?.capitalized ?? "File Operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"Existing destination files will not be overwritten. Folder transfers may leave completed files if cancelled.")").fixedSize(horizontal:false,vertical:true)};PortlaneDialogActions(confirmTitle: action == "mkdir" ? "Create" : action == "rename" ? "Rename" : action == "delete" ? "Delete" : action == "upload" ? "Upload" : action == "download" ? "Download" : "Continue", destructive: action == "delete", defaultAction: action == "mkdir" || action == "rename", cancel: {action=nil}, confirm: {let op=action ?? "";action=nil;if op=="upload" || op=="download"{model.transfer(upload:op=="upload",items:actionItems)}else{model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)}})}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
+        VStack(alignment:.leading,spacing:14){Text(action == "mkdir" ? "New Folder" : action?.capitalized ?? "File Operation").font(.title2.weight(.semibold));if action=="mkdir" || action=="rename"{TextField("Name",text:$actionName).portlaneField()}else{Text("\(actionItems.count) selected item(s). \(action=="delete" ? (actionRemote ? "Remote deletion is permanent. Only empty directories can be removed.":"Local items will be moved to Trash."):"")").fixedSize(horizontal:false,vertical:true)};PortlaneDialogActions(confirmTitle: action == "mkdir" ? "Create" : action == "rename" ? "Rename" : action == "delete" ? "Delete" : "Continue", destructive: action == "delete", defaultAction: action == "mkdir" || action == "rename", cancel: {action=nil}, confirm: {guard let op=action,["mkdir","rename","delete"].contains(op) else{return};action=nil;model.edit(remote:actionRemote,operation:op,name:actionName,items:actionItems)})}.padding(22).frame(width:420).buttonStyle(PortlaneButtonStyle(height:34))
     }
     private func filePane(_ remote:Bool)->some View{
         let all=remote ? model.remote:model.local;let entries=all.filter{hidden || !$0.name.hasPrefix(".")};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || model.previousConnectionClosing || (remote ? !model.connected : model.localLoading)
@@ -388,13 +389,13 @@ struct SFTPWorkspaceView:View {
             ScrollView{LazyVStack(spacing:0){ForEach(entries){item in
                 HStack(spacing:6){PortlaneIcon(glyph:item.symbol,color:item.directory ? c.sage:c.muted);Text(item.name).lineLimit(1);Spacer(minLength:2);Text(item.sizeText).foregroundStyle(c.muted).frame(width:70,alignment:.trailing);Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(c.muted).lineLimit(1).frame(width:76,alignment:.trailing)}.font(.system(size:11)).padding(.horizontal,9).frame(height:27).background(selection.wrappedValue.contains(item.id) ? c.selection:Color.clear).contentShape(Rectangle())
                     .help("Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")").onTapGesture(count:2){if !disabled{model.enter(item,remote:remote)}}.onTapGesture{guard !disabled else{return};if NSEvent.modifierFlags.contains(.command){if selection.wrappedValue.contains(item.id){selection.wrappedValue.remove(item.id)}else{selection.wrappedValue.insert(item.id)}}else{selection.wrappedValue=[item.id]}}
-                    .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download…":"Upload…"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
+                    .contextMenu{Button("Open"){model.enter(item,remote:remote)}.disabled(disabled || (!item.directory && !item.symlink));Button("Rename…"){selection.wrappedValue=[item.id];request(remote,"rename")}.disabled(disabled);Button("Delete…",role:.destructive){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete")}.disabled(disabled);Button(remote ? "Download":"Upload"){if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote)}.disabled(model.busy || model.localLoading || !model.connected)}
                     .onDrag{let payload="portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())";return NSItemProvider(object:payload as NSString)}
             }}}.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack{Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.horizontal,7).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
                 .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
         }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in
-            guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name}) else{return};actionItems=[item];actionRemote=remote;action=remote ? "upload":"download"}};return true
+            guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};let localPath=model.localPath,remotePath=model.remotePath;_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,model.localPath==localPath,model.remotePath==remotePath else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name && (hidden || !$0.name.hasPrefix("."))}) else{return};model.transfer(upload:remote,items:[item])}};return true
         }
     }
 }

@@ -203,7 +203,7 @@ final class PasswordBroker {
     // It executes locally after successful authentication; no remote output is parsed.
     func arguments(_ base:[String],helper:String)->[String] {
         guard onAuthenticated != nil else{return base}
-        return ["-o","PermitLocalCommand=yes","-o","LocalCommand=\"$SSH_ASKPASS\" --portlane-password-accepted --local-command","-o","EnableEscapeCommandline=no","-o","NumberOfPasswordPrompts=3","-o","PreferredAuthentications=password","-o","PasswordAuthentication=yes","-o","KbdInteractiveAuthentication=no","-o","GSSAPIAuthentication=no","-o","HostbasedAuthentication=no"]+base
+        return ["-o","PermitLocalCommand=yes","-o","LocalCommand="+SSHConnectionMarker.passwordAcceptedCommand,"-o","EnableEscapeCommandline=no","-o","NumberOfPasswordPrompts=3","-o","PreferredAuthentications=password","-o","PasswordAuthentication=yes","-o","KbdInteractiveAuthentication=no","-o","GSSAPIAuthentication=no","-o","HostbasedAuthentication=no"]+base
     }
     static func request(path: String, token: String, prompt: String) -> String? {
         guard var address = try? unixAddress(path) else { return nil }

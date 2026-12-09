@@ -54,7 +54,9 @@ final class NewFeaturesTests:XCTestCase {
         func attrs(_ id:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(UInt64(payload.count));$0.u32(0o100600)}}
         var responses=attrs(1);responses += frame{$0.byte(102);$0.u32(2);$0.blob(Data([7]))};responses += attrs(3);responses += frame{$0.byte(103);$0.u32(4);$0.blob(payload)};responses += status(5,1);responses += status(6,0)
         try withClient(responses){client,folder in let output=folder.appendingPathComponent("download");try client.download("/remote",to:output,cancel:{false},progress:{_ in});XCTAssertEqual(try Data(contentsOf:output),payload)}
-        try withClient(responses){client,folder in let output=folder.appendingPathComponent("download");let previous=Data("existing".utf8);try previous.write(to:output);XCTAssertThrowsError(try client.download("/remote",to:output,cancel:{false},progress:{_ in}));XCTAssertEqual(try Data(contentsOf:output),previous)}
+        try withClient(responses+attrs(7)){client,folder in let output=folder.appendingPathComponent("download");let previous=Data("existing".utf8);try previous.write(to:output);XCTAssertThrowsError(try client.download("/remote",to:output,cancel:{false},progress:{_ in})) { error in
+            guard case SFTPError.destinationExists = error else { return XCTFail("Expected a destination conflict, got \(error)") }
+        };XCTAssertEqual(try Data(contentsOf:output),previous);XCTAssertTrue(try client.stat("/another").regular)}
     }
     func testSFTPUploadAndCancellation() throws {
         func attrs(_ id:UInt32,_ size:UInt64,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(size);$0.u32(mode)}}
@@ -108,9 +110,13 @@ final class NewFeaturesTests:XCTestCase {
     }
     func testSFTPUploadRefusesExistingDestination()throws {
         func attrs(_ id:UInt32,_ mode:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(4);$0.u32(mode)}}
-        try withClient(attrs(1,0o40700)+attrs(2,0o100600)){client,folder in
+        try withClient(attrs(1,0o40700)+attrs(2,0o100600)+attrs(3,0o40700)){client,folder in
             let file=folder.appendingPathComponent("input");try Data([1]).write(to:file)
-            XCTAssertThrowsError(try client.upload(file,to:"/remote",cancel:{false},progress:{_ in XCTFail()})){XCTAssertTrue($0.localizedDescription.contains("already exists"))}
+            XCTAssertThrowsError(try client.upload(file,to:"/remote",cancel:{false},progress:{_ in XCTFail()})){
+                guard case SFTPError.destinationExists = $0 else {return XCTFail("Expected a destination conflict, got \($0)")}
+                XCTAssertTrue($0.localizedDescription.contains("already exists"))
+            }
+            XCTAssertTrue(try client.stat("/").directory)
         }
     }
     func testSFTPUploadDoesNotPublishWrongSize()throws {

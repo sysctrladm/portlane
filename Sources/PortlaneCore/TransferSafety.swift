@@ -20,7 +20,10 @@ public final class TransferDirectory {
     public static func validate(_ name:String)throws { _ = try SFTPClient.child("/",name) }
     public func child(_ name:String,create:Bool=false)throws->TransferDirectory {
         try Self.validate(name)
-        if create && mkdirat(descriptor,name,0o700) != 0 {throw SFTPError.protocolError("Cannot exclusively create destination folder.")}
+        if create && mkdirat(descriptor,name,0o700) != 0 {
+            if errno == EEXIST { throw SFTPError.destinationExists }
+            throw SFTPError.protocolError("Cannot exclusively create destination folder.")
+        }
         let fd=openat(descriptor,name,O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd>=0 else {throw SFTPError.protocolError("Local folder changed or is a symbolic link.")}
         return TransferDirectory(descriptor:fd)
@@ -63,7 +66,10 @@ public final class TransferDirectory {
     }
     public func publish(_ temporary:String,to name:String)throws {
         try Self.validate(temporary);try Self.validate(name)
-        guard linkat(descriptor,temporary,descriptor,name,0)==0 else {throw SFTPError.protocolError("Cannot publish download without replacing an existing file.")}
+        guard linkat(descriptor,temporary,descriptor,name,0)==0 else {
+            if errno == EEXIST { throw SFTPError.destinationExists }
+            throw SFTPError.protocolError("Cannot publish download without replacing an existing file.")
+        }
     }
     public func removeTemporary(_ name:String) {if (try? Self.validate(name)) != nil {_ = unlinkat(descriptor,name,0)}}
 }

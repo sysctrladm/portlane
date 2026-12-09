@@ -17,8 +17,8 @@ public struct SFTPEntry: Identifiable, Equatable {
     public init(name:String,size:UInt64?,mode:UInt32?,modified:Date?) { self.name=name; self.size=size; self.mode=mode; self.modified=modified }
 }
 public enum SFTPError: LocalizedError {
-    case protocolError(String), status(UInt32,String), cancelled
-    public var errorDescription: String? { switch self { case .protocolError(let message):return message; case .status(let code,let message):return "SFTP \(code): \(message)"; case .cancelled:return "Transfer cancelled." } }
+    case protocolError(String), status(UInt32,String), cancelled, destinationExists
+    public var errorDescription: String? { switch self { case .protocolError(let message):return message; case .status(let code,let message):return "SFTP \(code): \(message)"; case .cancelled:return "Transfer cancelled."; case .destinationExists:return "Destination already exists. Existing files are not overwritten." } }
 }
 public struct SFTPBuffer {
     public var data = Data(); private var offset = 0
@@ -143,7 +143,7 @@ public final class SFTPClient {
         try TransferDirectory.validate(destination)
         let root=parent.isEmpty ? "." : parent
         guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed or is a symbolic link.")}
-        do { _ = try stat(remote);throw SFTPError.protocolError("Remote destination already exists.") }
+        do { _ = try stat(remote);throw SFTPError.destinationExists }
         catch SFTPError.status(let code,_) where code==2 { /* absent */ }
         if cancel(){throw SFTPError.cancelled}
         let temporary=try Self.child(root,".portlane-\(UUID().uuidString).part")

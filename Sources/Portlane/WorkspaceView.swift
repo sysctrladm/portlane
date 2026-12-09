@@ -104,7 +104,11 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Settings").onHover { settingsHover = $0 }
                 Rectangle().fill(c.border).frame(width:1,height:16)
                 ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
-                Spacer()
+                if let session = state.selectedSession {
+                    Rectangle().fill(c.border).frame(width:1,height:12)
+                    SessionFooterStatus(session:session,c:c).layoutPriority(0)
+                }
+                Spacer(minLength:4)
                 Text("\(state.panes.flatMap(\.sessions).count) \(state.panes.flatMap(\.sessions).count == 1 ? "Session" : "Sessions")").font(.system(size:10)).foregroundStyle(c.muted)
                 Rectangle().fill(c.border).frame(width:1,height:12)
                 Text("UTF-8").font(.system(size:10)).foregroundStyle(c.muted).padding(.trailing,10)
@@ -621,5 +625,34 @@ struct SessionContent: View {
                 }.padding(.horizontal,8).frame(height:28).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
             }
         }.background(c.terminal).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+    }
+}
+
+// Only the selected status strip redraws every second, not the workspace or terminal.
+private struct SessionFooterStatus: View {
+    @ObservedObject var session: Session
+    let c: Chrome
+    private var statusColor: Color {
+        switch session.footerPhase {
+        case .connected: return uiColor(c.light ? "18765E" : "54DFBB")
+        case .opening, .pending: return c.amber
+        case .failed: return c.red
+        case .running: return session.host == nil ? c.green : c.muted
+        case .disconnected: return c.muted
+        }
+    }
+    var body: some View {
+        HStack(spacing:6) {
+            Circle().fill(statusColor).frame(width:6,height:6).accessibilityHidden(true)
+            Text(session.footerIdentity).foregroundStyle(c.text).lineLimit(1).truncationMode(.middle)
+            if session.footerPhase == .connected, session.footerDuration.startedAt != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text("Connected " + (session.footerDuration.display(at:ProcessInfo.processInfo.systemUptime) ?? ""))
+                        .monospacedDigit().foregroundStyle(c.muted).fixedSize()
+                }
+            } else {
+                Text(session.footerPhase.title).foregroundStyle(c.muted).lineLimit(1)
+            }
+        }.font(.system(size:10)).lineLimit(1).help(session.title)
     }
 }

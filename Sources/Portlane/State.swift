@@ -12,6 +12,52 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     var savedProfile = false
     var isSerial: Bool { host?.serial != nil }
     @Published private(set) var serialReady = false
+    @Published private(set) var connectionDuration = ConnectionDuration()
+    private var sshReadyDirectory: String?
+    private var sshReadyTimer: Timer?
+    var footerPhase: SessionPhase {
+        if host != nil, !isSFTP, !isSerial, phase == .running {
+            if connectionDuration.startedAt != nil { return .connected }
+            return sshReadyDirectory == nil ? .running : .opening
+        }
+        return phase
+    }
+    var footerDuration: ConnectionDuration { files?.connectionDuration ?? connectionDuration }
+    var footerIdentity: String {
+        guard let host else { return "Local Terminal" }
+        if isSerial { return host.name }
+        return host.username.isEmpty ? host.address : "\(host.username)@\(host.address)"
+    }
+    private func cleanSSHMarker() {
+        sshReadyTimer?.invalidate(); sshReadyTimer = nil
+        if let directory = sshReadyDirectory { try? FileManager.default.removeItem(atPath: directory) }
+        sshReadyDirectory = nil
+    }
+    // The marker is created by an explicit, fixed OpenSSH LocalCommand after
+    // authentication, not by recognizing potentially spoofed terminal output.
+    private func observeSSHAuthentication(_ arguments: [String]) -> [String] {
+        var template = Array("/tmp/portlane-ready.XXXXXXXX".utf8CString)
+        guard let directory = template.withUnsafeMutableBufferPointer({ buffer -> String? in
+            guard let base = buffer.baseAddress, let result = mkdtemp(base) else { return nil }
+            return String(cString: result)
+        }) else { return arguments }
+        let marker = directory + "/ready"
+        guard let configured = SSHConnectionMarker.arguments(arguments, markerPath: marker) else {
+            try? FileManager.default.removeItem(atPath: directory)
+            return arguments
+        }
+        sshReadyDirectory = directory
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] timer in
+            guard let self, !self.ended else { timer.invalidate(); return }
+            if FileManager.default.fileExists(atPath: marker) {
+                self.connectionDuration.markConnected(at: ProcessInfo.processInfo.systemUptime)
+                self.cleanSSHMarker()
+            }
+        }
+        sshReadyTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        return configured
+    }
     private var serialDirectory: String?
     private var serialTimer: Timer?
     private var serialTerminationPending=false
@@ -35,7 +81,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         serialTimer=Timer.scheduledTimer(withTimeInterval:0.15,repeats:true){[weak self] timer in
             guard let self else {timer.invalidate();return}
             if self.ended {timer.invalidate();return}
-            if FileManager.default.fileExists(atPath:directory+"/ready") {self.serialReady=true;timer.invalidate();self.serialTimer=nil;self.record(.serialConnected)}
+            if FileManager.default.fileExists(atPath:directory+"/ready") {self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.serialReady=true;timer.invalidate();self.serialTimer=nil;self.record(.serialConnected)}
         }
     }
     private let allowSavedPassword: Bool
@@ -153,7 +199,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                         if credentialEpoch != nil && (!trustStillStandard || !configured.contains(where:{$0.hasPrefix("KnownHostsCommand=")})) {
                             self.broker?.stop();self.broker=nil;self.startupError="SSH trust configuration changed. Reconnect and retry.";self.ended=true;self.record(.sshStartFailed,.error);return
                         }
-                        self.record(.sshStarted);self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:configured,environment:environment,currentDirectory:NSHomeDirectory())
+                        let observed = self.observeSSHAuthentication(configured)
+                        self.record(.sshStarted);self.processLaunched=true;self.terminal.startProcess(executable:"/usr/bin/ssh",args:observed,environment:environment,currentDirectory:NSHomeDirectory())
                     }
                 }
             } catch {
@@ -161,13 +208,13 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 if (error as? VaultUnlockError) == .cancelled {cancelled=true} else {startupError = error.localizedDescription;record(.sshStartFailed,.error)}; ended = true
             }
     }
-    func stop() { files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
+    func stop() { cleanSSHMarker(); connectionDuration.reset(); files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
     func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     private var lastResizeLog: TimeInterval = -.infinity
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { let now=ProcessInfo.processInfo.systemUptime;guard now-lastResizeLog >= 0.25 else{return};lastResizeLog=now;record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
-    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
+    func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
         if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; self.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
 struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }

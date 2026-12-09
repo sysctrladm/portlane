@@ -49,11 +49,11 @@ private struct SFTPCommands: Commands {
     private var files: FileWorkspace? { workspaceFocused == true ? state.selectedSession?.files : nil }
     var body: some Commands {
         CommandMenu("SFTP") {
-            Button("Upload Selected Items…") {
+            Button("Upload Selected Items") {
                 if let files { NotificationCenter.default.post(name: .portlaneUpload, object: files) }
             }.keyboardShortcut(ShortcutPreferences(stored: storedShortcuts).binding(for: .upload).keyboardShortcut)
                 .disabled(files.map { !$0.connected || $0.busy || $0.localLoading || $0.localSelection.isEmpty } ?? true)
-            Button("Download Selected Items…") {
+            Button("Download Selected Items") {
                 if let files { NotificationCenter.default.post(name: .portlaneDownload, object: files) }
             }.keyboardShortcut(ShortcutPreferences(stored: storedShortcuts).binding(for: .download).keyboardShortcut)
                 .disabled(files.map { !$0.connected || $0.busy || $0.localLoading || $0.remoteSelection.isEmpty } ?? true)
