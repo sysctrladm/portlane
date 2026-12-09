@@ -71,12 +71,16 @@ private final class ModalResultBox: @unchecked Sendable {
 
 private final class DialogSurface: NSView {
     override var isFlipped: Bool { true }
+    var acceptsDialogFocus = false
+    override var acceptsFirstResponder: Bool { acceptsDialogFocus }
 }
 
 /// A destructive prompt deliberately routes bare Return, Enter and Escape to
 /// Cancel. Space still activates an explicitly keyboard-focused button.
 @MainActor private final class PortlaneDialogPanel: NSPanel {
     var safeCancel: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
     override func sendEvent(_ event: NSEvent) {
         if let safeCancel, event.type == .keyDown,
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
@@ -115,6 +119,7 @@ private final class DialogSurface: NSView {
     private var fingerprintSeparator: NSView?
     private var busy = false
     private var finished = false
+    private var explicitlyAccepted = false
     private var errorMessage = ""
     private let width: CGFloat
     private var padding: CGFloat { sectionLayout ? PortlaneDialogMetrics.horizontalPadding : 22 }
@@ -127,13 +132,13 @@ private final class DialogSurface: NSView {
         width = sectionLayout ? PortlaneDialogMetrics.width : 460
         light = UserDefaults.standard.bool(forKey: "lightTheme")
         panel = PortlaneDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 240),
-                        styleMask: [.titled], backing: .buffered, defer: false)
+                        styleMask: sectionLayout ? [.borderless] : [.titled], backing: .buffered, defer: false)
         heading = NSTextField(wrappingLabelWithString: title)
         self.detail = NSTextField(wrappingLabelWithString: detail)
         confirm = NSButton(title: action, target: nil, action: nil)
         cancel = hasCancel ? NSButton(title: "Cancel", target: nil, action: nil) : nil
         super.init()
-        panel.title = "Portlane"
+        panel.title = sectionLayout ? title : "Portlane"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.worksWhenModal = true
@@ -143,6 +148,19 @@ private final class DialogSurface: NSView {
         panel.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         panel.contentView = surface
+        if sectionLayout {
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            surface.wantsLayer = true
+            surface.layer?.cornerRadius = 14
+            surface.layer?.masksToBounds = true
+            panel.appearance?.performAsCurrentDrawingAppearance {
+                surface.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                surface.layer?.borderWidth = 0.5
+                surface.layer?.borderColor = NSColor.separatorColor.cgColor
+            }
+        }
         panel.autorecalculatesKeyViewLoop = false
         heading.font = .systemFont(ofSize: PortlaneDialogMetrics.titleSize, weight: .semibold)
         if sectionLayout { self.detail.textColor = .secondaryLabelColor }
@@ -215,7 +233,14 @@ private final class DialogSurface: NSView {
         }
         let keyViews: [NSView] = inputs.map { $0 as NSView } + (fingerprint.map { [$0 as NSView] } ?? []) + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
         for i in keyViews.indices { keyViews[i].nextKeyView = keyViews[(i + 1) % keyViews.count] }
-        panel.initialFirstResponder = inputs.first.map { $0 as NSView } ?? (cancel.map { $0 as NSView } ?? confirm)
+        // Avoid initial system focus ring while preserving keyboard traversal.
+        if destructive && inputs.isEmpty && cancel != nil {
+            surface.acceptsDialogFocus = true
+            surface.nextKeyView = cancel
+            panel.initialFirstResponder = surface
+        } else {
+            panel.initialFirstResponder = inputs.first.map { $0 as NSView } ?? (cancel.map { $0 as NSView } ?? confirm)
+        }
         layout()
         updateActions()
     }
@@ -328,7 +353,8 @@ private final class DialogSurface: NSView {
         _ = panel.makeFirstResponder(nil)
         inputs.forEach { $0.stringValue = "" }
         panel.orderOut(nil); panel.close()
-        return result == .OK
+        // A system modal response by itself is not explicit consent.
+        return explicitlyAccepted && result == .OK
     }
     private func highlightField(_ input: NSSecureTextField?) {
         for i in inputs.indices { inputSurfaces[i].layer?.borderColor = (inputs[i] === input ? focusColor : fieldBorder).cgColor }
@@ -406,6 +432,7 @@ private final class DialogSurface: NSView {
     @objc private func reject(_ sender: Any?) { if !busy { finish(false) } }
     private func finish(_ accepted: Bool) {
         guard !finished else { return }
+        explicitlyAccepted = accepted
         finished = true
         NSApplication.shared.stopModal(withCode: accepted ? .OK : .cancel)
     }

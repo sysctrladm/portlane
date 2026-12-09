@@ -25,3 +25,40 @@ final class WorkspaceExitRiskTests: XCTestCase {
         XCTAssertEqual(risk.transferCount, 1)
     }
 }
+
+final class ExitConfirmationGateTests: XCTestCase {
+    func testCancelNeverAuthorizesQuitAndCanRetry() {
+        var gate = ExitConfirmationGate()
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+        XCTAssertFalse(gate.complete(confirmed: false))
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+    }
+    func testRepeatedRequestsDeniedEvenIfRiskChangesDuringPrompt() {
+        var gate = ExitConfirmationGate()
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .deny)
+        XCTAssertEqual(gate.request(requiresConfirmation: false, modalAvailable: true), .deny)
+        XCTAssertFalse(gate.complete(confirmed: false))
+    }
+    func testExplicitApprovalConsumedExactlyOnce() {
+        var gate = ExitConfirmationGate()
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+        XCTAssertTrue(gate.complete(confirmed: true))
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .allow)
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+    }
+    func testStaleApprovalIgnoredAndResetRevokesAuthorization() {
+        var gate = ExitConfirmationGate()
+        XCTAssertFalse(gate.complete(confirmed: true))
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+        XCTAssertTrue(gate.complete(confirmed: true))
+        gate.reset()
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: true), .ask)
+    }
+    func testExistingModalDeniesAndIdleQuitRemainsImmediate() {
+        var gate = ExitConfirmationGate()
+        XCTAssertEqual(gate.request(requiresConfirmation: false, modalAvailable: false), .deny)
+        XCTAssertEqual(gate.request(requiresConfirmation: true, modalAvailable: false), .deny)
+        XCTAssertEqual(gate.request(requiresConfirmation: false, modalAvailable: true), .allow)
+    }
+}

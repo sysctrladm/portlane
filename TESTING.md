@@ -1,6 +1,6 @@
-# Portlane 0.2.35 testing
+# Portlane 0.2.36 testing
 
-## Current release acceptance (build 47)
+## Current release acceptance (build 48)
 
 - In both themes, trigger Quit using Cmd-Q and the main close button with active sessions or file transfers. Verify a Portlane-styled native modal instead of NSAlert: title, two separators, explanatory text, neutral Cancel, red Quit Portlane. Repeat with a non-mint accent: the destructive action must remain red. Return/Enter and Escape cancel; deliberate activation of Quit closes the application once. Verify no prompt when no active work exists, and no stacked prompt over an open dialog. Test centered placement, fullscreen, and a Settings child window open.
 - Close an active and inactive tab using its close button, Cmd-W, and context menu; close a pane using its toolbar action. Confirm matching header/body/footer layout, red Close Tab/Close Pane, neutral Cancel, keyboard cancellation and exact-target behavior. Cancel preserves sessions and pane structure. Clear Logs and other shared confirmation sheets should retain their existing action roles while matching the new spacing and separators.
@@ -11,7 +11,7 @@
 - Run `bash Scripts/remove-retired-assets.sh --check` and confirm only Onyx branding source assets remain. Build from the original release baseline plus the update and cleanup script. Inspect the built bundle: AppIcon.icns is generated from Onyx and Onyx.png is the only application-icon PNG. No old icon selector in Appearance. Check Dock, Finder, app switcher, About, vault unlock and SSH/host-key prompts after replacing the old app. Old icon preferences must not reappear after restore/reset; other settings and existing credentials remain untouched.
 - Open two split panes with local, SSH, serial and SFTP sessions. With an active transfer (use disposable files), click the main red close button, use File → Close Window, then Cmd-Q separately. Each action should show one native confirmation; Cancel/Return keeps the same workspace and sessions, and confirming Quit exits once. Test with only disconnected/failed tabs and with no tabs: no unnecessary exit dialog. Attempt exit during an existing sheet; it must not stack another prompt. Confirm native window delegate callbacks, Settings child panel ordering and stored window size remain intact.
 - Re-run the v0.2.29 tab/pane close acceptance: the first click must target the correct tab, Cancel must preserve it, and confirmation must not close newly added tabs. Verify shortcuts, reconnection, serial, vault/Touch ID, SFTP operations, diagnostics and the v0.2.31–0.2.32 window behavior.
-- Export a diagnostic report and inspect `system-info.json`: version 0.2.35, build 47, macOS and architecture. No stale hardcoded version or additional private data.
+- Export a diagnostic report and inspect `system-info.json`: version 0.2.36, build 48, macOS and architecture. No stale hardcoded version or additional private data.
 - CI: prepare pinned Lucide 0.468.0 and run the native renderer self-test. Download `Portlane-Lucide-Vendor` from that trusted run, extract into Vendor/Lucide and exercise `bash Scripts/prepare-lucide.sh` without npm/PyPI access. Check that the generated source and license match the artifact and that tampered/stale manifest files fail before compilation. The original source ZIP does not contain the artifact yet. Verify universal binary, signature, DMG and release. 
 - Native macOS type checking and GUI acceptance are required before calling this release stable. The Linux tests cannot exercise AppKit or SwiftUI.
 
@@ -400,3 +400,9 @@ Linux Swift core suite: 222 tests executed, 220 passed, two OpenSSH-dependent sk
 ### Local v0.2.35 verification record
 
 Linux Swift core suite: 222 tests executed, 220 passed, two OpenSSH-dependent skips, zero failures. This covers existing workspace close identity/selection, exit risk and vault logic, not the native dialog rendering or keyboard event dispatch. The macOS application target must be compiled and the above native acceptance scenarios exercised on macOS.
+
+### v0.2.36 native acceptance
+
+- Start a local or SSH session, press Cmd-Q, click Cancel. Confirm the app and session remain open and usable. Repeat via Return, Escape and the main window close control. Reopen quit and click the red Quit Portlane button; confirm only that action quits. Repeat with an active SFTP transfer.
+- Confirm Unlock Vault, Close Tab, Close Pane and Quit Portlane have no separate Portlane title bar in both themes. Confirm the password field accepts keyboard input and Touch ID still works; Tab navigation reveals keyboard focus and Return/Escape cancel destructive prompts.
+- Confirm a quit request while another modal is visible cannot terminate the app or open another confirmation.

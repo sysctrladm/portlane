@@ -1,4 +1,4 @@
-# Portlane 0.2.35 — Dialog Polish
+# Portlane 0.2.36 — Dialog Consistency & Quit Safety
 
 Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, account or local development tools required for end users. macOS 14+, target universal Apple Silicon / Intel. Development preview: native build and runtime acceptance are still required.
 
@@ -7,11 +7,11 @@ Native macOS SSH, serial console and graphical SFTP client. No AI, telemetry, ac
 The GitHub Actions workflow builds on macOS, runs Swift tests, a virtual serial transport test and the password-helper self-test, builds both architectures, verifies the universal binary, ad-hoc signs it and uploads the verified DMG as the only release asset. The native icon review gallery is a separate CI artifact. Use the existing `sysctrladm/portlane` repository. From its local working tree:
 
 ```sh
-unzip -o ~/Downloads/Portlane-v0.2.35-update.zip
+unzip -o ~/Downloads/Portlane-v0.2.36-update.zip
 bash Scripts/remove-retired-assets.sh
 git status
 git add -A
-git commit -m "Portlane v0.2.35 - Consistent dialogs and red close actions"
+git commit -m "Portlane v0.2.36 - Titleless dialogs and quit safety"
 git push origin main
 ```
 
@@ -272,3 +272,7 @@ Portlane uses `/usr/bin/ssh` for terminal and SFTP subsystem sessions. Existing 
 Quit Portlane now uses the app-owned native AppKit modal rather than the system NSAlert. Quit, Close Tab and Close Pane use a matching 440-point content layout with a title, separators, explanatory text, a neutral Cancel button and the shared red destructive action. Native window/sheet presentation is retained. Return or Escape cancels the destructive confirmation; explicit activation of the red button confirms. Session and transfer risk checks, tab identity validation and shutdown behavior are unchanged. Other shared confirmation dialogs, including Clear Logs, use the same section layout and existing action roles.
 
 Unlock Vault uses the same content width and section geometry, without an in-content app logo. The visible Master Password label sits above the secure field, with the original optional Touch ID action on its right. The selected accent (mint by default) remains the unlock action color. Existing secure field alignment, keyboard navigation, validation, asynchronous vault work, error recovery and biometric authentication are retained. The other multi-field vault forms retain their original content layouts.
+
+## v0.2.36 — Dialog Consistency & Quit Safety (build 48)
+
+Shared confirmation and vault-unlock panels are titleless, with a matching window surface, secure keyboard focus and the existing action colors. Quit now rejects the original termination request before showing the dialog. Only explicit approval issues a fresh one-shot authorized quit request; Cancel, Return, Escape and unsolicited modal responses cannot authorize exit. Native macOS GUI acceptance is required to verify these paths.

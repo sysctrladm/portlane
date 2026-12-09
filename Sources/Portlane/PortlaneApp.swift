@@ -6,19 +6,30 @@ import PortlaneCore
 final class AppDelegate:NSObject,NSApplicationDelegate {
     weak var state:AppState?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { true }
-    private var confirmingExit = false
+    private var exitConfirmation = ExitConfirmationGate()
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !confirmingExit else { return .terminateCancel }
-        guard let risk = state?.exitRisk, risk.requiresConfirmation else { return .terminateNow }
-        // Do not open a second modal over a credential or transfer dialog.
-        guard sender.modalWindow == nil, !sender.windows.contains(where: { $0.attachedSheet != nil }) else {
-            NSSound.beep(); return .terminateCancel
+        let risk = state?.exitRisk
+        let modalAvailable = sender.modalWindow == nil && !sender.windows.contains(where: { $0.attachedSheet != nil })
+        switch exitConfirmation.request(requiresConfirmation: risk?.requiresConfirmation == true, modalAvailable: modalAvailable) {
+        case .allow: return .terminateNow
+        case .deny: return .terminateCancel
+        case .ask:
+            guard let risk else { exitConfirmation.reset(); return .terminateCancel }
+            // Reject the original request before opening a modal. Only explicit
+            // approval can authorize a fresh termination request.
+            DispatchQueue.main.async { [weak self, weak sender] in
+                guard let self, let sender else { self?.exitConfirmation.reset(); return }
+                guard sender.modalWindow == nil, !sender.windows.contains(where: { $0.attachedSheet != nil }) else {
+                    self.exitConfirmation.reset(); return
+                }
+                let accepted = PortlaneModal.confirm(title: "Quit Portlane?", message: risk.message,
+                                                     action: "Quit Portlane", destructive: true)
+                guard self.exitConfirmation.complete(confirmed: accepted) else { return }
+                defer { self.exitConfirmation.reset() }
+                sender.terminate(nil)
+            }
+            return .terminateCancel
         }
-        confirmingExit = true
-        defer { confirmingExit = false }
-        let accepted = PortlaneModal.confirm(title: "Quit Portlane?", message: risk.message,
-                                             action: "Quit Portlane", destructive: true)
-        return accepted ? .terminateNow : .terminateCancel
     }
     func applicationWillTerminate(_ notification:Notification){state?.stopAll();LocalVault.shared.lock()}
 }

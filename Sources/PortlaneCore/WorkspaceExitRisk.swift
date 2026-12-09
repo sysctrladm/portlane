@@ -27,3 +27,29 @@ public struct WorkspaceExitRisk: Equatable {
             + (transferCount > 0 ? " \(transfers) Quitting may interrupt these transfers." : "")
     }
 }
+
+/// The original quit request is denied until the user explicitly approves a new one.
+public struct ExitConfirmationGate {
+    public enum Decision: Equatable { case allow, deny, ask }
+    private enum Phase { case idle, prompting, approved }
+    private var phase: Phase = .idle
+    public init() {}
+    public mutating func request(requiresConfirmation: Bool, modalAvailable: Bool) -> Decision {
+        switch phase {
+        case .approved:
+            phase = .idle; return .allow
+        case .prompting:
+            return .deny
+        case .idle:
+            guard modalAvailable else { return .deny }
+            guard requiresConfirmation else { return .allow }
+            phase = .prompting; return .ask
+        }
+    }
+    @discardableResult public mutating func complete(confirmed: Bool) -> Bool {
+        guard phase == .prompting else { return false }
+        phase = confirmed ? .approved : .idle
+        return confirmed
+    }
+    public mutating func reset() { phase = .idle }
+}
