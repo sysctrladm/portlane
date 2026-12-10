@@ -102,8 +102,8 @@ private struct ShortcutEditor: View {
     private var conflict: ShortcutAction? { preferences.conflict(for: draft, excluding: action) }
     private var invalid: String? { recordingError ?? draft.validationError }
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            Text(restore ? "Restore Default?" : "Change Shortcut").font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: PortlanePopupDesign.spacing) {
+            PortlanePopupHeader(restore ? "Restore Default" : "Change Shortcut")
             Text(action.title).foregroundStyle(.secondary)
             Text(draft.display).font(.system(size: 22, weight: .medium, design: .monospaced))
                 .foregroundStyle(uiColor(accent)).frame(maxWidth: .infinity).frame(height: 70)
@@ -128,7 +128,7 @@ private struct ShortcutEditor: View {
             PortlaneDialogActions(confirmTitle: conflict == nil ? (restore ? "Restore" : "Save") : "Reassign", enabled: invalid == nil,
                                   defaultAction: false, cancel: { dismiss() }, confirm: save)
         }
-        .padding(22).frame(width: 450)
+        .padding(PortlanePopupDesign.padding).frame(width: 450)
         .background {
             if !restore {
                 ShortcutCaptureView(onRecord: { value in

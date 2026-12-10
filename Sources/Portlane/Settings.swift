@@ -75,8 +75,7 @@ struct HostEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(original.name.isEmpty ? (host.serial == nil ? "New SSH Host" : "New Serial Connection") : (host.serial == nil ? "Edit SSH Host" : "Edit Serial Connection"))
-                .font(.title2.weight(.semibold))
+            PortlanePopupHeader(original.name.isEmpty ? (host.serial == nil ? "New SSH Host" : "New Serial Connection") : (host.serial == nil ? "Edit SSH Host" : "Edit Serial Connection"))
                 .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 14)
             ScrollView {
                 editorContent.padding(.horizontal, 22).padding(.bottom, 12)
@@ -88,6 +87,7 @@ struct HostEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 22).padding(.top, 6)
             }
+            PortlaneSurfaceDivider().padding(.horizontal, 22)
             editorActions.padding(22)
         }
         .frame(width: 600, height: 630)
@@ -359,7 +359,7 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $managingTrustedHosts) { TrustedHostsView() }
-        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:12){Text("Review Imported Hosts").font(.title2);Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(20).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34)).portlaneSheetSurface()}}
+        .sheet(isPresented:$preview){if let data=incoming{VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("Review Imported Hosts");Text("\(data.hosts.count) hosts · \(data.folders.count) folders").foregroundStyle(.secondary);List(data.hosts){h in HStack{VStack(alignment:.leading){Text(h.name);Text(h.fingerprint).font(.caption).foregroundStyle(.secondary)};Spacer();if state.workspace.hosts.contains(where:{$0.fingerprint==h.fingerprint}){Text("Duplicate").font(.caption).foregroundStyle(.secondary)}}};Toggle("Replace Existing Matching Connections",isOn:$replace).toggleStyle(PortlaneCheckboxStyle());Text("Duplicates match SSH endpoints or serial device and configuration. Otherwise existing hosts are kept. No passwords or private key contents are imported.").font(.caption).foregroundStyle(.secondary);PortlaneSurfaceDivider();PortlaneDialogActions(confirmTitle: "Import", cancel: {preview=false}, confirm: {state.persist(Transfer.merge(state.workspace,incoming:data,replace:replace));preview=false})}.padding(PortlanePopupDesign.padding).frame(width:520,height:420).buttonStyle(PortlaneButtonStyle(height:34)).portlaneSheetSurface()}}
     }
     @ViewBuilder var settingsContent: some View {
         switch section {

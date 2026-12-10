@@ -167,13 +167,12 @@ private enum HostKeyDecision {case reject,once,accept}
         let parent=getppid();guard parent>1 else{return .reject}
         let defaults=UserDefaults.standard, light=InterfaceThemePreference.isLight(defaults:defaults)
         let accent=defaults.string(forKey:"accentColor") ?? "54DFBB"
-        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:550,height:380),styleMask:[.titled],backing:.buffered,defer:false)
-        panel.title="Portlane — SSH";panel.isReleasedWhenClosed=false;panel.hidesOnDeactivate=false;panel.appearance=NSAppearance(named:light ? .aqua:.darkAqua)
+        let panel=PortlanePopupPanel(contentRect:NSRect(x:0,y:0,width:550,height:380),styleMask:[.borderless],backing:.buffered,defer:false)
+        panel.configurePopup(title:previous.isEmpty ? "Verify SSH Server":"Host Key Changed",light:light)
+        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.iconSize
         var result=HostKeyDecision.reject
-        let palette = InterfacePalette(light: light)
-        panel.backgroundColor = palette.nativeGray(palette.panel)
         let root=HostKeyDecisionView(endpoint:endpoint,type:type,fingerprint:fingerprint,previous:previous,aliases:aliases,accent:accent){decision in result=decision;app.stopModal(withCode:.OK)}
-        let hosting=NSHostingView(rootView:root);panel.contentView=hosting;panel.setContentSize(hosting.fittingSize);panel.center();app.activate(ignoringOtherApps:true);panel.makeKeyAndOrderFront(nil)
+        let hosting=NSHostingView(rootView:root);panel.installPopupSurface(hosting,light:light);panel.setContentSize(hosting.fittingSize);panel.center();app.activate(ignoringOtherApps:true);panel.makeKeyAndOrderFront(nil)
         let watch=Timer(timeInterval:0.25,repeats:true){_ in if getppid() != parent {MainActor.assumeIsolated{app.stopModal(withCode:.cancel)}}}
         RunLoop.main.add(watch,forMode:.modalPanel);let response=app.runModal(for:panel);watch.invalidate();panel.orderOut(nil);panel.contentView=nil;panel.close()
         return response == .OK && getppid()==parent ? result:.reject
@@ -183,12 +182,8 @@ private struct HostKeyDecisionView:View {
     let endpoint:String;let type:String;let fingerprint:String;let previous:[String];let aliases:[String];let accent:String;let complete:(HostKeyDecision)->Void
     @State private var verified=false
     var body:some View {
-        VStack(alignment:.leading,spacing:14){
-            HStack(spacing:12){
-                if previous.isEmpty, let url=Bundle.main.url(forResource:"Onyx",withExtension:"png"),let image=NSImage(contentsOf:url){Image(nsImage:image).resizable().frame(width:48,height:48).accessibilityHidden(true)}
-                else {PortlaneIcon(glyph: previous.isEmpty ? .shield : .warningShield, color: previous.isEmpty ? .secondary : .red, size: 30)}
-                Text(previous.isEmpty ? "Verify SSH Server":"Host Key Changed").font(.title2.weight(.semibold))
-            }
+        VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){
+            PortlanePopupHeader(previous.isEmpty ? "Verify SSH Server":"Host Key Changed",warning:!previous.isEmpty)
             Text(endpoint).font(.headline).textSelection(.enabled)
             Text(previous.isEmpty ? "The server has not been trusted before. Verify its fingerprint using a trusted source.":"The server identity differs from a previously trusted key. This may indicate a server reinstall or a man-in-the-middle attack.").fixedSize(horizontal:false,vertical:true)
             if !previous.isEmpty {Text("Previously Trusted Fingerprints").font(.headline);ScrollView{Text(previous.joined(separator:"\n")).font(.system(.caption,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:min(CGFloat(previous.count*34),100))}
@@ -198,8 +193,8 @@ private struct HostKeyDecisionView:View {
             if !aliases.isEmpty {DisclosureGroup("Other Addresses With This Key"){ScrollView{Text(aliases.joined(separator:"\n")).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:80)}}
             Toggle("I Have Verified the New Fingerprint",isOn:$verified).toggleStyle(PortlaneCheckboxStyle())
             Text("Accept Once trusts this key only during this connection. Accept saves the verified key.").font(.caption).foregroundStyle(.secondary)
-            Divider()
+            PortlaneSurfaceDivider()
             HStack(spacing:10){Button("Reject"){complete(.reject)}.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112)).keyboardShortcut(.cancelAction);Spacer();Button("Accept Once"){complete(.once)}.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112)).disabled(!verified);Button(previous.isEmpty ? "Accept":"Accept New Key"){complete(.accept)}.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112,accent:uiColor(accent))).disabled(!verified)}
-        }.buttonStyle(PortlaneButtonStyle(height:34)).padding(22).frame(width:550).fixedSize(horizontal:false,vertical:true).portlaneWindowSurface().onExitCommand{complete(.reject)}
+        }.buttonStyle(PortlaneButtonStyle(height:34)).padding(PortlanePopupDesign.padding).frame(width:550).fixedSize(horizontal:false,vertical:true).portlaneWindowSurface().onExitCommand{complete(.reject)}
     }
 }

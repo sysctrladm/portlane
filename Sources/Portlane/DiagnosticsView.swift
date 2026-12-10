@@ -257,8 +257,7 @@ struct DiagnosticLogViewer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                PortlaneIcon(glyph: .terminal, color: .primary)
-                Text("Application Logs").font(.title2.weight(.semibold))
+                PortlanePopupHeader("Application Logs")
                 Spacer()
                 Circle().fill(live && enabled ? Chrome(light: light, accent: accent).green : Color.secondary).frame(width: 7, height: 7)
                 Text(!enabled ? "Logging Disabled" : (live ? "Live Preview" : "Paused")).font(.caption).foregroundStyle(.secondary)
@@ -286,13 +285,14 @@ struct DiagnosticLogViewer: View {
                 Toggle("Auto-Scroll", isOn: $follow).toggleStyle(PortlaneCheckboxStyle())
             }
             if failed { Text("A diagnostic storage operation failed. Check local storage permissions.").font(.caption).foregroundStyle(.red) }
+            PortlaneSurfaceDivider()
             HStack {
                 if copied { Text("Logs Copied.").font(.caption).foregroundStyle(.secondary) }
                 Spacer()
                 Button("Copy Logs", action: copy).disabled(filtered.isEmpty)
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(20).frame(width: 720, height: 560)
+        }.padding(PortlanePopupDesign.padding).frame(width: 720, height: 560)
             .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
             .portlaneSheetSurface()
             .onAppear { refresh() }

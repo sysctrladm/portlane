@@ -163,8 +163,8 @@ struct QuickConnectView: View {
     @FocusState private var focus:Bool
     private var valid:Bool { kind=="SSH" ? !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty : (try? serial.validate()) != nil }
     var body:some View {
-        VStack(alignment:.leading,spacing:14){
-            Label { Text("Quick Connect") } icon: { PortlaneIcon(glyph: .terminal, color: .primary) }.font(.title2.weight(.semibold))
+        VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){
+            PortlanePopupHeader("Quick Connect")
             FormChoice(title:"Connection Type",selection:$kind,options:[("SSH","SSH"),("Serial","Serial")])
             if kind=="SSH" {
                 TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect)
@@ -174,8 +174,9 @@ struct QuickConnectView: View {
             }
             Toggle("Save to Workspace",isOn:$save).toggleStyle(PortlaneCheckboxStyle())
             if let message {Text(message).font(.caption).foregroundStyle(.red)}
+            PortlaneSurfaceDivider()
             PortlaneDialogActions(confirmTitle:"Connect",enabled:valid,cancel:{dismiss()},confirm:connect)
-        }.padding(22).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}
+        }.padding(PortlanePopupDesign.padding).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34)).onAppear{focus=true}
     }
     private func connect(){do{
         let host:PortlaneCore.Host

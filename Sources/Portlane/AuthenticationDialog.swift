@@ -17,25 +17,27 @@ import PortlaneCore
         let light = InterfaceThemePreference.isLight(defaults:defaults)
         let storedAccent = defaults.string(forKey: "accentColor") ?? "54DFBB"
         let accent = AppAppearance.accents.contains(where: { $0.1 == storedAccent }) ? storedAccent : "54DFBB"
-        let image = Bundle.main.url(forResource: "Onyx", withExtension: "png")
-            .flatMap { NSImage(contentsOf: $0) } ?? app.applicationIconImage ?? NSImage(size: NSSize(width: 48, height: 48))
         let kind = AuthenticationPrompt(prompt: prompt, hint: hint)
         var response: String?
         var remember=false
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
-                            styleMask: [.titled], backing: .buffered, defer: false)
-        panel.title = "Portlane — SSH"
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-        let palette = InterfacePalette(light: light)
-        panel.backgroundColor = palette.nativeGray(palette.panel)
-        let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, icon: image, offerSave:offerSave, saveChoice:{remember=$0}) { value in
+        let panel = PortlanePopupPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        let title: String
+        switch kind {
+        case .confirmation:
+            let text = prompt.lowercased()
+            title = text.contains("continue connecting") || text.contains("fingerprint") ? "Verify SSH Server" : "SSH Confirmation"
+        case .information: title = "SSH Information"
+        default: title = "SSH Authentication"
+        }
+        panel.configurePopup(title: title, light: light)
+        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.iconSize
+        let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, offerSave:offerSave, saveChoice:{remember=$0}) { value in
             response = value
             app.stopModal(withCode: value == nil ? .cancel : .OK)
         }
         let hosting = NSHostingView(rootView: root)
-        panel.contentView = hosting
+        panel.installPopupSurface(hosting, light: light)
         panel.setContentSize(hosting.fittingSize)
         panel.center()
         app.activate(ignoringOtherApps: true)
@@ -61,7 +63,6 @@ private struct AuthenticationDialogView: View {
     let kind: AuthenticationPrompt
     let light: Bool
     let accent: String
-    let icon: NSImage
     let offerSave:Bool
     let saveChoice:(Bool)->Void
     let complete: (String?) -> Void
@@ -103,8 +104,8 @@ private struct AuthenticationDialogView: View {
     private var foregroundAccent: Color { uiColor(light && accent == "54DFBB" ? "18765E" : accent) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
+        VStack(alignment: .leading, spacing: PortlanePopupDesign.spacing) {
+            PortlanePopupHeader(title)
             promptText
             if verifiesServerKey {
                 Text("Verify the fingerprint with a trusted source before accepting the server key.")
@@ -113,6 +114,7 @@ private struct AuthenticationDialogView: View {
             if verifiesServerKey {
                 Toggle("I Have Verified the New Fingerprint",isOn:$verified).toggleStyle(PortlaneCheckboxStyle())
                 Text("This connection uses OpenSSH’s configured trust policy. Accept Once is unavailable for this configuration.").font(.caption).foregroundStyle(.secondary)
+                PortlaneSurfaceDivider()
                 HStack(spacing:10) {
                     Button("Reject") { finish(nil) }.keyboardShortcut(.cancelAction)
                     Spacer()
@@ -122,23 +124,17 @@ private struct AuthenticationDialogView: View {
             } else {
                 if kind != .information { inputSection }
                 if offerSave {Toggle("Save or Update Password After Successful Authentication",isOn:$remember).toggleStyle(PortlaneCheckboxStyle());Text("A rejected password will not replace the saved password.").font(.caption).foregroundStyle(.secondary)}
+                PortlaneSurfaceDivider()
                 actions
             }
         }
-        .padding(22).frame(width: 460)
+        .padding(PortlanePopupDesign.padding).frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .portlaneWindowSurface()
         .onAppear {
             if kind != .information && !verifiesServerKey { DispatchQueue.main.async { fieldFocused = true } }
         }
         .onExitCommand { finish(kind == .information ? "" : nil) }
-    }
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 48, height: 48)
-                .accessibilityHidden(true)
-            Text(title).font(.title2.weight(.semibold))
-        }
     }
     @ViewBuilder private var promptText: some View {
         if prompt.count > 360 || prompt.filter({ $0 == "\n" }).count > 5 {

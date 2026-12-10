@@ -13,7 +13,7 @@ struct TrustedHostsView:View {
     private var entries:[TrustedHosts.Entry] {TrustedHosts.entries(text).filter {query.isEmpty || ($0.hosts+" "+$0.type+" "+HostKeyVerification.fingerprint($0.key)).localizedCaseInsensitiveContains(query)}}
     var body:some View {
         VStack(alignment:.leading,spacing:12){
-            Text("Trusted Hosts").font(.title2.weight(.semibold))
+            PortlanePopupHeader("Trusted Hosts")
             Text("Entries from ~/.ssh/known_hosts. Hashed names remain hashed. Global and custom trust files are managed by OpenSSH.").font(.caption).foregroundStyle(.secondary)
             TextField("Search Trusted Hosts…",text:$query).portlaneField()
             if let problem {Text(problem).foregroundStyle(.red).font(.caption)}
@@ -39,9 +39,10 @@ struct TrustedHostsView:View {
                 Text("Remove this entire entry (line \(entry.line)), including all hostnames on it? The server will require verification again unless another matching trusted key exists.").fixedSize(horizontal:false,vertical:true)
                 PortlaneDialogActions(confirmTitle:"Remove",destructive:true,defaultAction:false,cancel:{pending=nil},confirm:{remove(entry)})
             } else {
+                PortlaneSurfaceDivider()
                 HStack {Button("Refresh",action:refresh);Button("Remove All"){pendingAll=true}.portlanePrimaryAction(destructive:true).disabled(!loaded || removableCount==0);Spacer();Button("Close"){dismiss()}}
             }
-        }.padding(22).frame(width:650,height:470).portlaneSheetSurface().buttonStyle(PortlaneButtonStyle(height:34)).onAppear(perform:refresh)
+        }.padding(PortlanePopupDesign.padding).frame(width:650,height:470).portlaneSheetSurface().buttonStyle(PortlaneButtonStyle(height:34)).onAppear(perform:refresh)
     }
     private func removeAll(){pendingAll=false;do{try HostKeyVerification.save(TrustedHosts.removingAllEditable(text),expected:text);refresh()}catch{problem=error.localizedDescription;loaded=false}}
     private func refresh(){do{text=try HostKeyVerification.read(HostKeyVerification.userFile);problem=nil;loaded=true}catch{problem=error.localizedDescription;loaded=false}}
