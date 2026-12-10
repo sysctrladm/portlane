@@ -26,6 +26,18 @@ enum PortlaneDialogMetrics {
     static let destructiveHex = "E06C75"
 }
 
+/// Shared geometry for the full-window vault gate and native Touch ID card.
+enum VaultAccessCardMetrics {
+    static let width: CGFloat = 350
+    static let padding: CGFloat = 26
+    static let radius: CGFloat = 12
+    static let spacing: CGFloat = 20
+    static let headerSpacing: CGFloat = 10
+    static let iconSize: CGFloat = 28
+    static let labelSize: CGFloat = 12
+    static let labelGap: CGFloat = 5
+}
+
 struct FormRow<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
@@ -44,17 +56,27 @@ struct FormRow<Content: View>: View {
 private struct FormSurface: ViewModifier {
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @Environment(\.isEnabled) private var enabled
+    var leading: CGFloat = 10
+    var trailing: CGFloat = 10
+    var focusColor: Color? = nil
+    init(leading: CGFloat = 10, trailing: CGFloat = 10, focusColor: Color? = nil) {
+        self.leading = leading; self.trailing = trailing; self.focusColor = focusColor
+    }
     func body(content: Content) -> some View {
         let palette = InterfacePalette(light: light)
-        return content.padding(.horizontal, 10)
+        return content.padding(.leading, leading).padding(.trailing, trailing)
             .frame(maxWidth: .infinity, minHeight: FormMetrics.height, maxHeight: FormMetrics.height, alignment: .leading)
             .background(palette.gray(palette.fieldFill), in: RoundedRectangle(cornerRadius: FormMetrics.radius))
-            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(palette.gray(palette.neutralInk).opacity(InterfacePalette.fieldBorderOpacity), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(focusColor ?? palette.gray(palette.neutralInk).opacity(InterfacePalette.fieldBorderOpacity), lineWidth: 1))
             .opacity(enabled ? 1 : 0.55)
     }
 }
 
 extension View {
+    /// A shared field surface for composite controls with trailing accessories.
+    func portlaneAccessoryField(focusColor: Color? = nil) -> some View {
+        modifier(FormSurface(leading: 10, trailing: 3, focusColor: focusColor))
+    }
     func portlaneField() -> some View {
         self.textFieldStyle(.plain).font(.system(size: 13))
             .fixedSize(horizontal: false, vertical: true)

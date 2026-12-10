@@ -1,6 +1,14 @@
-# Portlane 0.2.49 testing
+# Portlane 0.2.51 testing
 
-## Current release acceptance (build 61)
+## Current release acceptance (build 63)
+
+- On a disposable account, check the Create Credential Vault and Unlock Credential Vault cards in Light and Dark with all six supported accent colors. Confirm the full-width primary action follows the shared Portlane button style, the fields use the shared form surface, focus and eye color follow the saved accent, and the card remains centered and 350 points wide. Verify enabled, disabled, pressed, busy and error states, independent password visibility, Return, and Touch ID fallback. No change to vault password policy, creation, unlock or locking behavior.
+- In Settings → Credential Vault, enable Touch ID. Confirm the titleless centered native card has the same width, padding, colors and typography as the unlock page; a fingerprint header instead of Onyx; a single secure field and eye; equal-width neutral Cancel and accent Confirm. Check empty password disables Confirm, a wrong password shows an error without closing, visibility toggle retains input and focus, Escape/Cancel leaves biometric settings unchanged, correct password invokes the existing system biometric flow, and cancellation/failure of that flow retains existing behavior. Lock during the modal and verify the existing modal cancellation gate. Disable Touch ID and other vault dialogs retain the previous presentation and behavior.
+- Verify normal Settings form fields, shared buttons, other native dialogs, startup authentication, lock shortcut and auto-lock still work. Run the v0.2.50 acceptance below for regression coverage.
+
+Linux verification: 271 core tests executed (268 passed, 3 skipped, 0 failures); 10 Lucide fixture tests passed. Application Swift syntax parsing passed. Native SwiftUI/AppKit type checking, rendering, actual modal interactions and Touch ID remain pending on macOS.
+
+## Previous release acceptance (build 61)
 
 - Verify app-owned button and action labels have no trailing ellipsis (including Choose File, vault actions, workspace menus and SFTP Rename/Delete). Loading/status text, text-field placeholders and system-owned controls remain unchanged.
 - With multiple scripts, verify each row has the existing Open In Composer icon and a red trash icon using the shared toolbar hit area. Click Open In Composer to populate the editor; right-click the script row and confirm no custom menu appears. Click each trash icon in turn, cancel once and then confirm deletion of the intended script only. Verify at both sidebar width limits and in both themes; script deletion retains its confirmation.

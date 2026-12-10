@@ -31,14 +31,14 @@ private final class ModalResultBox: @unchecked Sendable {
         }
     }
     private static func run(title: String, detail: String, fields: [String], action: String,
-                            destructive: Bool, cancel: Bool, compactUnlock: Bool = false, biometric: (() throws -> Void)? = nil,
+                            destructive: Bool, cancel: Bool, compactUnlock: Bool = false, authenticationCard: Bool = false, biometric: (() throws -> Void)? = nil,
                             prepare: (([String]) throws -> VaultModalWork)? = nil, submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
         guard (LocalVault.shared.unlocked || title == "Quit Portlane"),!active else { return false }
         active = true
         defer { active = false; scheduleNotice() }
         let dialog = NativePortlaneDialog(title: title, detail: detail, fields: fields, action: action,
-                                         destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, biometric: biometric, prepare:prepare, submit: submit)
+                                         destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, authenticationCard: authenticationCard, biometric: biometric, prepare:prepare, submit: submit)
         return dialog.run()
     }
     static func confirm(title: String, message: String, action: String, destructive: Bool = false) -> Bool {
@@ -56,9 +56,9 @@ private final class ModalResultBox: @unchecked Sendable {
         run(title: title, detail: detail, fields: fields, action: action,
             destructive: destructive, cancel: true, submit: submit)
     }
-    static func preparedPasswords(title:String,detail:String,fields:[String],action:String,destructive:Bool=false,
+    static func preparedPasswords(title:String,detail:String,fields:[String],action:String,destructive:Bool=false,authenticationCard:Bool=false,
                                   prepare:@escaping ([String])throws->VaultModalWork)->Bool {
-        run(title:title,detail:detail,fields:fields,action:action,destructive:destructive,cancel:true,prepare:prepare){_ in}
+        run(title:title,detail:detail,fields:fields,action:action,destructive:destructive,cancel:true,authenticationCard:authenticationCard,prepare:prepare){_ in}
     }
     /// A single native modal owns both password and explicit biometric actions.
     static func unlockVault(biometric: (() throws -> Void)?, prepare: @escaping (String) throws -> VaultModalWork) -> Bool {
@@ -117,6 +117,7 @@ private final class DialogSurface: NSView {
     private let prepare: (([String]) throws -> VaultModalWork)?
     private let light: Bool
     private let compactUnlock: Bool
+    private let authenticationCard: Bool
     private let sectionLayout: Bool
     private let biometric: (() throws -> Void)?
     private var fingerprint: NSButton?
@@ -126,14 +127,15 @@ private final class DialogSurface: NSView {
     private var explicitlyAccepted = false
     private var errorMessage = ""
     private let width: CGFloat
-    private var padding: CGFloat { sectionLayout ? PortlaneDialogMetrics.horizontalPadding : 22 }
+    private var padding: CGFloat { authenticationCard ? VaultAccessCardMetrics.padding : sectionLayout ? PortlaneDialogMetrics.horizontalPadding : 22 }
 
     init(title: String, detail: String, fields: [String], action: String, destructive: Bool,
-         hasCancel: Bool, compactUnlock: Bool, biometric: (() throws -> Void)?, prepare: (([String]) throws -> VaultModalWork)?, submit: @escaping ([String]) throws -> Void) {
+         hasCancel: Bool, compactUnlock: Bool, authenticationCard: Bool, biometric: (() throws -> Void)?, prepare: (([String]) throws -> VaultModalWork)?, submit: @escaping ([String]) throws -> Void) {
         self.destructive = destructive; self.submit = submit; self.prepare = prepare
         self.compactUnlock = compactUnlock; self.biometric = biometric
-        sectionLayout = compactUnlock || fields.isEmpty
-        width = sectionLayout ? PortlaneDialogMetrics.width : 460
+        self.authenticationCard = authenticationCard
+        sectionLayout = authenticationCard || compactUnlock || fields.isEmpty
+        width = authenticationCard ? VaultAccessCardMetrics.width : sectionLayout ? PortlaneDialogMetrics.width : 460
         light = InterfaceThemePreference.isLight()
         panel = PortlaneDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 240),
                         styleMask: sectionLayout ? [.borderless] : [.titled], backing: .buffered, defer: false)
@@ -153,15 +155,15 @@ private final class DialogSurface: NSView {
         panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         panel.contentView = surface
         surface.wantsLayer = true
-        surface.layer?.backgroundColor = palette.nativeGray(palette.panel).cgColor
+        surface.layer?.backgroundColor = palette.nativeGray(authenticationCard ? palette.workspace : palette.panel).cgColor
         panel.backgroundColor = palette.nativeGray(palette.panel)
         if sectionLayout {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = true
-            surface.layer?.cornerRadius = 14
+            surface.layer?.cornerRadius = authenticationCard ? VaultAccessCardMetrics.radius : 14
             surface.layer?.masksToBounds = true
-            surface.layer?.borderWidth = 0.5
+            surface.layer?.borderWidth = authenticationCard ? 1 : 0.5
             surface.layer?.borderColor = palette.nativeGray(palette.border).cgColor
         }
         panel.autorecalculatesKeyViewLoop = false
@@ -170,7 +172,15 @@ private final class DialogSurface: NSView {
         self.detail.textColor = palette.nativeGray(palette.muted)
         self.detail.font = .systemFont(ofSize: PortlaneDialogMetrics.bodySize)
         if !sectionLayout, let url = Bundle.main.url(forResource: "Onyx", withExtension: "png") { icon.image = NSImage(contentsOf: url) }
-        icon.isHidden = sectionLayout
+        if authenticationCard {
+            heading.alignment = .center
+            self.detail.alignment = .center
+            if let image = NSImage(systemSymbolName: "touchid", accessibilityDescription: nil) {
+                icon.image = image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: VaultAccessCardMetrics.iconSize, weight: .regular)) ?? image
+                icon.contentTintColor = palette.nativeGray(palette.text)
+            }
+        }
+        icon.isHidden = sectionLayout && !authenticationCard
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
         errorLabel.font = .systemFont(ofSize: 12)
@@ -181,19 +191,20 @@ private final class DialogSurface: NSView {
             line.layer?.backgroundColor = palette.nativeGray(palette.border).cgColor
             line.setAccessibilityElement(false)
         }
-        headerDivider.isHidden = !sectionLayout
+        headerDivider.isHidden = !sectionLayout || authenticationCard
+        divider.isHidden = authenticationCard
         [icon, heading, headerDivider, self.detail, errorLabel, divider].forEach { surface.addSubview($0) }
         let requested = UserDefaults.standard.string(forKey: "accentColor") ?? "54DFBB"
         let accent = AppAppearance.accents.contains { $0.1 == requested } ? requested : "54DFBB"
         focusColor = nativeColor(light && accent == "54DFBB" ? "18765E" : accent)
         for name in fields {
             let label = NSTextField(labelWithString: name)
-            label.font = .systemFont(ofSize: 13, weight: .medium)
-            label.textColor = palette.nativeGray(compactUnlock ? palette.muted : palette.text)
+            label.font = authenticationCard ? .systemFont(ofSize: VaultAccessCardMetrics.labelSize) : .systemFont(ofSize: 13, weight: .medium)
+            label.textColor = palette.nativeGray((compactUnlock || authenticationCard) ? palette.muted : palette.text)
             let input = NSSecureTextField()
             input.font = .systemFont(ofSize: 13)
             input.textColor = palette.nativeGray(palette.text)
-            input.placeholderString = compactUnlock ? nil : name
+            input.placeholderString = (compactUnlock || authenticationCard) ? nil : name
             input.setAccessibilityLabel(name)
             input.target = self; input.action = #selector(fieldReturn(_:))
             input.isEditable = true; input.isSelectable = true
@@ -235,7 +246,7 @@ private final class DialogSurface: NSView {
             fieldSurface.addSubview(button); fingerprint = button
         }
         configure(confirm, fill: nativeColor(destructive ? PortlaneDialogMetrics.destructiveHex : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
-        if compactUnlock {
+        if compactUnlock || authenticationCard {
             // Fade only the background, not the label. AppKit also dims disabled
             // button cells, so draw the disabled title as a separate label.
             unlockEnabledTitle = confirm.attributedTitle
@@ -293,8 +304,16 @@ private final class DialogSurface: NSView {
     }
     private func layout() {
         let inner = width - 2 * padding
-        var y = sectionLayout ? PortlaneDialogMetrics.headerPadding : padding
-        if sectionLayout {
+        var y = authenticationCard ? padding : sectionLayout ? PortlaneDialogMetrics.headerPadding : padding
+        if authenticationCard {
+            let size = VaultAccessCardMetrics.iconSize
+            icon.frame = NSRect(x: (width-size)/2, y: y, width: size, height: size)
+            y += size + VaultAccessCardMetrics.headerSpacing
+            heading.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(heading, width: inner))
+            y = heading.frame.maxY + VaultAccessCardMetrics.headerSpacing
+            detail.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(detail, width: inner))
+            y = detail.frame.maxY + VaultAccessCardMetrics.spacing
+        } else if sectionLayout {
             heading.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(heading, width: inner))
             y = heading.frame.maxY + PortlaneDialogMetrics.headerPadding
             headerDivider.frame = NSRect(x: 0, y: y, width: width, height: 1)
@@ -312,8 +331,9 @@ private final class DialogSurface: NSView {
             y = detail.frame.maxY + 14
         }
         for i in inputs.indices {
-            labels[i].frame = NSRect(x: padding, y: y, width: inner, height: 18)
-            y += 23
+            let labelHeight: CGFloat = authenticationCard ? 15 : 18
+            labels[i].frame = NSRect(x: padding, y: y, width: inner, height: labelHeight)
+            y += labelHeight + VaultAccessCardMetrics.labelGap
             inputSurfaces[i].frame = NSRect(x: padding, y: y, width: inner, height: FormMetrics.height)
             // The surrounding border is 34 pt, not the native text cell.
             // Avoid adding unused vertical space inside the editing control.
@@ -344,7 +364,9 @@ private final class DialogSurface: NSView {
             errorLabel.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(errorLabel, width: inner))
             y = errorLabel.frame.maxY + (sectionLayout ? 0 : 10)
         }
-        if sectionLayout {
+        if authenticationCard {
+            y += VaultAccessCardMetrics.spacing
+        } else if sectionLayout {
             y += PortlaneDialogMetrics.bodyPadding
             divider.frame = NSRect(x: 0, y: y, width: width, height: 1)
             y += 1 + PortlaneDialogMetrics.footerPadding
@@ -353,15 +375,16 @@ private final class DialogSurface: NSView {
             y += 13
         }
         let minimum = PortlaneDialogMetrics.minimumActionWidth
-        let buttonWidth = max(minimum, ceil((unlockEnabledTitle ?? confirm.attributedTitle).size().width + 20))
+        let buttonWidth = authenticationCard ? (inner - PortlaneDialogMetrics.actionGap) / 2 : max(minimum, ceil((unlockEnabledTitle ?? confirm.attributedTitle).size().width + 20))
         confirm.frame = NSRect(x: width - padding - buttonWidth, y: y, width: buttonWidth, height: FormMetrics.height)
         if let label = disabledUnlockLabel {
             let height = label.intrinsicContentSize.height
             label.frame = NSRect(x: confirm.frame.minX, y: confirm.frame.midY - height / 2,
                                  width: confirm.frame.width, height: height)
         }
-        cancel?.frame = NSRect(x: confirm.frame.minX - PortlaneDialogMetrics.actionGap - minimum, y: y, width: minimum, height: FormMetrics.height)
-        let height = y + FormMetrics.height + (sectionLayout ? PortlaneDialogMetrics.footerPadding : padding)
+        let cancelWidth = authenticationCard ? buttonWidth : minimum
+        cancel?.frame = NSRect(x: confirm.frame.minX - PortlaneDialogMetrics.actionGap - cancelWidth, y: y, width: cancelWidth, height: FormMetrics.height)
+        let height = y + FormMetrics.height + (authenticationCard ? padding : sectionLayout ? PortlaneDialogMetrics.footerPadding : padding)
         let previous = panel.frame
         panel.setContentSize(NSSize(width: width, height: height))
         surface.frame = NSRect(x: 0, y: 0, width: width, height: height)
@@ -399,7 +422,7 @@ private final class DialogSurface: NSView {
     func controlTextDidChange(_ notification: Notification) { updateActions() }
     private func updateActions() {
         let text = inputs.first.map { $0.currentEditor()?.string ?? $0.stringValue } ?? ""
-        confirm.isEnabled = !busy && !finished && (!compactUnlock || !text.isEmpty)
+        confirm.isEnabled = !busy && !finished && (!(compactUnlock || authenticationCard) || !text.isEmpty)
         cancel?.isEnabled = !busy && !finished
         fingerprint?.isEnabled = !busy && !finished
         eyes.forEach{$0.isEnabled = !busy && !finished}

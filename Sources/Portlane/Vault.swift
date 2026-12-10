@@ -293,7 +293,7 @@ final class LocalVault: ObservableObject {
         HStack(alignment:.center,spacing:12) {
             Toggle("Unlock With Touch ID",isOn:Binding(get:{vault.biometricEnabled},set:{value in perform{
                 guard try vault.ensureUnlocked(createIfMissing:false) else{return}
-                _ = PortlaneModal.preparedPasswords(title:value ? "Enable Touch ID":"Disable Touch ID",detail:"Confirm your master password.",fields:["Master Password"],action:"Confirm") { values in
+                _ = PortlaneModal.preparedPasswords(title:value ? "Enable Touch ID":"Disable Touch ID",detail:value ? "Confirm your master password to enable Touch ID.":"Confirm your master password.",fields:["Master Password"],action:"Confirm",authenticationCard:value) { values in
                     try vault.prepareBiometric(value,password:values[0])
                 }
             }})).toggleStyle(PortlaneCheckboxStyle()).disabled(!vault.created || (!vault.touchIDAvailable && !vault.biometricEnabled))
