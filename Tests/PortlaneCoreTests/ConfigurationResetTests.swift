@@ -13,7 +13,7 @@ final class ConfigurationResetTests: XCTestCase {
         let (defaults, name, dir) = try fixture()
         defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
         for key in ConfigurationReset.keys { defaults.set("custom", forKey:key) }
-        let protected = ["vaultLockMinutes", "vaultLockSleep", "vaultLockScreen", "deleteHostCredentials", "hostAddedOrder", "folderAddedOrder", "lastOpened", "unknownFutureKey"]
+        let protected = ["vaultLockMinutes", "vaultLockSleep", "vaultLockScreen", VaultAutoLockPreference.key, "deleteHostCredentials", "hostAddedOrder", "folderAddedOrder", "lastOpened", "unknownFutureKey"]
         for key in protected { defaults.set("preserve", forKey:key) }
         let dataFile = dir.appendingPathComponent("hosts.json")
         try Data("hosts".utf8).write(to: dataFile)

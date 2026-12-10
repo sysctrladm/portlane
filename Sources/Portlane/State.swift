@@ -95,7 +95,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     var serialStopping:Bool { serialTerminationPending }
     private func cleanSerial() { serialTimer?.invalidate();serialTimer=nil; if let path=serialDirectory {try? FileManager.default.removeItem(atPath:path)};serialDirectory=nil;serialReady=false }
     func sendBreak() {
-        guard serialReady, !ended, let path=serialDirectory else {return}
+        guard LocalVault.shared.unlocked, serialReady, !ended, let path=serialDirectory else {return}
         do {try Data().write(to:URL(fileURLWithPath:path+"/break"),options:.atomic);record(.serialBreakRequested)}
         catch {record(.serialStartFailed,.error)}
     }
@@ -174,6 +174,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         terminal.superview?.needsLayout = true
     }
     func start() {
+        guard LocalVault.shared.unlocked else {return}
         guard !isSFTP, !started, !ended else { return }; started = true
         var env = ProcessInfo.processInfo.environment
         env["TERM"] = "xterm-256color"
@@ -201,6 +202,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     private func startSSH(_ host:PortlaneCore.Host,env initial:[String:String],standard:Bool) {
         var env=initial
             do {
+                guard LocalVault.shared.unlocked else {throw VaultUnlockError.cancelled}
                 env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
                 guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
                 env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"; env["PORTLANE_DIAGNOSTIC_SESSION"] = id.uuidString
@@ -223,6 +225,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                     let trustStillStandard=credentialEpoch == nil || Credentials.standardDirectTrust(host)
                     DispatchQueue.main.async { [weak self] in
                         guard let self,!self.ended else{return}
+                        guard LocalVault.shared.unlocked else {self.broker?.stop();self.broker=nil;self.cancelled=true;self.ended=true;return}
                         if let credentialEpoch, (credentialEpoch != LocalVault.shared.epoch || !Credentials.isCurrent(host,revision:credentialRevision)) {
                             self.broker?.stop();self.broker=nil;self.cancelled=true;self.ended=true;return
                         }
@@ -242,7 +245,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             }
     }
     func stop() { metrics.stop(); sshMonitorSocket?.close(); sshMonitorSocket=nil; cleanSSHMarker(); connectionDuration.reset(); files?.stop(); broker?.stop(); broker = nil; if processLaunched && !ended { if isSerial {serialTerminationPending = true}; terminalIfLoaded?.terminate() }; ended = true; if !serialTerminationPending {cleanSerial()} else {serialTimer?.invalidate();serialTimer=nil;serialReady=false} }
-    func stage(_ text: String) { guard canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
+    func stage(_ text: String) { guard LocalVault.shared.unlocked,canSend else { return }; terminal.send(source: terminal, data:Array(text.utf8)[...]) }
     private var lastResizeLog: TimeInterval = -.infinity
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { let now=ProcessInfo.processInfo.systemUptime;guard now-lastResizeLog >= 0.25 else{return};lastResizeLog=now;record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
@@ -418,6 +421,7 @@ final class AppState: ObservableObject {
     }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
     func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
+        guard LocalVault.shared.unlocked else {return}
         if let serial=host?.serial, serialInUse(serial.device) {self.error="This serial device is already open in Portlane.";return}
         if sftp && (host == nil || host?.serial != nil) { self.error="SFTP is only available for SSH hosts.";return }
         do { try host?.validate() } catch { self.error = error.localizedDescription; return }
@@ -431,6 +435,7 @@ final class AppState: ObservableObject {
         panes = updated; activePane = updated[i].id
     }
     func reconnect(_ session:Session,in pane:UUID) {
+        guard LocalVault.shared.unlocked else {return}
         if let files=session.files {
             guard files.reconnectAvailable else{return}
             if files.previousConnectionClosing {self.error="The previous SFTP connection is closing. Try reconnecting again.";return}
@@ -565,7 +570,7 @@ final class TerminalContainer: NSView {
             term.autoresizingMask = []
             addSubview(term)
             if session.started { DispatchQueue.main.async { [weak self,weak session] in
-                guard let self,let session,session.terminal.superview === self else { return }; self.window?.makeFirstResponder(session.terminal)
+                guard LocalVault.shared.unlocked,let self,let session,session.terminal.superview === self else { return }; self.window?.makeFirstResponder(session.terminal)
             } }
         }
         needsLayout = true; synchronize()
@@ -646,7 +651,7 @@ final class TerminalContainer: NSView {
         DispatchQueue.main.async { [weak self, weak session] in
             guard let self, let session, self.session === session else { return }
             self.pendingStart = false
-            guard session.terminal.superview === self,
+            guard LocalVault.shared.unlocked,session.terminal.superview === self,
                   self.window != nil, self.bounds.width >= 40, self.bounds.height >= 40 else { return }
             if session.terminal.frame != self.viewport { session.terminal.frame = self.viewport }
             self.layoutScroller(for: session.terminal)

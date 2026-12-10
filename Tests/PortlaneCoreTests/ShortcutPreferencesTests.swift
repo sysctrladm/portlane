@@ -4,7 +4,7 @@ import XCTest
 final class ShortcutPreferencesTests: XCTestCase {
     func testDefaultsAreValidUniqueAndPreserveExistingAssignments() {
         let prefs = ShortcutPreferences()
-        XCTAssertEqual(ShortcutAction.allCases.count, 11)
+        XCTAssertEqual(ShortcutAction.allCases.count, 12)
         let bindings = ShortcutAction.allCases.map { prefs.binding(for: $0) }
         XCTAssertEqual(Set(bindings).count, bindings.count)
         XCTAssertTrue(bindings.allSatisfy { $0.validationError == nil })
@@ -28,6 +28,13 @@ final class ShortcutPreferencesTests: XCTestCase {
         XCTAssertEqual(prefs.binding(for: .hiddenFiles), .init(key: ".", shift: true))
     }
 
+    func testLockShortcutPreservesExistingCustomAssignment() throws {
+        let previous = ["quickConnect": ShortcutBinding(key: "l", shift: true)]
+        let prefs = ShortcutPreferences(stored: String(decoding: try JSONEncoder().encode(previous), as: UTF8.self))
+        XCTAssertEqual(prefs.binding(for: .quickConnect), .init(key: "l", shift: true))
+        XCTAssertTrue(prefs.binding(for: .lockVault).isUnassigned)
+        XCTAssertEqual(ShortcutPreferences().binding(for: .lockVault), .init(key: "l", shift: true))
+    }
     func testPersistenceAndUnassign() {
         var prefs = ShortcutPreferences()
         XCTAssertTrue(prefs.assign(.init(key: "k", option: true), to: .quickConnect))

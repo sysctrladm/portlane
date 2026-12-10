@@ -7,6 +7,19 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     weak var state:AppState?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { true }
     private var exitConfirmation = ExitConfirmationGate()
+    private var lockObserver: NSObjectProtocol?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        lockObserver = NotificationCenter.default.addObserver(forName: LocalVault.didLock, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                if let modal = NSApp.modalWindow { NSApp.abortModal(); modal.orderOut(nil) }
+                for window in NSApp.windows where window.isVisible {
+                    if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel); sheet.orderOut(nil) }
+                    _ = window.makeFirstResponder(nil)
+                }
+                SettingsWindowController.shared.closeForVaultLock()
+            }
+        }
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let risk = state?.exitRisk
         let modalAvailable = sender.modalWindow == nil && !sender.windows.contains(where: { $0.attachedSheet != nil })
@@ -44,9 +57,10 @@ private extension FocusedValues {
 }
 private struct SFTPCommands: Commands {
     @ObservedObject var state: AppState
+    @ObservedObject private var vault = LocalVault.shared
     @AppStorage(ShortcutPreferences.storageKey) private var storedShortcuts = "{}"
     @FocusedValue(\.portlaneWorkspace) private var workspaceFocused
-    private var files: FileWorkspace? { workspaceFocused == true ? state.selectedSession?.files : nil }
+    private var files: FileWorkspace? { vault.unlocked && workspaceFocused == true ? state.selectedSession?.files : nil }
     var body: some Commands {
         CommandMenu("SFTP") {
             Button("Upload Selected Items") {
@@ -71,26 +85,28 @@ private struct SFTPCommands: Commands {
 struct PortlaneApp:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state=AppState()
+    @ObservedObject private var vault=LocalVault.shared
     @AppStorage("sidebarVisible") private var sidebar=true
     @AppStorage(ShortcutPreferences.storageKey) private var storedShortcuts = "{}"
     private func shortcut(_ action: ShortcutAction) -> KeyboardShortcut? {
         ShortcutPreferences(stored: storedShortcuts).binding(for: action).keyboardShortcut
     }
     var body:some Scene {
-        Window("Portlane",id:"workspace") { WorkspaceView(state:state).background(WorkspaceWindowAnchor(state: state).allowsHitTesting(false)).focusedSceneValue(\.portlaneWorkspace, true).onAppear{delegate.state=state;AppAppearance.registerFonts();IconPreference.removeLegacySelection()} }
+        Window("Portlane",id:"workspace") { VaultWorkspaceGate(state:state).background(WorkspaceWindowAnchor(state: state).allowsHitTesting(false)).focusedSceneValue(\.portlaneWorkspace, vault.unlocked).onAppear{delegate.state=state;AppAppearance.registerFonts();IconPreference.removeLegacySelection()} }
             .defaultSize(width: WorkspaceWindowLayout.savedSize().width, height: WorkspaceWindowLayout.savedSize().height)
             .commands {
                 CommandGroup(replacing: .appSettings) {
-                    Button("Settings") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings))
+                    Button("Settings") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings)).disabled(!vault.unlocked)
+                    Button("Lock Credential Vault") {vault.lock()}.keyboardShortcut(shortcut(.lockVault)).disabled(!vault.unlocked)
                 }
                 // Remove the competing default Command-W for Close Window. It
                 // otherwise survives when Close Terminal Tab is reassigned.
                 CommandGroup(replacing: .saveItem) {
                     Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 }
-                CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut(shortcut(.localTerminal));Button("New Connection"){state.editing=PortlaneCore.Host()}.keyboardShortcut(shortcut(.newConnection));Button("New Folder"){state.newFolder=true}}
-                CommandMenu("Workspace") {Button("Quick Connect"){state.quickConnect=true}.keyboardShortcut(shortcut(.quickConnect));Button(sidebar ? "Hide Sidebar":"Show Sidebar"){sidebar.toggle()}.keyboardShortcut(shortcut(.sidebar));Divider();Button("Split Left / Right"){state.split(sideBySide:true)}.keyboardShortcut(shortcut(.splitHorizontal));Button("Split Top / Bottom"){state.split(sideBySide:false)}.keyboardShortcut(shortcut(.splitVertical));Button("Close Tab"){state.closeSelected()}.keyboardShortcut(shortcut(.closeTab)).disabled(state.selectedSession == nil || state.pendingCloseRequest != nil)}
-                CommandMenu("Serial") { Button("Send Break"){state.selectedSession?.sendBreak()}.disabled(state.selectedSession?.serialReady != true || state.selectedSession?.ended == true) }
+                CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut(shortcut(.localTerminal)).disabled(!vault.unlocked);Button("New Connection"){state.editing=PortlaneCore.Host()}.keyboardShortcut(shortcut(.newConnection)).disabled(!vault.unlocked);Button("New Folder"){state.newFolder=true}.disabled(!vault.unlocked)}
+                CommandMenu("Workspace") {Button("Quick Connect"){state.quickConnect=true}.keyboardShortcut(shortcut(.quickConnect)).disabled(!vault.unlocked);Button(sidebar ? "Hide Sidebar":"Show Sidebar"){sidebar.toggle()}.keyboardShortcut(shortcut(.sidebar)).disabled(!vault.unlocked);Divider();Button("Split Left / Right"){state.split(sideBySide:true)}.keyboardShortcut(shortcut(.splitHorizontal)).disabled(!vault.unlocked);Button("Split Top / Bottom"){state.split(sideBySide:false)}.keyboardShortcut(shortcut(.splitVertical)).disabled(!vault.unlocked);Button("Close Tab"){state.closeSelected()}.keyboardShortcut(shortcut(.closeTab)).disabled(!vault.unlocked || state.selectedSession == nil || state.pendingCloseRequest != nil)}
+                CommandMenu("Serial") { Button("Send Break"){state.selectedSession?.sendBreak()}.disabled(!vault.unlocked || state.selectedSession?.serialReady != true || state.selectedSession?.ended == true) }
                 SFTPCommands(state: state)
             }
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
-    case quickConnect, upload, download, hiddenFiles, sidebar, localTerminal, newConnection, closeTab, splitHorizontal, splitVertical, settings
+    case quickConnect, upload, download, hiddenFiles, sidebar, localTerminal, newConnection, closeTab, splitHorizontal, splitVertical, settings, lockVault
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -16,6 +16,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .splitHorizontal: return "Split Left / Right"
         case .splitVertical: return "Split Top / Bottom"
         case .settings: return "Settings"
+        case .lockVault: return "Lock Credential Vault"
         }
     }
     public var defaultBinding: ShortcutBinding {
@@ -31,6 +32,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .splitHorizontal: return .init(key: "d")
         case .splitVertical: return .init(key: "d", shift: true)
         case .settings: return .init(key: ",")
+        case .lockVault: return .init(key: "l", shift: true)
         }
     }
 }
@@ -101,6 +103,10 @@ public struct ShortcutPreferences: Equatable {
         if values[ShortcutAction.hiddenFiles.rawValue] == nil,
            candidate.conflict(for: ShortcutAction.hiddenFiles.defaultBinding, excluding: .hiddenFiles) != nil {
             candidate.overrides[ShortcutAction.hiddenFiles.rawValue] = .unassigned
+        }
+        if values[ShortcutAction.lockVault.rawValue] == nil,
+           candidate.conflict(for: ShortcutAction.lockVault.defaultBinding, excluding: .lockVault) != nil {
+            candidate.overrides[ShortcutAction.lockVault.rawValue] = .unassigned
         }
         let assigned = ShortcutAction.allCases.map { candidate.binding(for: $0) }.filter { !$0.isUnassigned }
         guard Set(assigned).count == assigned.count else { return }

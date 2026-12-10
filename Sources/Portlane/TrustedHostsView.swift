@@ -8,6 +8,8 @@ struct TrustedHostsView:View {
     @State private var problem:String?
     @State private var pending:TrustedHosts.Entry?
     @State private var loaded=false
+    @State private var pendingAll=false
+    private var removableCount:Int {TrustedHosts.entries(text).filter(\.editable).count}
     private var entries:[TrustedHosts.Entry] {TrustedHosts.entries(text).filter {query.isEmpty || ($0.hosts+" "+$0.type+" "+HostKeyVerification.fingerprint($0.key)).localizedCaseInsensitiveContains(query)}}
     var body:some View {
         VStack(alignment:.leading,spacing:12){
@@ -28,15 +30,20 @@ struct TrustedHostsView:View {
                 }
                 if entries.isEmpty {Text("No Matching Trusted Hosts").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(20)}
             }}
-            if let entry=pending {
+            if pendingAll {
+                PortlaneSurfaceDivider();Text("Remove All Trusted Hosts").font(.headline)
+                Text("Remove all \(removableCount) editable trusted host entries, including hidden search results? Host identities must be verified again. Protected CA, revoked and pattern entries will remain.").fixedSize(horizontal:false,vertical:true)
+                PortlaneDialogActions(confirmTitle:"Remove All",destructive:true,defaultAction:false,cancel:{pendingAll=false},confirm:removeAll)
+            } else if let entry=pending {
                 PortlaneSurfaceDivider();Text("Remove Trusted Key?").font(.headline)
                 Text("Remove this entire entry (line \(entry.line)), including all hostnames on it? The server will require verification again unless another matching trusted key exists.").fixedSize(horizontal:false,vertical:true)
                 PortlaneDialogActions(confirmTitle:"Remove",destructive:true,defaultAction:false,cancel:{pending=nil},confirm:{remove(entry)})
             } else {
-                HStack {Button("Refresh",action:refresh);Spacer();Button("Close"){dismiss()}}
+                HStack {Button("Refresh",action:refresh);Button("Remove All"){pendingAll=true}.portlanePrimaryAction(destructive:true).disabled(!loaded || removableCount==0);Spacer();Button("Close"){dismiss()}}
             }
         }.padding(22).frame(width:650,height:470).portlaneSheetSurface().buttonStyle(PortlaneButtonStyle(height:34)).onAppear(perform:refresh)
     }
+    private func removeAll(){pendingAll=false;do{try HostKeyVerification.save(TrustedHosts.removingAllEditable(text),expected:text);refresh()}catch{problem=error.localizedDescription;loaded=false}}
     private func refresh(){do{text=try HostKeyVerification.read(HostKeyVerification.userFile);problem=nil;loaded=true}catch{problem=error.localizedDescription;loaded=false}}
     private func remove(_ entry:TrustedHosts.Entry){pending=nil;do{try HostKeyVerification.save(TrustedHosts.removing(text,entry:entry),expected:text);refresh()}catch{problem=error.localizedDescription;loaded=false}}
 }

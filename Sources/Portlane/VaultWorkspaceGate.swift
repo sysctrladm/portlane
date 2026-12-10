@@ -1,0 +1,90 @@
+import AppKit
+import SwiftUI
+import PortlaneCore
+
+@MainActor struct VaultWorkspaceGate: View {
+    @ObservedObject var state: AppState
+    @ObservedObject private var vault = LocalVault.shared
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
+    var body: some View {
+        Group {
+            if vault.unlocked { WorkspaceView(state: state) }
+            else { VaultAccessPage(vault: vault) }
+        }.frame(minWidth: WorkspaceWindowLayout.minimumContentSize.width, minHeight: WorkspaceWindowLayout.minimumContentSize.height)
+        .preferredColorScheme(light ? .light : .dark)
+    }
+}
+
+@MainActor private struct VaultAccessPage: View {
+    @ObservedObject var vault: LocalVault
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
+    @AppStorage("accentColor") private var accent = "54DFBB"
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var showPassword = false
+    @State private var showConfirmation = false
+    @State private var busy = false
+    @State private var problem: String?
+    @FocusState private var focus: Int?
+    private var creating: Bool { !vault.created }
+    private var c: Chrome { Chrome(light: light, accent: accent) }
+    private var canSubmit: Bool { !busy && !password.isEmpty && (!creating || !confirmation.isEmpty) }
+    var body: some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 10) {
+                PortlaneIcon(glyph: .lock, color: c.text, size: 28)
+                Text(creating ? "Create Credential Vault" : "Unlock Credential Vault").font(.system(size: 20, weight: .semibold))
+                Text(creating ? "Create a master password to secure your credentials and protect access to Portlane." : "Enter your master password to unlock Portlane.").font(.system(size: 13)).foregroundStyle(c.muted).multilineTextAlignment(.center)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                passwordField("Master Password", value: $password, revealed: $showPassword, index: 0, biometric: !creating && vault.biometricEnabled && vault.touchIDAvailable)
+                if creating { passwordField("Confirm Password", value: $confirmation, revealed: $showConfirmation, index: 1) }
+            }
+            if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(c.red).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+            Button(action: submit) {
+                Text(busy ? "Working…" : creating ? "Create Vault" : "Unlock").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: FormMetrics.height).foregroundStyle(light ? Color.white : Color.black).background(c.text, in: RoundedRectangle(cornerRadius: FormMetrics.radius)).opacity(canSubmit ? 1 : 0.5)
+            }.buttonStyle(.plain).disabled(!canSubmit).keyboardShortcut(.defaultAction)
+            Text(creating ? "Use at least 12 characters. Keep your master password safe." : "Your credentials are encrypted. Keep your master password safe.").font(.system(size: 12)).foregroundStyle(c.muted).multilineTextAlignment(.center)
+        }.padding(26).frame(width: 350).background(c.terminal, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(c.border, lineWidth: 1)).foregroundStyle(c.text)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(c.panel)
+        .onAppear { focus = 0 }
+        .onDisappear { password="";confirmation="";showPassword=false;showConfirmation=false }
+    }
+    private func passwordField(_ title: String, value: Binding<String>, revealed: Binding<Bool>, index: Int, biometric: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 12)).foregroundStyle(c.muted)
+            HStack(spacing: 4) {
+                Group {
+                    if revealed.wrappedValue { TextField("", text: value) }
+                    else { SecureField("", text: value) }
+                }.textFieldStyle(.plain).font(.system(size: 13)).focused($focus, equals: index).accessibilityLabel(title).onSubmit { if creating && index == 0 {focus=1} else {submit()} }
+                ToolButton(symbol: .eye, title: revealed.wrappedValue ? "Hide Password" : "Show Password", color: revealed.wrappedValue ? c.green : c.muted) { revealed.wrappedValue.toggle();focus=index }
+                if biometric {
+                    Rectangle().fill(c.border).frame(width: 1, height: 20)
+                    Button(action: touchID) { Image(systemName: "touchid").font(.system(size: 16)).foregroundStyle(c.muted).frame(width: 28, height: 28) }.buttonStyle(.plain).help("Unlock With Touch ID").accessibilityLabel("Unlock With Touch ID")
+                }
+            }.padding(.leading, 10).padding(.trailing, 3).frame(height: FormMetrics.height).background(InterfacePalette(light: light).gray(InterfacePalette(light: light).fieldFill), in: RoundedRectangle(cornerRadius: FormMetrics.radius)).overlay(RoundedRectangle(cornerRadius: FormMetrics.radius).strokeBorder(focus == index ? c.green : c.border, lineWidth: 1)).disabled(busy)
+        }
+    }
+    private func submit() {
+        guard canSubmit else {return}
+        if creating, let error = VaultPasswordPolicy.confirmationError(password, confirmation) {problem=error;return}
+        do {
+            let work = try creating ? vault.prepareCreate(password: password) : vault.prepareUnlock(password: password)
+            busy=true;problem=nil;showPassword=false;showConfirmation=false;password="";confirmation="";focus=nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Result {try work()}
+                DispatchQueue.main.async {
+                    defer {busy=false}
+                    do {try result.get()()} catch {problem=error.localizedDescription;focus=0}
+                }
+            }
+        } catch {problem=error.localizedDescription}
+    }
+    private func touchID() {
+        guard !busy,!creating else {return}
+        busy=true;problem=nil;showPassword=false
+        defer {busy=false}
+        do {try vault.unlockBiometric()} catch {problem="Touch ID did not unlock the vault. Use your Master Password or try again.";focus=0}
+    }
+}

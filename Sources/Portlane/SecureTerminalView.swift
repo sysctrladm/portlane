@@ -3,6 +3,7 @@ import SwiftTerm
 
 final class SecureTerminalView: LocalProcessTerminalView {
     override func paste(_ sender:Any) {
+        guard LocalVault.shared.unlocked else {return}
         let board=NSPasteboard.general
         let stamp=board.changeCount
         let confirm=UserDefaults.standard.object(forKey:"confirmMultilinePaste") as? Bool ?? true

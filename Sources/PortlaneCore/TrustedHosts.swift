@@ -59,6 +59,10 @@ public enum TrustedHosts {
         if !result.isEmpty && !result.hasSuffix("\n") { result += "\n" }
         return result + "\(name) \(type) \(key)\n"
     }
+    public static func removingAllEditable(_ text:String) -> String {
+        let editable=Set(entries(text).filter(\.editable).map(\.line))
+        return text.components(separatedBy:"\n").enumerated().filter{!editable.contains($0.offset+1)}.map(\.element).joined(separator:"\n")
+    }
     public static func removing(_ text:String, entry:Entry) throws -> String {
         guard entry.editable, entries(text).contains(entry) else { throw HostError.invalid("Trust entry changed or is protected. Refresh first.") }
         var lines = text.components(separatedBy:"\n"); lines.remove(at:entry.line-1); return lines.joined(separator:"\n")

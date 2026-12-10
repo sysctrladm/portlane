@@ -67,6 +67,10 @@ struct WorkspaceView: View {
         workspaceLayout
             .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route).portlaneSheetSurface() }
             .onAppear { reconcileDialogs() }
+            .onReceive(NotificationCenter.default.publisher(for:LocalVault.didLock)) { _ in
+                state.quickConnect=false;state.editing=nil;state.newFolder=false;state.newSnippet=false
+                confirmHost=nil;confirmFolder=nil;confirmSnippet=nil;clearPendingCommand();state.cancelCloseRequest();state.error=nil;dialogRoute=nil
+            }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }
             .onChange(of:light){_,value in state.applyAppearance(); SettingsWindowController.shared.updateAppearance(light: value)}
@@ -102,6 +106,7 @@ struct WorkspaceView: View {
                 }
                 .buttonStyle(.plain).help(shortcutHint("Settings", .settings))
                 .accessibilityLabel("Settings").onHover { settingsHover = $0 }
+                ToolButton(symbol:.lock,title:shortcutHint("Lock Credential Vault", .lockVault),color:c.muted){LocalVault.shared.lock()}
                 Rectangle().fill(c.border).frame(width:1,height:16)
                 ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
                 Spacer(minLength:4)
@@ -127,6 +132,7 @@ struct WorkspaceView: View {
         return result
     }
     private func reconcileDialogs() {
+        guard LocalVault.shared.unlocked else {return}
         if let active=dialogGate.active {
             if !pendingDialogs.contains(active) {dialogRoute=nil}
         } else if let next=dialogGate.next(pendingDialogs) {dialogRoute=next}

@@ -56,7 +56,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         center.addObserver(self, selector: #selector(workspaceWillMiniaturize(_:)), name: NSWindow.willMiniaturizeNotification, object: window)
     }
 
+    func closeForVaultLock() {
+        if let panel {
+            if let sheet=panel.attachedSheet {panel.endSheet(sheet,returnCode:.cancel);sheet.orderOut(nil)}
+            panel.close();self.panel=nil
+        }
+    }
+
     func show(state: AppState) {
+        guard LocalVault.shared.unlocked else {return}
         guard let workspace, !workspace.isMiniaturized, workspace.attachedSheet == nil, NSApp.modalWindow == nil else { return }
         if let panel, panel.isVisible {
             centerPanel()

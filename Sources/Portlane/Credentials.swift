@@ -58,9 +58,7 @@ enum Credentials {
     }
     static func broker(for host:PortlaneCore.Host,useSaved:Bool,standardTrust:Bool,sessionID:UUID?=nil)throws->PasswordBroker? {
         guard let expected=host.passwordPrompt,host.rememberPassword != false,accounts.contains(host.credentialAccount),standardTrust else{return nil}
-        let existed=LocalVault.shared.created
-        let accepted=try LocalVault.shared.ensureUnlocked(createIfMissing:true)
-        guard try VaultConnectionUnlock.mayUseVault(existed:existed || LocalVault.shared.created,accepted:accepted) else{return nil}
+        guard LocalVault.shared.unlocked else {throw VaultUnlockError.cancelled}
         guard accounts.contains(host.credentialAccount) else {throw HostError.invalid("Host settings changed while unlocking. Reconnect using the current host.")}
         pruneObsolete()
         let account=host.credentialAccount,epoch=LocalVault.shared.epoch,revision=revisions[account]

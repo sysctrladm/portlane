@@ -99,7 +99,7 @@ final class FileWorkspace: ObservableObject {
     }
     private func rows(_ entries:[SFTPEntry])->[FileRow] {entries.map{FileRow(name:$0.name,size:$0.size,directory:$0.directory,regular:$0.regular,symlink:$0.symlink,modified:$0.modified,mode:$0.mode)}.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}}
     func startIfNeeded(){
-        guard lifecycle.phase == .pending, lifecycle.begin() else{return}
+        guard LocalVault.shared.unlocked,lifecycle.phase == .pending, lifecycle.begin() else{return}
         unlockCancelled=false;record(.sftpStarted);cancellation=TransferCancellation()
         let current=generation;busy=true;status="Connecting…";connectionFailure=nil;diagnostics=""
         let host=self.host
@@ -113,6 +113,7 @@ final class FileWorkspace: ObservableObject {
     }
     private func startConnection(current:UUID,standard:Bool) {
         do {
+            guard LocalVault.shared.unlocked else {throw VaultUnlockError.cancelled}
             var env=ProcessInfo.processInfo.environment
             for key in Array(env.keys) where key.hasPrefix("PORTLANE_ASKPASS") {env.removeValue(forKey:key)}
             env.removeValue(forKey:"SSH_ASKPASS_PROMPT")

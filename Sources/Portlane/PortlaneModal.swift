@@ -21,11 +21,11 @@ private final class ModalResultBox: @unchecked Sendable {
     private static var notices: [(title:String,message:String)] = []
     private static var noticeScheduled = false
     private static func scheduleNotice() {
-        guard !active,!noticeScheduled,!notices.isEmpty else{return}
+        guard LocalVault.shared.unlocked,!active,!noticeScheduled,!notices.isEmpty else{return}
         noticeScheduled=true
         DispatchQueue.main.async {
             noticeScheduled=false
-            guard !active,!notices.isEmpty else{return}
+            guard LocalVault.shared.unlocked,!active,!notices.isEmpty else{return}
             let item=notices.removeFirst()
             _ = run(title:item.title,detail:item.message,fields:[],action:"OK",destructive:false,cancel:false){_ in}
         }
@@ -34,7 +34,7 @@ private final class ModalResultBox: @unchecked Sendable {
                             destructive: Bool, cancel: Bool, compactUnlock: Bool = false, biometric: (() throws -> Void)? = nil,
                             prepare: (([String]) throws -> VaultModalWork)? = nil, submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
-        guard !active else { return false }
+        guard (LocalVault.shared.unlocked || title == "Quit Portlane"),!active else { return false }
         active = true
         defer { active = false; scheduleNotice() }
         let dialog = NativePortlaneDialog(title: title, detail: detail, fields: fields, action: action,
@@ -102,7 +102,8 @@ private final class DialogSurface: NSView {
     private let headerDivider = NSView()
     private let divider = NSView()
     private var labels: [NSTextField] = []
-    private var inputs: [NSSecureTextField] = []
+    private var inputs: [NSTextField] = []
+    private var eyes: [NSButton] = []
     private var inputSurfaces: [DialogSurface] = []
     private var focusColor = NSColor.controlAccentColor
     private var palette: InterfacePalette { InterfacePalette(light: light) }
@@ -211,6 +212,10 @@ private final class DialogSurface: NSView {
             fieldSurface.layer?.borderColor = fieldBorder.cgColor
             labels.append(label); inputs.append(input); inputSurfaces.append(fieldSurface)
             surface.addSubview(label); surface.addSubview(fieldSurface); fieldSurface.addSubview(input)
+            let eye = NSButton(image: FormMenuAnchor.menuIcon(.eye), target:self, action:#selector(togglePassword(_:)))
+            eye.isBordered=false;eye.imagePosition = .imageOnly;eye.tag=inputs.count-1
+            eye.contentTintColor=palette.nativeGray(palette.muted);eye.toolTip="Show Password";eye.setAccessibilityLabel("Show Password")
+            eyes.append(eye);fieldSurface.addSubview(eye)
         }
         if compactUnlock, biometric != nil, let fieldSurface = inputSurfaces.first,
            let image = NSImage(systemSymbolName: "touchid", accessibilityDescription: "Unlock With Touch ID") {
@@ -252,7 +257,7 @@ private final class DialogSurface: NSView {
         if destructive && inputs.isEmpty && cancel != nil {
             panel.safeCancel = { [weak self] in self?.reject(nil) }
         }
-        let keyViews: [NSView] = inputs.map { $0 as NSView } + (fingerprint.map { [$0 as NSView] } ?? []) + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
+        let keyViews: [NSView] = inputs.indices.flatMap { [inputs[$0] as NSView, eyes[$0] as NSView] } + (fingerprint.map { [$0 as NSView] } ?? []) + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
         for i in keyViews.indices { keyViews[i].nextKeyView = keyViews[(i + 1) % keyViews.count] }
         // Avoid initial system focus ring while preserving keyboard traversal.
         if destructive && inputs.isEmpty && cancel != nil {
@@ -323,6 +328,9 @@ private final class DialogSurface: NSView {
             let hasBiometric = fingerprint != nil && i == 0
             inputs[i].frame = VaultFieldAccessoryLayout.textFrame(width: inner, height: FormMetrics.height,
                                                                   textHeight: textHeight, hasBiometric: hasBiometric)
+            let eyeX=inner-InterfaceGlyph.toolbarHitWidth-(hasBiometric ? InterfaceGlyph.toolbarHitWidth+8 : 4)
+            inputs[i].frame.size.width=max(1,eyeX-inputs[i].frame.minX-4)
+            eyes[i].frame=NSRect(x:eyeX,y:(FormMetrics.height-28)/2,width:28,height:28)
             if hasBiometric {
                 fingerprint?.frame = VaultFieldAccessoryLayout.buttonFrame(width: inner, height: FormMetrics.height)
                 fingerprintSeparator?.frame = VaultFieldAccessoryLayout.separatorFrame(width: inner, height: FormMetrics.height)
@@ -376,16 +384,17 @@ private final class DialogSurface: NSView {
         _ = panel.makeFirstResponder(panel.initialFirstResponder)
         highlightField(inputs.first)
         let result = app.runModal(for: panel)
+        finished=true
         _ = panel.makeFirstResponder(nil)
         inputs.forEach { $0.stringValue = "" }
         panel.orderOut(nil); panel.close()
         // A system modal response by itself is not explicit consent.
         return explicitlyAccepted && result == .OK
     }
-    private func highlightField(_ input: NSSecureTextField?) {
+    private func highlightField(_ input: NSTextField?) {
         for i in inputs.indices { inputSurfaces[i].layer?.borderColor = (inputs[i] === input ? focusColor : fieldBorder).cgColor }
     }
-    func controlTextDidBeginEditing(_ notification: Notification) { highlightField(notification.object as? NSSecureTextField) }
+    func controlTextDidBeginEditing(_ notification: Notification) { highlightField(notification.object as? NSTextField) }
     func controlTextDidEndEditing(_ notification: Notification) { highlightField(nil); updateActions() }
     func controlTextDidChange(_ notification: Notification) { updateActions() }
     private func updateActions() {
@@ -393,6 +402,7 @@ private final class DialogSurface: NSView {
         confirm.isEnabled = !busy && !finished && (!compactUnlock || !text.isEmpty)
         cancel?.isEnabled = !busy && !finished
         fingerprint?.isEnabled = !busy && !finished
+        eyes.forEach{$0.isEnabled = !busy && !finished}
         confirm.alphaValue = confirm.isEnabled ? 1 : 0.5
         if let title = unlockEnabledTitle, let label = disabledUnlockLabel {
             let enabled = confirm.isEnabled
@@ -400,6 +410,23 @@ private final class DialogSurface: NSView {
             label.isHidden = enabled
         }
         inputs.forEach{if $0.isEditable != (!busy && !finished) {$0.isEditable = !busy && !finished}}
+    }
+    @objc private func togglePassword(_ sender:NSButton) {
+        guard !busy,!finished,inputs.indices.contains(sender.tag) else {return}
+        let i=sender.tag,old=inputs[i],reveal=old is NSSecureTextField
+        _ = panel.makeFirstResponder(nil)
+        let next:NSTextField = reveal ? NSTextField() : NSSecureTextField()
+        next.stringValue=old.stringValue;old.stringValue=""
+        next.font=old.font;next.textColor=old.textColor;next.placeholderString=old.placeholderString
+        next.setAccessibilityLabel(labels[i].stringValue);next.target=self;next.action=#selector(fieldReturn(_:));next.delegate=self
+        next.isEditable=true;next.isSelectable=true;next.isBezeled=false;next.isBordered=false;next.drawsBackground=false
+        next.cell?.wraps=false;next.cell?.isScrollable=true;next.cell?.usesSingleLineMode=true;next.focusRingType = .none;next.cell?.focusRingType = .none
+        old.removeFromSuperview();inputs[i]=next;inputSurfaces[i].addSubview(next,positioned:.below,relativeTo:sender)
+        sender.contentTintColor=reveal ? focusColor : palette.nativeGray(palette.muted)
+        sender.toolTip=reveal ? "Hide Password" : "Show Password";sender.setAccessibilityLabel(sender.toolTip ?? "Show Password")
+        let keyViews:[NSView]=inputs.indices.flatMap{[inputs[$0] as NSView,eyes[$0] as NSView]}+(fingerprint.map{[$0 as NSView]} ?? [])+(cancel.map{[$0 as NSView]} ?? [])+[confirm]
+        for j in keyViews.indices {keyViews[j].nextKeyView=keyViews[(j+1)%keyViews.count]}
+        layout();_ = panel.makeFirstResponder(next);highlightField(next)
     }
     @objc private func acceptBiometric(_ sender: Any?) {
         guard !busy, !finished, let biometric else { return }
@@ -416,7 +443,7 @@ private final class DialogSurface: NSView {
             highlightField(inputs.first)
         }
     }
-    @objc private func fieldReturn(_ sender: NSSecureTextField) {
+    @objc private func fieldReturn(_ sender: NSTextField) {
         guard !busy, !finished, let i = inputs.firstIndex(where: { $0 === sender }) else { return }
         if i + 1 < inputs.count { _ = panel.makeFirstResponder(inputs[i + 1]); highlightField(inputs[i + 1]) }
         else if !destructive { accept(sender) }

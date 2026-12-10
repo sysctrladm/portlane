@@ -17,12 +17,12 @@ final class LocalVault: ObservableObject {
     @Published private(set) var biometricEnabled=false
     @Published private(set) var created=false
     @Published private(set) var recoveryPending=false
-    private var unlockGate = VaultUnlockGate()
     private var key:SymmetricKey?
     private var envelope:VaultEnvelope?
     private var records:[String:Data]=[:]
     private(set) var epoch=UUID()
     private var mutation=UUID()
+    private var eventMonitor: Any?
     private var lastUse=ProcessInfo.processInfo.systemUptime
     private var lockFD:Int32 = -1
     private var timer:Timer?
@@ -33,16 +33,43 @@ final class LocalVault: ObservableObject {
     private var marker:URL {directory.appendingPathComponent(VaultJournal.markerName)}
     private let bioAAD=Data("Portlane vault v1 biometric key".utf8)
     private init() {
-        created=FileManager.default.fileExists(atPath:file.path)
+        created=Self.pathMayExist(file) || Self.pathMayExist(backup) || Self.pathMayExist(marker)
         recoveryPending=FileManager.default.fileExists(atPath:marker.path)
         if let e=try? Self.read(file) {biometricEnabled=e.biometric != nil}
-        timer=Timer.scheduledTimer(withTimeInterval:5,repeats:true){[weak self] _ in self?.checkTimeout()}
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in
-            if UserDefaults.standard.bool(forKey:"vaultLockSleep"){self?.lock()}
-        })
+        VaultAutoLockPreference.migrate()
+        let timer = Timer(timeInterval:1,repeats:true){[weak self] _ in self?.checkTimeout()}
+        RunLoop.main.add(timer,forMode:.common)
+        RunLoop.main.add(timer,forMode:.modalPanel)
+        self.timer=timer
+        eventMonitor=NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.rightMouseDown,.otherMouseDown,.leftMouseDragged,.rightMouseDragged,.scrollWheel]) { [weak self] event in
+            guard let self else {return event}
+            let wasUnlocked=self.unlocked
+            self.checkTimeout()
+            if wasUnlocked && !self.unlocked {return nil}
+            if self.unlocked {
+                self.touch()
+                // The Settings panel is not a SwiftUI scene; route the shortcut
+                // there and in native modal loops without depending on focus.
+                let shouldLock = MainActor.assumeIsolated {
+                    guard event.type == .keyDown, !event.isARepeat,
+                          NSApp.modalWindow != nil || NSApp.keyWindow?.title == "Portlane Settings" else { return false }
+                    let flags = event.modifierFlags
+                    let pressed = ShortcutBinding.recorded(characters: event.charactersIgnoringModifiers ?? "", command: flags.contains(.command), shift: flags.contains(.shift), option: flags.contains(.option), control: flags.contains(.control))
+                    let binding = ShortcutPreferences(stored: UserDefaults.standard.string(forKey: ShortcutPreferences.storageKey) ?? "{}").binding(for: .lockVault)
+                    return !binding.isUnassigned && pressed == binding
+                }
+                if shouldLock {self.lock();return nil}
+            }
+            return event
+        }
         observers.append(DistributedNotificationCenter.default().addObserver(forName:Notification.Name("com.apple.screenIsLocked"),object:nil,queue:.main){[weak self] _ in
-            if UserDefaults.standard.bool(forKey:"vaultLockScreen"){self?.lock()}
+            if VaultAutoLockPreference.enabled() {self?.lock()}
         })
+    }
+    private static func pathMayExist(_ url:URL) -> Bool {
+        var st=stat()
+        if lstat(url.path,&st)==0 {return true}
+        return errno != ENOENT
     }
     private static func read(_ url:URL)throws->VaultEnvelope {
         let fd=Darwin.open(url.path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK)
@@ -62,7 +89,7 @@ final class LocalVault: ObservableObject {
         guard fstat(fd,&st)==0,(st.st_mode&S_IFMT)==S_IFREG,st.st_uid==getuid(),flock(fd,LOCK_EX|LOCK_NB)==0 else {Darwin.close(fd);throw HostError.invalid("Another Portlane instance is using the vault.")}
         lockFD=fd
         // Never infer that a damaged vault is missing.
-        created=FileManager.default.fileExists(atPath:file.path) || lstat(file.path,&st)==0
+        created=Self.pathMayExist(file) || Self.pathMayExist(backup) || Self.pathMayExist(marker)
     }
     private func recoverPending(using verifiedKey:SymmetricKey?) throws {
         try VaultJournal.recover(active:file,backup:backup,marker:marker,recovery:{ url in
@@ -80,12 +107,12 @@ final class LocalVault: ObservableObject {
         envelope=e;key=k;records=r;created=true;unlocked=true;biometricEnabled=e.biometric != nil;epoch=UUID();touch()
     }
     private func touch(){lastUse=ProcessInfo.processInfo.systemUptime}
-    private func checkTimeout(){let minutes=UserDefaults.standard.integer(forKey:"vaultLockMinutes");if unlocked,minutes>0,ProcessInfo.processInfo.systemUptime-lastUse>=Double(minutes)*60{lock()}}
-    func lock(){Credentials.clearStaged();key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;NotificationCenter.default.post(name:Self.didLock,object:nil)}
+    private func checkTimeout(){let minutes=UserDefaults.standard.integer(forKey:"vaultLockMinutes");if unlocked,VaultAutoLockPreference.expired(minutes:minutes,lastInteraction:lastUse,now:ProcessInfo.processInfo.systemUptime){lock()}}
+    func lock(){let wasUnlocked=unlocked;Credentials.clearStaged();key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;if wasUnlocked {NotificationCenter.default.post(name:Self.didLock,object:nil)}}
     func has(_ account:String)->Bool {checkTimeout();return unlocked && records[account] != nil}
     func mayHave(_ account:String)->Bool {checkTimeout();return created && (!unlocked || records[account] != nil)}
     func password(_ account:String)throws->String? {
-        checkTimeout();guard let key else {throw HostError.invalid("The credential vault is locked.")};touch()
+        checkTimeout();guard let key else {throw HostError.invalid("The credential vault is locked.")}
         return try records[account].map{try VaultCrypto.decryptPassword($0,account:account,key:key)}
     }
     private func persist(_ next:VaultEnvelope)throws {
@@ -106,7 +133,7 @@ final class LocalVault: ObservableObject {
         checkTimeout();guard let key,var e=envelope else {throw HostError.invalid("The credential vault is locked.")}
         var next=records;next[account]=try VaultCrypto.encryptPassword(password,account:account,key:key)
         guard next.count<=20000 else {throw HostError.invalid("The vault is full.")}
-        e.encryptedIndex=try VaultCrypto.encryptIndex(next,key:key);try persist(e);records=next;envelope=e;touch()
+        e.encryptedIndex=try VaultCrypto.encryptIndex(next,key:key);try persist(e);records=next;envelope=e
     }
     private var cleanupFile:URL { directory.appendingPathComponent(DeferredCredentialCleanup.name) }
     func deferRemoval(_ account:String)throws {
@@ -122,7 +149,7 @@ final class LocalVault: ObservableObject {
         let pending=try DeferredCredentialCleanup.read(cleanupFile)
         let next=records.filter { account,_ in DeferredCredentialCleanup.retain(account:account,live:live,pending:pending) }
         if next.count != records.count {
-            e.encryptedIndex=try VaultCrypto.encryptIndex(next,key:key);try persist(e);records=next;envelope=e;touch()
+            e.encryptedIndex=try VaultCrypto.encryptIndex(next,key:key);try persist(e);records=next;envelope=e
         }
         if !pending.isEmpty {try DeferredCredentialCleanup.write([],to:cleanupFile)}
     }
@@ -133,7 +160,7 @@ final class LocalVault: ObservableObject {
             let k=SymmetricKey(size:.bits256),e=try VaultCrypto.create(password:password,key:k)
             return {
                 guard self.epoch==expected,!self.created else {throw HostError.invalid("Vault changed or locked during creation. Try again.")}
-                try self.persist(e);self.install(e,k,[:])
+                try self.persist(e);self.install(e,k,[:]);Credentials.pruneObsolete()
             }
         }
     }
@@ -183,7 +210,7 @@ final class LocalVault: ObservableObject {
                     e.biometric=VaultEnvelope.Biometric(privateKey:enclave.dataRepresentation,ephemeralPublicKey:ephemeral.publicKey.x963Representation,wrappedKey:try VaultCrypto.seal(key.withUnsafeBytes{Data($0)},key:wrap,aad:self.bioAAD))
                 } else {e.biometric=nil}
                 guard self.unlocked,self.epoch==originalEpoch,self.mutation==originalMutation else {throw HostError.invalid("Vault locked during authorization.")}
-                try self.persist(e);self.envelope=e;self.biometricEnabled=enabled;self.epoch=UUID();self.touch()
+                try self.persist(e);self.envelope=e;self.biometricEnabled=enabled;self.epoch=UUID()
             }
         }
     }
@@ -243,27 +270,13 @@ final class LocalVault: ObservableObject {
             return {
                 guard self.epoch==expected,self.mutation==revision,self.created else {throw HostError.invalid("Vault changed or locked during removal. Try again.")}
                 try VaultRemoval.removeFiles(in:self.directory){}
-                self.lock();self.created=false;self.biometricEnabled=false;self.recoveryPending=false;self.mutation=UUID()
+                self.created=false;self.biometricEnabled=false;self.recoveryPending=false;self.mutation=UUID();self.lock()
             }
         }
     }
-    // A modal master-password prompt lives exclusively in the main application.
-    // The askpass subprocess never receives the master password or vault key.
+    // Only the application access page may unlock the vault.
     func ensureUnlocked(createIfMissing:Bool)throws->Bool {
-        checkTimeout();if unlocked{return true};try unlockGate.begin()
-        defer { unlockGate.end() }
-        try acquire()
-        return MainActor.assumeIsolated {
-            if created {
-                let biometric: (() throws -> Void)? = biometricEnabled && touchIDAvailable ? { try self.unlockBiometric() } : nil
-                return PortlaneModal.unlockVault(biometric:biometric) { password in try self.prepareUnlock(password:password) }
-            }
-            guard createIfMissing else{return false}
-            return PortlaneModal.preparedPasswords(title:"Create Credential Vault",detail:"Use a unique master password of at least 12 characters. If it is forgotten, your saved passwords cannot be recovered. Cancel to connect without saving.",fields:["Master Password","Confirm Master Password"],action:"Create Vault") { values in
-                if let error=VaultPasswordPolicy.confirmationError(values[0],values[1]) {throw HostError.invalid(error)}
-                return try self.prepareCreate(password:values[0])
-            }
-        }
+        checkTimeout();return unlocked
     }
 
 }
@@ -271,8 +284,7 @@ final class LocalVault: ObservableObject {
 @MainActor struct VaultPreferences:View {
     @ObservedObject private var vault=LocalVault.shared
     @AppStorage("vaultLockMinutes") private var minutes=0
-    @AppStorage("vaultLockSleep") private var sleep=false
-    @AppStorage("vaultLockScreen") private var screen=false
+    @AppStorage(VaultAutoLockPreference.key) private var lockMac=true
     @AppStorage("deleteHostCredentials") private var remove=true
     var body:some View {
         HStack(spacing:12){PortlaneIcon(glyph:vault.unlocked ? .unlock : .lock,color:.primary);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
@@ -298,9 +310,8 @@ final class LocalVault: ObservableObject {
             .font(.caption).foregroundStyle(.secondary).padding(.leading,FormMetrics.checkboxSize+FormMetrics.checkboxSpacing)
         PortlaneSurfaceDivider();Text("Auto-Lock").font(.headline)
         FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
-        Toggle("Lock When Mac Sleeps",isOn:$sleep).toggleStyle(PortlaneCheckboxStyle())
-        Toggle("Lock When Screen Locks",isOn:$screen).toggleStyle(PortlaneCheckboxStyle())
-        Text("Never keeps the vault unlocked while Portlane runs, unless manually locked or a selected system event occurs. Quitting always locks it.").font(.caption).foregroundStyle(.secondary)
+        Toggle("Lock When Mac Is Locked",isOn:$lockMac).toggleStyle(PortlaneCheckboxStyle())
+        Text("Never disables inactivity locking only. Manual locking, Mac locking (if enabled), and authentication at launch still apply.").font(.caption).foregroundStyle(.secondary)
         PortlaneSurfaceDivider();Text("Credentials").font(.headline)
         Toggle("Remove Credentials When Deleting Hosts",isOn:$remove).toggleStyle(PortlaneCheckboxStyle())
         Text("Passwords are saved or updated only after successful direct SSH password authentication. Other authentication responses are never saved.").font(.caption).foregroundStyle(.secondary)
@@ -326,6 +337,6 @@ final class LocalVault: ObservableObject {
     }
     // Let the SwiftUI button/binding transaction finish before entering an AppKit modal loop.
     private func perform(_ operation:@escaping ()throws->Void){
-        DispatchQueue.main.async { do{try operation()}catch{PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)} }
+        DispatchQueue.main.async { guard vault.unlocked else {return}; do{try operation()}catch{PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)} }
     }
 }
