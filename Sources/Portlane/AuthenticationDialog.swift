@@ -31,7 +31,7 @@ import PortlaneCore
         default: title = "SSH Authentication"
         }
         panel.configurePopup(title: title, light: light)
-        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.iconSize
+        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.headerHeight
         let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, offerSave:offerSave, saveChoice:{remember=$0}) { value in
             response = value
             app.stopModal(withCode: value == nil ? .cancel : .OK)

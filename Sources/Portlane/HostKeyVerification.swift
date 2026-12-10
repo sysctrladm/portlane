@@ -169,7 +169,7 @@ private enum HostKeyDecision {case reject,once,accept}
         let accent=defaults.string(forKey:"accentColor") ?? "54DFBB"
         let panel=PortlanePopupPanel(contentRect:NSRect(x:0,y:0,width:550,height:380),styleMask:[.borderless],backing:.buffered,defer:false)
         panel.configurePopup(title:previous.isEmpty ? "Verify SSH Server":"Host Key Changed",light:light)
-        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.iconSize
+        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.headerHeight
         var result=HostKeyDecision.reject
         let root=HostKeyDecisionView(endpoint:endpoint,type:type,fingerprint:fingerprint,previous:previous,aliases:aliases,accent:accent){decision in result=decision;app.stopModal(withCode:.OK)}
         let hosting=NSHostingView(rootView:root);panel.installPopupSurface(hosting,light:light);panel.setContentSize(hosting.fittingSize);panel.center();app.activate(ignoringOtherApps:true);panel.makeKeyAndOrderFront(nil)

@@ -95,7 +95,6 @@ private final class DialogSurface: NSView {
     private let surface = DialogSurface()
     private let heading: NSTextField
     private let detail: NSTextField
-    private let icon = NSImageView()
     private let errorLabel = NSTextField(wrappingLabelWithString: "")
     private let divider = NSView()
     private var labels: [NSTextField] = []
@@ -146,9 +145,6 @@ private final class DialogSurface: NSView {
         heading.textColor = palette.nativeGray(palette.text)
         self.detail.textColor = palette.nativeGray(palette.muted)
         self.detail.font = .systemFont(ofSize: PortlaneDialogMetrics.bodySize)
-        icon.image = PortlanePopupDesign.icon(light: light)
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.setAccessibilityElement(false)
         errorLabel.font = .systemFont(ofSize: 12)
         errorLabel.textColor = light ? nativeColor("B42332") : nativeColor("E06C75")
         errorLabel.isHidden = true
@@ -157,7 +153,7 @@ private final class DialogSurface: NSView {
             line.layer?.backgroundColor = palette.nativeGray(palette.border).cgColor
             line.setAccessibilityElement(false)
         }
-        [icon, heading, self.detail, errorLabel, divider].forEach { surface.addSubview($0) }
+        [heading, self.detail, errorLabel, divider].forEach { surface.addSubview($0) }
         let requested = UserDefaults.standard.string(forKey: "accentColor") ?? "54DFBB"
         let accent = AppAppearance.accents.contains { $0.1 == requested } ? requested : "54DFBB"
         focusColor = nativeColor(light && accent == "54DFBB" ? "18765E" : accent)
@@ -269,14 +265,10 @@ private final class DialogSurface: NSView {
     private func layout() {
         let inner = width - 2 * padding
         var y = padding
-        let iconSize = PortlanePopupDesign.iconSize
-        let titleOffset = iconSize + PortlanePopupDesign.headerGap
-        let titleWidth = inner - titleOffset
-        let titleHeight = textHeight(heading, width: titleWidth)
-        let headerHeight = max(iconSize, titleHeight)
-        icon.frame = NSRect(x: padding, y: y + (headerHeight-iconSize)/2, width: iconSize, height: iconSize)
-        heading.frame = NSRect(x: padding + titleOffset, y: y + (headerHeight-titleHeight)/2,
-                               width: titleWidth, height: titleHeight)
+        let titleHeight = textHeight(heading, width: inner)
+        let headerHeight = max(PortlanePopupDesign.headerHeight, titleHeight)
+        heading.frame = NSRect(x: padding, y: y + (headerHeight-titleHeight)/2,
+                               width: inner, height: titleHeight)
         panel.dragHeaderHeight = padding + headerHeight
         y += headerHeight + PortlanePopupDesign.spacing
         detail.frame = NSRect(x: padding, y: y, width: inner, height: textHeight(detail, width: inner))

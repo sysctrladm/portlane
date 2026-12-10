@@ -9,6 +9,11 @@ final class SettingsWindowLayoutTests: XCTestCase {
     func testContentSizeRemainsFixed() {
         XCTAssertEqual(SettingsWindowLayout.contentSize, CGSize(width: 780, height: 550))
     }
+    func testTitlelessChromeLeavesRoomForAllElevenSettingsSections() {
+        let bodyHeight = SettingsWindowLayout.contentSize.height - SettingsWindowLayout.headerHeight - SettingsWindowLayout.footerHeight - 2
+        let navigationHeight: CGFloat = 11 * 31 + 10 * 3 + 20
+        XCTAssertGreaterThanOrEqual(bodyHeight, navigationHeight)
+    }
     func testCentersFullFrameOverWorkspace() {
         let parent = CGRect(x: 120, y: 80, width: 1160, height: 830)
         let size = CGSize(width: 780, height: 578)

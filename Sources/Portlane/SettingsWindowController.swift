@@ -30,13 +30,21 @@ struct WorkspaceWindowAnchor: NSViewRepresentable {
     }
 }
 
+/// Retain Close Window and Done even without a native close button.
+@MainActor private final class SettingsPanel: PortlanePopupPanel {
+    override func performClose(_ sender: Any?) {
+        guard attachedSheet == nil, NSApp.modalWindow == nil else { return }
+        close()
+    }
+}
+
 /// One non-floating, app-owned child panel. Native child-window ordering keeps
 /// it above the workspace, but never forces it above unrelated applications.
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private weak var workspace: NSWindow?
-    private var panel: NSPanel?
+    private var panel: SettingsPanel?
 
     func registerWorkspace(_ window: NSWindow) {
         guard workspace !== window else { return }
@@ -74,32 +82,29 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             return
         }
         let size = SettingsWindowLayout.contentSize
-        let window: NSPanel
+        let window: SettingsPanel
         if let panel { window = panel }
         else {
-            window = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "Portlane Settings"
-            window.isReleasedWhenClosed = false
-            window.isRestorable = false
+            window = SettingsPanel(contentRect: NSRect(origin: .zero, size: size),
+                                   styleMask: [.borderless], backing: .buffered, defer: false)
+            window.configurePopup(title: "Portlane Settings", light: InterfaceThemePreference.isLight())
+            window.dragHeaderHeight = SettingsWindowLayout.headerHeight
+            window.worksWhenModal = false
             window.isFloatingPanel = false
             window.level = .normal
             window.hidesOnDeactivate = false
             window.becomesKeyOnlyIfNeeded = false
-            window.isMovable = false
-            window.isMovableByWindowBackground = false
-            window.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
             window.contentMinSize = size
             window.contentMaxSize = size
             window.delegate = self
-            let host = NSHostingController(rootView: SettingsView(state: state))
+            let host = NSHostingController(rootView: SettingsView(state: state, close: { [weak window] in
+                window?.performClose(nil)
+            }))
             // The Settings layout has a fixed size, including when a section
             // changes, a sheet closes or the interface theme changes.
             host.sizingOptions = []
             window.contentViewController = host
             window.setContentSize(size)
-            window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
-            window.standardWindowButton(.zoomButton)?.isEnabled = false
             panel = window
         }
         updateAppearance(light: InterfaceThemePreference.isLight())
@@ -109,9 +114,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func updateAppearance(light: Bool) {
-        panel?.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-        let palette = InterfacePalette(light: light)
-        panel?.backgroundColor = palette.nativeGray(palette.panel)
+        guard let panel else { return }
+        panel.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        if let view = panel.contentView { panel.stylePopupSurface(view, light: light) }
+        panel.invalidateShadow()
     }
 
     private func centerPanel() {

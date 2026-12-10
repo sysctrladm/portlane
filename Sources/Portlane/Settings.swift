@@ -289,6 +289,7 @@ struct HostEditor: View {
 }
 struct SettingsView: View {
     @ObservedObject var state:AppState
+    let close: () -> Void
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("accentColor") private var accent = "54DFBB"
@@ -318,7 +319,51 @@ struct SettingsView: View {
     @State private var selectedFolder = "All hosts"
     private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
-        HStack(spacing:0){VStack(alignment:.leading,spacing:3){ForEach(sections,id:\.0){item in Button{section=item.0}label:{HStack(spacing:9){PortlaneIcon(glyph:item.1,color:.primary);Text(item.0);Spacer()}.padding(.horizontal,10).frame(height:31).background(section==item.0 ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:5)).contentShape(Rectangle())}.buttonStyle(.plain)};Spacer()}.padding(10).frame(width:205).background(Color.primary.opacity(0.035));PortlaneSurfaceDivider(vertical: true);ScrollView{VStack(alignment:.leading,spacing:15){if section != "About" { Text(section).font(.title2.weight(.semibold)) };settingsContent}.padding(22).frame(maxWidth:.infinity,alignment:.leading)}}.frame(width:SettingsWindowLayout.contentSize.width,height:SettingsWindowLayout.contentSize.height).buttonStyle(PortlaneButtonStyle(height:34)).portlaneWindowSurface()
+        VStack(spacing: 0) {
+            Text("Settings")
+                .font(.system(size: PortlaneDialogMetrics.titleSize, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PortlanePopupDesign.padding)
+                .frame(height: SettingsWindowLayout.headerHeight)
+            PortlaneSurfaceDivider()
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(sections, id: \.0) { item in
+                        Button { section = item.0 } label: {
+                            HStack(spacing: 9) {
+                                PortlaneIcon(glyph: item.1, color: .primary)
+                                Text(item.0)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10).frame(height: 31)
+                            .background(section == item.0 ? Color.primary.opacity(0.10) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(10).frame(width: 205).frame(maxHeight: .infinity, alignment: .topLeading)
+                .background(Color.primary.opacity(0.035))
+                PortlaneSurfaceDivider(vertical: true)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 15) {
+                        if section != "About" { Text(section).font(.title2.weight(.semibold)) }
+                        settingsContent
+                    }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }.frame(maxHeight: .infinity)
+            PortlaneSurfaceDivider()
+            HStack {
+                Spacer()
+                Button("Done", action: close).portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth)
+            }
+            .padding(.horizontal, PortlanePopupDesign.padding)
+            .frame(height: SettingsWindowLayout.footerHeight)
+        }
+        .frame(width: SettingsWindowLayout.contentSize.width, height: SettingsWindowLayout.contentSize.height)
+        .buttonStyle(PortlaneButtonStyle(height: 34)).portlaneWindowSurface()
         .sheet(isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){PortlaneNoticeDialog(title: "Portlane", message: notice ?? "", close: {notice=nil})}
         .sheet(isPresented:Binding(get:{restoreTarget != nil},set:{if !$0 {restoreTarget=nil}})){
             if let target=restoreTarget {

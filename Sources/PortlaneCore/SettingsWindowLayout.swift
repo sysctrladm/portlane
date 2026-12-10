@@ -4,9 +4,12 @@ import CoreGraphics
 #endif
 
 /// Settings uses a single fixed content size. Position the complete native
-/// window (including its title bar) relative to its owning workspace.
+/// window relative to its owning workspace. The header and footer are
+/// part of the fixed content size.
 public enum SettingsWindowLayout {
     public static let contentSize = CGSize(width: 780, height: 550)
+    public static let headerHeight: CGFloat = 48
+    public static let footerHeight: CGFloat = 54
 
     public static func origin(for size: CGSize, over workspace: CGRect,
                               visibleFrame: CGRect? = nil) -> CGPoint {
