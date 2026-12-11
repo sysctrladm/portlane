@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'This build must run on macOS.' >&2; exit 1; }
+python3 Scripts/check-stability.py --toolchain
 bash Scripts/remove-retired-assets.sh --check
 bash Scripts/prepare-lucide.sh
 mkdir -p dist

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'Packaging must run on macOS.' >&2; exit 1; }
+python3 Scripts/check-stability.py --toolchain
 test -d dist/Portlane.app
 root=$PWD
 rm -f dist/Portlane-Universal.zip dist/Portlane-Universal.dmg dist/SHA256SUMS.txt
@@ -33,12 +34,11 @@ mkdir -p "$work/stage" "$mount_dir"
 # Build-only dependencies in an isolated environment; no app/runtime dependencies.
 python3 -m venv "$work/venv"
 py="$work/venv/bin/python"
-"$py" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r Scripts/dmg-requirements.txt
+"$py" -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: -r Scripts/dmg-requirements.txt
 # Preserve the app bundle and existing ad-hoc signature.
 ditto dist/Portlane.app "$work/stage/Portlane.app"
 ln -s /Applications "$work/stage/Applications"
-# Finder uses a multi-resolution TIFF for the heading, instructions, arrow and footer.
-# App and Applications icons and their labels are real Finder items, not background art.
+# Finder uses a multi-resolution TIFF, with only the arrow drawn into the background.
 "$py" Scripts/dmg-layout.py check-assets Resources/DMG
 tiffutil -cathidpicheck Resources/DMG/background.png Resources/DMG/background@2x.png -out "$work/stage/.background.tiff"
 hdiutil create -volname Portlane -fs HFS+ -srcfolder "$work/stage" -format UDRW -ov "$work/writable.dmg"

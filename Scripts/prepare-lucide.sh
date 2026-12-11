@@ -19,9 +19,10 @@ if [[ ! -s "$archive" ]]; then
   npm pack "lucide-static@$version" --ignore-scripts --registry=https://registry.npmjs.org --pack-destination "$cache" --silent
 fi
 test -s "$archive"
-if [[ ! -x "$cache/venv/bin/python" ]]; then python3 -m venv "$cache/venv"; fi
-if ! "$cache/venv/bin/python" -c 'import fontTools; assert fontTools.__version__ == "4.63.0"' >/dev/null 2>&1; then
-  "$cache/venv/bin/python" -m pip --disable-pip-version-check install --only-binary=:all: 'fonttools==4.63.0'
-fi
+# Do not trust a cached environment solely because its version string matches.
+# Recreate it from the official, hash-locked universal wheel each time.
+rm -rf "$cache/venv"
+python3 -m venv "$cache/venv"
+"$cache/venv/bin/python" -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r Scripts/lucide-requirements.txt
 "$cache/venv/bin/python" Scripts/test-lucide-generator.py
 "$cache/venv/bin/python" Scripts/generate-lucide-artwork.py "$archive" --license "$cache/InterfaceIcons-LICENSE.txt"
