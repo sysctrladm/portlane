@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'Packaging must run on macOS.' >&2; exit 1; }
+python3 Scripts/check-stability.py --toolchain
 test -d dist/Portlane.app
 root=$PWD
 rm -f dist/Portlane-Universal.zip dist/Portlane-Universal.dmg dist/SHA256SUMS.txt
@@ -33,7 +34,7 @@ mkdir -p "$work/stage" "$mount_dir"
 # Build-only dependencies in an isolated environment; no app/runtime dependencies.
 python3 -m venv "$work/venv"
 py="$work/venv/bin/python"
-"$py" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r Scripts/dmg-requirements.txt
+"$py" -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: -r Scripts/dmg-requirements.txt
 # Preserve the app bundle and existing ad-hoc signature.
 ditto dist/Portlane.app "$work/stage/Portlane.app"
 ln -s /Applications "$work/stage/Applications"

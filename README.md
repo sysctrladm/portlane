@@ -103,3 +103,5 @@ Third-party license notices are included with the application. This does not imp
 ---
 
 <p align="center">Developed by <strong>Mohammad Naeim</strong> · <a href="https://rootprompt.ir">RootPrompt</a><br>© 2026 RootPrompt</p>
+
+Release input policy: [Stability and security](Docs/Stability.md).
