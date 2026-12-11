@@ -44,7 +44,7 @@ import PortlaneCore
             Button(action: submit) {
                 Text(busy ? "Working…" : creating ? "Create Vault" : "Unlock").frame(maxWidth: .infinity)
             }.portlanePrimaryAction().disabled(!canSubmit).keyboardShortcut(.defaultAction)
-            Text(creating ? "Use at least 12 characters. Keep your master password safe." : "Your credentials are encrypted. Keep your master password safe.").font(.system(size: 12)).foregroundStyle(c.muted).multilineTextAlignment(.center)
+            Text(creating ? "Use at least 12 characters. Keep your master password safe." : "Encrypted credentials. Keep your password safe.").font(.system(size: 12)).foregroundStyle(c.muted).multilineTextAlignment(.center)
         }.padding(VaultAccessCardMetrics.padding).frame(width: VaultAccessCardMetrics.width).background(c.terminal, in: RoundedRectangle(cornerRadius: VaultAccessCardMetrics.radius)).overlay(RoundedRectangle(cornerRadius: VaultAccessCardMetrics.radius).strokeBorder(c.border, lineWidth: 1)).foregroundStyle(c.text)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(c.panel)
         .onAppear { focus = 0 }
