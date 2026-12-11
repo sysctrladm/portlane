@@ -543,16 +543,52 @@ private struct DiagnosticLogRow: View {
     let record: DiagnosticRecord
     let palette: DiagnosticConsolePalette
     private var severityColor: Color { uiColor(palette.severity(record.level)) }
+    private var mutedColor: Color { uiColor(palette.muted) }
+    private var timestampText: String {
+        let time: String = record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        let fraction: Double = record.date.timeIntervalSince1970.truncatingRemainder(dividingBy: 1)
+        let milliseconds: Int = Int((fraction * 1000).rounded(.down))
+        let suffix: String = String(format: ".%03d", milliseconds)
+        return time + suffix
+    }
+    private var messageText: String {
+        var message = record.event.message
+        if let code = record.code { message += " (Code \(code))" }
+        if let duration = record.durationMS { message += " · \(duration) ms" }
+        if let attempt = record.attempt { message += " · Attempt \(attempt)" }
+        if let row = record.selectedRow { message += " · Selected Row \(row)" }
+        return message
+    }
+    private var timestampView: some View {
+        Text(timestampText)
+            .monospacedDigit()
+            .foregroundStyle(mutedColor)
+            .help(record.date.formatted(date: .abbreviated, time: .complete))
+    }
+    private var header: some View {
+        HStack(spacing: 8) {
+            timestampView
+            Text(record.level.consoleTitle).fontWeight(.medium).foregroundStyle(severityColor)
+            Text(record.event.component.uppercased()).foregroundStyle(mutedColor)
+            if let id = record.sessionID {
+                Text(String(id.uuidString.prefix(8)))
+                    .foregroundStyle(mutedColor)
+                    .help(id.uuidString)
+                    .accessibilityLabel("Session " + id.uuidString)
+            }
+        }.font(.system(size: 11, design: .monospaced))
+    }
+    private var messageView: some View {
+        Text(messageText)
+            .font(.system(size: 13))
+            .foregroundStyle(uiColor(palette.foreground))
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)) + String(format:".%03d",Int((record.date.timeIntervalSince1970.truncatingRemainder(dividingBy:1)*1000).rounded(.down)))).monospacedDigit().foregroundStyle(uiColor(palette.muted)).help(record.date.formatted(date: .abbreviated, time: .complete))
-                Text(record.level.consoleTitle).fontWeight(.medium).foregroundStyle(severityColor)
-                Text(record.event.component.uppercased()).foregroundStyle(uiColor(palette.muted))
-                if let id=record.sessionID { Text(String(id.uuidString.prefix(8))).foregroundStyle(uiColor(palette.muted)).help(id.uuidString).accessibilityLabel("Session " + id.uuidString) }
-            }.font(.system(size: 11, design: .monospaced))
-            Text(record.event.message + (record.code.map { " (Code \($0))" } ?? "") + (record.durationMS.map { " · \($0) ms" } ?? "") + (record.attempt.map { " · Attempt \($0)" } ?? "") + (record.selectedRow.map { " · Selected Row \($0)" } ?? ""))
-                .font(.system(size: 13)).foregroundStyle(uiColor(palette.foreground))
-        }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            header
+            messageView
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
