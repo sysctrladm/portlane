@@ -4,9 +4,9 @@ import argparse
 from pathlib import Path
 import struct
 
-WINDOW_WIDTH, WINDOW_HEIGHT = 600, 270
-ICON_SIZE, LABEL_SIZE = 96.0, 14.0
-POSITIONS = {'Portlane.app': (150, 101), 'Applications': (450, 101)}
+WINDOW_WIDTH, WINDOW_HEIGHT = 740, 400
+ICON_SIZE, LABEL_SIZE = 128.0, 14.0
+POSITIONS = {'Portlane.app': (185, 198), 'Applications': (555, 198)}
 BOUNDS = '{{100, 100}, {%d, %d}}' % (WINDOW_WIDTH, WINDOW_HEIGHT)
 BACKGROUND = '.background.tiff'
 
@@ -73,7 +73,13 @@ def verify_assets(root):
             header = f.read(24)
         require(len(header) == 24 and header[:8] == b'\x89PNG\r\n\x1a\n' and header[12:16] == b'IHDR', f'Invalid PNG: {name}')
         require(struct.unpack('>II', header[16:24]) == (WINDOW_WIDTH * scale, WINDOW_HEIGHT * scale), f'Incorrect background dimensions: {name}')
-    print('Standard and Retina DMG background dimensions verified.')
+    # Keep real Finder icons and their labels clear of the baked-in header/footer.
+    app_x, app_y = POSITIONS['Portlane.app']
+    folder_x, folder_y = POSITIONS['Applications']
+    require(app_y == folder_y and app_x + folder_x == WINDOW_WIDTH, 'Unbalanced Finder icon positions')
+    require(app_x - ICON_SIZE / 2 >= 0 and folder_x + ICON_SIZE / 2 <= WINDOW_WIDTH, 'Icon exceeds window bounds')
+    require(app_y - ICON_SIZE / 2 > 100 and app_y + ICON_SIZE / 2 + LABEL_SIZE * 2 < 330, 'Icon or label overlaps header/footer')
+    print('Standard and Retina DMG background dimensions and icon spacing verified.')
 
 
 if __name__ == '__main__':

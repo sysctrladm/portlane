@@ -37,7 +37,8 @@ py="$work/venv/bin/python"
 # Preserve the app bundle and existing ad-hoc signature.
 ditto dist/Portlane.app "$work/stage/Portlane.app"
 ln -s /Applications "$work/stage/Applications"
-# Finder uses a multi-resolution TIFF, with only the arrow drawn into the background.
+# Finder uses a multi-resolution TIFF for the heading, instructions, arrow and footer.
+# App and Applications icons and their labels are real Finder items, not background art.
 "$py" Scripts/dmg-layout.py check-assets Resources/DMG
 tiffutil -cathidpicheck Resources/DMG/background.png Resources/DMG/background@2x.png -out "$work/stage/.background.tiff"
 hdiutil create -volname Portlane -fs HFS+ -srcfolder "$work/stage" -format UDRW -ov "$work/writable.dmg"
