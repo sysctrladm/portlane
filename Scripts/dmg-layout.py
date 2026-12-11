@@ -4,7 +4,12 @@ import argparse
 from pathlib import Path
 import struct
 
-WINDOW_WIDTH, WINDOW_HEIGHT = 740, 400
+WINDOW_WIDTH, WINDOW_HEIGHT = 740, 432
+# Finder window bounds include its title bar. Reserve 32 pt for chrome
+# and at least 12 pt below the unchanged footer artwork.
+WINDOW_CHROME_ALLOWANCE = 32
+ARTWORK_BOTTOM = 386
+MIN_BOTTOM_MARGIN = 12
 ICON_SIZE, LABEL_SIZE = 128.0, 14.0
 POSITIONS = {'Portlane.app': (185, 198), 'Applications': (555, 198)}
 BOUNDS = '{{100, 100}, {%d, %d}}' % (WINDOW_WIDTH, WINDOW_HEIGHT)
@@ -73,6 +78,8 @@ def verify_assets(root):
             header = f.read(24)
         require(len(header) == 24 and header[:8] == b'\x89PNG\r\n\x1a\n' and header[12:16] == b'IHDR', f'Invalid PNG: {name}')
         require(struct.unpack('>II', header[16:24]) == (WINDOW_WIDTH * scale, WINDOW_HEIGHT * scale), f'Incorrect background dimensions: {name}')
+    require(WINDOW_HEIGHT - WINDOW_CHROME_ALLOWANCE - ARTWORK_BOTTOM >= MIN_BOTTOM_MARGIN,
+            'Insufficient visible space below installer footer')
     # Keep real Finder icons and their labels clear of the baked-in header/footer.
     app_x, app_y = POSITIONS['Portlane.app']
     folder_x, folder_y = POSITIONS['Applications']
