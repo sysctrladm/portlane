@@ -10,14 +10,14 @@ final class Diagnostics {
     static let shared = Diagnostics()
     let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Portlane/Diagnostics", isDirectory: true)
-    private let queue = DispatchQueue(label: "com.portlane.diagnostics")
-    private let exportQueue = DispatchQueue(label: "com.portlane.diagnostics.export", qos: .utility)
+    private let queue = DispatchQueue(label: "\(ApplicationIdentity.bundleIdentifier).diagnostics")
+    private let exportQueue = DispatchQueue(label: "\(ApplicationIdentity.bundleIdentifier).diagnostics.export", qos: .utility)
     private let store: DiagnosticStore
     private let maintenance: DispatchSourceTimer
     private let errorLock = NSLock()
-    private let nativeLog = Logger(subsystem: "com.portlane.app", category: "Diagnostics")
-    let signposter = OSSignposter(subsystem: "com.portlane.app", category: "Operations")
-    private let watchdogQueue = DispatchQueue(label: "com.portlane.diagnostics.watchdog", qos: .utility)
+    private let nativeLog = Logger(subsystem: ApplicationIdentity.bundleIdentifier, category: "Diagnostics")
+    let signposter = OSSignposter(subsystem: ApplicationIdentity.bundleIdentifier, category: "Operations")
+    private let watchdogQueue = DispatchQueue(label: "\(ApplicationIdentity.bundleIdentifier).diagnostics.watchdog", qos: .utility)
     private var watchdog: DispatchSourceTimer?
     private var pressure: DispatchSourceMemoryPressure?
     private var pendingPing: TimeInterval?

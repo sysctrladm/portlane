@@ -541,3 +541,14 @@ Local verification: Linux Swift core suite executed 272 tests (269 passed, 3 ski
 - Check the pure-Python FontTools wheel downloads from the pinned PyPI URL, hash verification succeeds, and a tampered wheel is rejected. Test both original Lucide download and trusted vendor mode. Check DMG metadata, signature, mount verification, zipped artifact upload and gh run download on Ubuntu 24.04, then confirm the existing release digest validation works.
 - See Docs/Stability.md for the retained screen-lock notification and SwiftTerm upstream-support exceptions. Do not claim the preflight is a comprehensive vulnerability scan. Review applicable advisories and native compatibility before publishing.
 - No UI, vault, terminal or transfer source changes in this release. Native build and actual dependency downloads must be verified by GitHub Actions.
+
+## v0.2.63 — Bundle identifier migration
+
+- Quit the old application before installing the replacement. Verify the app and mounted DMG bundle identifier is `ir.rootprompt.portlane` (version 0.2.63, build 75).
+- On a macOS test account with v0.2.62 preferences, configure non-default theme, shortcuts, confirmations, diagnostics opt-out, vault timeout, Mac-lock opt-out, workspace ordering and window size. Launch v0.2.63 and verify these settings before and after unlocking.
+- Verify the original workspace, scripts, trusted hosts and encrypted vault still open with the existing master password. Do not delete the old preferences domain or any application support files.
+- Test Touch ID on the upgraded app with existing biometric enrollment; if macOS refuses the existing key or authorization, authenticate using the existing master password and re-enable Touch ID in Vault settings. Verify no vault is recreated or removed.
+- Relaunch after changing or resetting settings; verify old preferences do not reappear. Verify existing destination preferences take precedence, and a fresh account starts with existing defaults.
+- Verify the old app and new app are not run together. Existing workspace/vault storage locks remain unchanged.
+- Verify local SSH askpass and host-key helper behavior, SFTP commands and the new diagnostic subsystem on the installed build.
+- Native macOS upgrade/Touch ID/Launch Services behavior requires an installed application test; core tests exercise the preference-domain merge only.

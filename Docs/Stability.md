@@ -51,3 +51,7 @@ Python must be a final Python 3 release, at least 3.11 for this release. Runner-
 - https://pypi.org/project/fonttools/4.63.0/#files
 - https://github.com/migueldeicaza/SwiftTerm/blob/main/SECURITY.md
 - https://developer.apple.com/documentation/appkit/nsworkspace/sessiondidresignactivenotification
+
+### Application identity (v0.2.63)
+
+The release bundle identifier is `ir.rootprompt.portlane`. Build preflight and final mounted-DMG verification enforce it. The former `com.portlane.client` defaults domain is read once on GUI startup to copy missing known Portlane preferences; it is not deleted or used as a continuing fallback. Quit the old application before upgrading. The application support directory, vault format, encryption associated data, host credential IDs, SSH trust files and existing Secure Enclave key representation are unchanged. Existing biometric authorization must be verified on macOS; master-password unlock remains the fallback if re-enrollment is necessary. Native macOS saved window restoration and app-specific OS permissions may be treated as new by the operating system.

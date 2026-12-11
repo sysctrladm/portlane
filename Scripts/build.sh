@@ -33,6 +33,7 @@ cp "$license" "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
 cp .build/lucide-inputs/InterfaceIcons-LICENSE.txt "$app/Contents/Resources/InterfaceIcons-LICENSE.txt"
 bash Scripts/bundle-fonts.sh "$app/Contents/Resources/Fonts"
 plutil -lint "$app/Contents/Info.plist"
+[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") == ir.rootprompt.portlane ]]
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"
 file "$app/Contents/MacOS/Portlane"

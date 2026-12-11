@@ -122,7 +122,7 @@ final class PasswordBroker {
     let path: String
     let token = UUID().uuidString + UUID().uuidString
     let expected: String
-    private let queue = DispatchQueue(label:"com.portlane.password-broker")
+    private let queue = DispatchQueue(label:"\(ApplicationIdentity.bundleIdentifier).password-broker")
     private let source: DispatchSourceRead
     private var secret: Data?
     private var pending=PasswordAcceptance()

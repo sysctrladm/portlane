@@ -6,8 +6,8 @@ import PortlaneCore
 import os
 
 extension Notification.Name {
-    static let portlaneUpload = Notification.Name("com.portlane.sftp.upload")
-    static let portlaneDownload = Notification.Name("com.portlane.sftp.download")
+    static let portlaneUpload = Notification.Name("\(ApplicationIdentity.bundleIdentifier).sftp.upload")
+    static let portlaneDownload = Notification.Name("\(ApplicationIdentity.bundleIdentifier).sftp.download")
 }
 
 private final class TransferCancellation {
@@ -31,7 +31,7 @@ final class FileWorkspace: ObservableObject {
     let host:PortlaneCore.Host; let id=UUID(); let sessionID:UUID
     private func record(_ event:DiagnosticEvent,_ level:LogLevel = .info,code:Int?=nil){Diagnostics.shared.record(event,level,code:code,sessionID:sessionID)}
     @Published private(set) var localLoading=false
-    private let localQueue=DispatchQueue(label:"com.portlane.sftp.local",qos:.userInitiated)
+    private let localQueue=DispatchQueue(label:"\(ApplicationIdentity.bundleIdentifier).sftp.local",qos:.userInitiated)
     private var localRequest=LatestRequest()
     var summary:FileSessionSummary { .init(phase:lifecycle.phase,busy:busy,localLoading:localLoading,hasLocalSelection:!localSelection.isEmpty,hasRemoteSelection:!remoteSelection.isEmpty,visibility:visibility,cancelled:unlockCancelled) }
     @Published var localPath=NSHomeDirectory(); @Published var remotePath="."
@@ -65,7 +65,7 @@ final class FileWorkspace: ObservableObject {
     @Published var failure:String?
     @Published var transferDirection=""
     @Published var transferring=false; @Published var progress:Double=0; @Published var transferText=""; @Published var bytesPerSecond:Double=0
-    private let queue=DispatchQueue(label:"com.portlane.sftp",qos:.userInitiated)
+    private let queue=DispatchQueue(label:"\(ApplicationIdentity.bundleIdentifier).sftp",qos:.userInitiated)
     private var cancellation=TransferCancellation()
     @Published private var retiringProcess:Process?; private var process:Process?; private var broker:PasswordBroker?; private var client:SFTPClient?
     private var diagnosticConnectionStart: TimeInterval?

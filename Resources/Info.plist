@@ -3,12 +3,12 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Portlane</string>
 <key>CFBundleDisplayName</key><string>Portlane</string>
-<key>CFBundleIdentifier</key><string>com.portlane.client</string>
+<key>CFBundleIdentifier</key><string>ir.rootprompt.portlane</string>
 <key>CFBundleExecutable</key><string>Portlane</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleShortVersionString</key><string>0.2.62</string>
-<key>CFBundleVersion</key><string>74</string>
+<key>CFBundleShortVersionString</key><string>0.2.63</string>
+<key>CFBundleVersion</key><string>75</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>

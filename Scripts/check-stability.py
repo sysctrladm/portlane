@@ -92,6 +92,7 @@ def validate(root):
         require(not re.search(r'enable[-_](?:experimental|upcoming)|enable(?:Experimental|Upcoming)Feature|--pre(?:\s|$)|--allow-prerelease', read(name), re.M), f'Experimental or prerelease opt-in in {name}')
     with (root / 'Resources/Info.plist').open('rb') as file:
         info = plistlib.load(file)
+    require(info['CFBundleIdentifier'] == 'ir.rootprompt.portlane', 'Unexpected application bundle identifier.')
     require(STABLE.fullmatch(info['CFBundleShortVersionString']) and re.fullmatch(r'\d+', info['CFBundleVersion']), 'Application version/build must be numeric.')
 
 

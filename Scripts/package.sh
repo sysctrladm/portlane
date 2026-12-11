@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'Packaging must run on macOS.' >&2; exit 1; }
 python3 Scripts/check-stability.py --toolchain
 test -d dist/Portlane.app
+[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' dist/Portlane.app/Contents/Info.plist) == ir.rootprompt.portlane ]]
 root=$PWD
 rm -f dist/Portlane-Universal.zip dist/Portlane-Universal.dmg dist/SHA256SUMS.txt
 work=$(mktemp -d)
@@ -60,6 +61,7 @@ mkdir -p "$mount_dir"
 hdiutil attach "$work/Portlane-Universal.dmg" -readonly -nobrowse -noautoopen -owners off -mountpoint "$mount_dir"
 mounted=1
 "$py" Scripts/dmg-layout.py verify "$mount_dir"
+[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$mount_dir/Portlane.app/Contents/Info.plist") == ir.rootprompt.portlane ]]
 codesign --verify --strict --verbose=2 "$mount_dir/Portlane.app"
 lipo "$mount_dir/Portlane.app/Contents/MacOS/Portlane" -verify_arch arm64 x86_64
 detach_image

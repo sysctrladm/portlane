@@ -36,6 +36,10 @@ class StabilityTests(unittest.TestCase):
     def test_approved_inputs(self):
         stability.validate(self.root)
 
+    def test_wrong_bundle_identifier(self):
+        self.edit('Resources/Info.plist', 'ir.rootprompt.portlane', 'com.portlane.client')
+        self.reject()
+
     def test_swiftpm_v3_preserves_pins(self):
         p = self.root / 'Package.resolved'
         lock = json.loads(p.read_text())
