@@ -76,19 +76,19 @@ struct HostEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PortlanePopupHeader(original.name.isEmpty ? (host.serial == nil ? "New SSH Host" : "New Serial Connection") : (host.serial == nil ? "Edit SSH Host" : "Edit Serial Connection"))
-                .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 14)
+                .padding(.horizontal, PortlanePopupDesign.padding).padding(.top, PortlanePopupDesign.padding).padding(.bottom, 14)
             ScrollView {
-                editorContent.padding(.horizontal, 22).padding(.bottom, 12)
+                editorContent.padding(.horizontal, PortlanePopupDesign.padding).padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .disabled(connectionTest.running)
             }
             if let message {
                 Text(message).font(.caption).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 22).padding(.top, 6)
+                    .padding(.horizontal, PortlanePopupDesign.padding).padding(.top, 6)
             }
-            PortlaneSurfaceDivider().padding(.horizontal, 22)
-            editorActions.padding(22)
+            PortlaneSurfaceDivider().padding(.horizontal, PortlanePopupDesign.padding)
+            editorActions.padding(PortlanePopupDesign.padding)
         }
         .frame(width: 600, height: 630)
         .buttonStyle(PortlaneButtonStyle(height: 34))
@@ -328,15 +328,15 @@ struct SettingsView: View {
                 .frame(height: SettingsWindowLayout.headerHeight)
             PortlaneSurfaceDivider()
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: SettingsWindowLayout.navigationRowGap) {
                     ForEach(sections, id: \.0) { item in
                         Button { section = item.0 } label: {
-                            HStack(spacing: 9) {
+                            HStack(spacing: WorkspaceToolbarLayout.labelGap) {
                                 PortlaneIcon(glyph: item.1, color: .primary)
                                 Text(item.0)
                                 Spacer()
                             }
-                            .padding(.horizontal, 10).frame(height: 31)
+                            .padding(.horizontal, WorkspaceToolbarLayout.contentInset).frame(height: SettingsWindowLayout.navigationRowHeight)
                             .background(section == item.0 ? Color.primary.opacity(0.10) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 5))
                             .contentShape(Rectangle())
@@ -344,14 +344,14 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(10).frame(width: 205).frame(maxHeight: .infinity, alignment: .topLeading)
+                .padding(SettingsWindowLayout.navigationInset).frame(width: 205).frame(maxHeight: .infinity, alignment: .topLeading)
                 .background(Color.primary.opacity(0.035))
                 PortlaneSurfaceDivider(vertical: true)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 15) {
                         if section != "About" { Text(section).font(.title2.weight(.semibold)) }
                         settingsContent
-                    }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding(PortlanePopupDesign.padding).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }.frame(maxHeight: .infinity)
             PortlaneSurfaceDivider()

@@ -11,8 +11,9 @@ final class SettingsWindowLayoutTests: XCTestCase {
     }
     func testTitlelessChromeLeavesRoomForAllElevenSettingsSections() {
         let bodyHeight = SettingsWindowLayout.contentSize.height - SettingsWindowLayout.headerHeight - SettingsWindowLayout.footerHeight - 2
-        let navigationHeight: CGFloat = 11 * 31 + 10 * 3 + 20
+        let navigationHeight = 11 * SettingsWindowLayout.navigationRowHeight + 10 * SettingsWindowLayout.navigationRowGap + 2 * SettingsWindowLayout.navigationInset
         XCTAssertGreaterThanOrEqual(bodyHeight, navigationHeight)
+        XCTAssertEqual(SettingsWindowLayout.navigationInset + WorkspaceToolbarLayout.contentInset, WorkspaceToolbarLayout.popupInset)
     }
     func testCentersFullFrameOverWorkspace() {
         let parent = CGRect(x: 120, y: 80, width: 1160, height: 830)

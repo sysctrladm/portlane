@@ -591,8 +591,8 @@ final class TerminalContainer: NSView {
     private var pendingStart = false
     private var edgeScroller: NSScroller?
     private weak var attachedTerminal: LocalProcessTerminalView?
-    private var paddingX = 12.0
-    private var paddingY = 10.0
+    private var paddingX = TerminalViewport.defaultHorizontal
+    private var paddingY = TerminalViewport.defaultVertical
     private var viewport: NSRect { TerminalViewport.content(in: bounds, horizontal: paddingX, vertical: paddingY) }
     func setPadding(x: Double, y: Double) { paddingX = x; paddingY = y }
     override var intrinsicContentSize: NSSize { NSSize(width:NSView.noIntrinsicMetric,height:NSView.noIntrinsicMetric) }
@@ -705,8 +705,8 @@ final class TerminalContainer: NSView {
 }
 struct TerminalSurface: NSViewRepresentable {
     let session: Session
-    @AppStorage("terminalPaddingX") private var paddingX = 12.0
-    @AppStorage("terminalPaddingY") private var paddingY = 10.0
+    @AppStorage("terminalPaddingX") private var paddingX = TerminalViewport.defaultHorizontal
+    @AppStorage("terminalPaddingY") private var paddingY = TerminalViewport.defaultVertical
     func makeNSView(context: Context) -> TerminalContainer { let view = TerminalContainer(frame:.zero); view.setPadding(x:paddingX,y:paddingY); view.attach(session); return view }
     func updateNSView(_ view:TerminalContainer,context:Context) { view.setPadding(x:paddingX,y:paddingY); view.attach(session) }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: TerminalContainer, context: Context) -> CGSize? {

@@ -107,8 +107,8 @@ struct TerminalPreferences: View {
     @AppStorage("customTerminalBackground") private var bg = "111111"
     @AppStorage("customTerminalForeground") private var fg = "D4D4D4"
     @AppStorage("customTerminalANSI") private var ansi = TerminalPalette.all[0].ansi.joined(separator:" ")
-    @AppStorage("terminalPaddingX") private var paddingX = 12.0
-    @AppStorage("terminalPaddingY") private var paddingY = 10.0
+    @AppStorage("terminalPaddingX") private var paddingX = TerminalViewport.defaultHorizontal
+    @AppStorage("terminalPaddingY") private var paddingY = TerminalViewport.defaultVertical
     @AppStorage(ScrollbackPreference.storageKey) private var storedScrollback = ScrollbackPreference.defaultLines
     private var scrollback: Binding<Int> {
         Binding(get: { ScrollbackPreference.normalized(storedScrollback) },

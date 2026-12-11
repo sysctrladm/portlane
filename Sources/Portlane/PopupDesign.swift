@@ -6,7 +6,7 @@ import PortlaneCore
 enum PortlanePopupDesign {
     static let headerHeight: CGFloat = 28
     static let headerGap: CGFloat = 12
-    static let padding: CGFloat = 22
+    static let padding: CGFloat = WorkspaceToolbarLayout.popupInset
     static let spacing: CGFloat = 14
     static let radius: CGFloat = 14
 

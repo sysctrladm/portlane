@@ -25,7 +25,7 @@ struct SFTPFileTable: NSViewRepresentable {
         table.addTableColumn(column)
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.headerView = nil
-        table.rowHeight = 27
+        table.rowHeight = WorkspaceToolbarLayout.fileRowHeight
         table.usesAutomaticRowHeights = false
         table.style = .plain
         table.intercellSpacing = .zero
@@ -80,13 +80,15 @@ struct SFTPFileTable: NSViewRepresentable {
             guard parent.entries.indices.contains(row) else { return nil }
             let item = parent.entries[row]
             let cell = FileDisplayCell()
-            let host = NSHostingView(rootView: HStack(spacing:6) {
-                PortlaneIcon(glyph:item.symbol,color:item.directory ? parent.c.sage:parent.c.muted)
-                Text(item.name).foregroundStyle(parent.c.text).lineLimit(1)
-                Spacer(minLength:2)
-                Text(item.sizeText).foregroundStyle(parent.c.muted).frame(width:70,alignment:.trailing)
-                Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(parent.c.muted).lineLimit(1).frame(width:76,alignment:.trailing)
-            }.font(.system(size:11)).padding(.horizontal,9).frame(height:27))
+            let host = NSHostingView(rootView: HStack(spacing:WorkspaceToolbarLayout.actionGap) {
+                HStack(spacing:WorkspaceToolbarLayout.labelGap) {
+                    PortlaneIcon(glyph:item.symbol,color:item.directory ? parent.c.sage:parent.c.muted)
+                    Text(item.name).foregroundStyle(parent.c.text).lineLimit(1)
+                }
+                Spacer(minLength:0)
+                Text(item.sizeText).foregroundStyle(parent.c.muted).frame(width:WorkspaceToolbarLayout.fileSizeColumnWidth,alignment:.trailing)
+                Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(parent.c.muted).lineLimit(1).frame(width:WorkspaceToolbarLayout.fileModifiedColumnWidth,alignment:.trailing)
+            }.font(.system(size:11)).padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.fileRowHeight))
             host.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(host)
             NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo:cell.leadingAnchor),host.trailingAnchor.constraint(equalTo:cell.trailingAnchor),host.topAnchor.constraint(equalTo:cell.topAnchor),host.bottomAnchor.constraint(equalTo:cell.bottomAnchor)])
@@ -172,7 +174,7 @@ final class FileTableView: NSTableView {
         let table = FileTableView(frame:NSRect(x:0,y:0,width:350,height:243))
         let column = NSTableColumn(identifier:NSUserInterfaceItemIdentifier("test"))
         column.width = 350; table.addTableColumn(column); table.headerView=nil
-        table.rowHeight=27; table.intercellSpacing = .zero; table.allowsMultipleSelection=true
+        table.rowHeight=WorkspaceToolbarLayout.fileRowHeight; table.intercellSpacing = .zero; table.allowsMultipleSelection=true
         table.dataSource=source; scroll.documentView=table; table.reloadData()
         table.layoutSubtreeIfNeeded()
         func point(_ row:Int)->NSPoint { let rect=table.rect(ofRow:row); return NSPoint(x:rect.midX,y:rect.midY) }

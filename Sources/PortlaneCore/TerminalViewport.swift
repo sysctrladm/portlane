@@ -6,15 +6,17 @@ import CoreGraphics
 /// Geometry shared by terminal surfaces. The PTY receives the inset terminal's size,
 /// not the outer workspace's size. Tiny panes sacrifice padding before content.
 public enum TerminalViewport {
+    public static let defaultHorizontal = Double(WorkspaceToolbarLayout.contentInset)
+    public static let defaultVertical = 10.0
     /// Scrollbar spans the entire pane, independent of the text insets.
     public static func scrollbar(in bounds: CGRect, width: CGFloat) -> CGRect {
         let w = min(max(0, width), max(0, bounds.width))
         return CGRect(x: bounds.maxX - w, y: bounds.minY, width: w, height: max(0, bounds.height))
     }
 
-    public static func content(in bounds: CGRect, horizontal: Double = 12, vertical: Double = 10) -> CGRect {
-        let h = CGFloat(horizontal.isFinite ? min(24, max(0, horizontal)) : 12)
-        let v = CGFloat(vertical.isFinite ? min(24, max(0, vertical)) : 10)
+    public static func content(in bounds: CGRect, horizontal: Double = defaultHorizontal, vertical: Double = defaultVertical) -> CGRect {
+        let h = CGFloat(horizontal.isFinite ? min(24, max(0, horizontal)) : defaultHorizontal)
+        let v = CGFloat(vertical.isFinite ? min(24, max(0, vertical)) : defaultVertical)
         let dx = min(h, max(0, (bounds.width - 40) / 2))
         let dy = min(v, max(0, (bounds.height - 40) / 2))
         return bounds.insetBy(dx: dx, dy: dy)

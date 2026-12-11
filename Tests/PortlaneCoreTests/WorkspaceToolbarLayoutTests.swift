@@ -3,14 +3,27 @@ import XCTest
 
 final class WorkspaceToolbarLayoutTests: XCTestCase {
     func testDefaultAndWideSidebarUseSingleRow() {
-        for width in [214.0, 230.0, 300.0, 420.0] {
+        for width in [230.0, 300.0, 420.0] {
             XCTAssertTrue(WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: width))
         }
     }
     func testNarrowSidebarPreservesFilterWidth() {
-        for width in [175.0, 200.0, 213.9, 0.0, -1.0] {
+        for width in [175.0, 200.0, 229.9, 0.0, -1.0] {
             XCTAssertFalse(WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: width))
         }
+    }
+    func testSharedWorkspaceAlignment() {
+        XCTAssertEqual(WorkspaceToolbarLayout.treeLeadingInset(depth: 0), 12)
+        XCTAssertEqual(WorkspaceToolbarLayout.treeLeadingInset(depth: 1), 28)
+        XCTAssertEqual(WorkspaceToolbarLayout.treeLeadingInset(depth: 2), 44)
+        XCTAssertEqual(WorkspaceToolbarLayout.treeLeadingInset(depth: -1), 12)
+        XCTAssertEqual(WorkspaceToolbarLayout.labelGap, 8)
+        XCTAssertEqual(WorkspaceToolbarLayout.actionGap, 4)
+        XCTAssertEqual(WorkspaceToolbarLayout.toolbarInset, 8)
+        XCTAssertEqual(WorkspaceToolbarLayout.minimumCompactWidth, 230)
+        XCTAssertEqual(WorkspaceToolbarLayout.rowHeight, InterfaceGlyph.toolbarHitWidth)
+        XCTAssertEqual(WorkspaceToolbarLayout.footerHeight, 28)
+        XCTAssertEqual(WorkspaceToolbarLayout.headerHeight, 32)
     }
     func testNonFiniteWidthsUseSafeLayout() {
         XCTAssertFalse(WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: .nan))

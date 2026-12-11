@@ -10,6 +10,10 @@ public enum SettingsWindowLayout {
     public static let contentSize = CGSize(width: 780, height: 550)
     public static let headerHeight: CGFloat = 48
     public static let footerHeight: CGFloat = 54
+    public static let navigationRowHeight: CGFloat = 31
+    public static let navigationRowGap: CGFloat = 3
+    // Align navigation icons with the window header.
+    public static let navigationInset: CGFloat = WorkspaceToolbarLayout.popupInset - WorkspaceToolbarLayout.contentInset
 
     public static func origin(for size: CGSize, over workspace: CGRect,
                               visibleFrame: CGRect? = nil) -> CGPoint {

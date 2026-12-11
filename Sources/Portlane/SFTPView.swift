@@ -353,14 +353,14 @@ struct SFTPWorkspaceView:View {
     private func updateNoticePause(){model.pauseNotice(noticeHovered || showNoticeDetails)}
     var body:some View {
         VStack(spacing:0){
-            HStack(spacing:8){
+            HStack(spacing:WorkspaceToolbarLayout.labelGap){
                 PortlaneIcon(glyph:.folder,color:model.connected ? c.green:c.muted)
                 Text(model.host.name).font(.system(size:12,weight:.medium)).lineLimit(1)
                 if model.lifecycle.phase == .pending || model.lifecycle.phase == .opening {
                     ProgressView().controlSize(.mini).accessibilityLabel("Connecting")
                 }
                 Spacer(minLength:4)
-            }.padding(.horizontal,9).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
+            }.padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
                 .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
                 .overlay(alignment: .bottomTrailing) {
@@ -406,7 +406,7 @@ struct SFTPWorkspaceView:View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
                     .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
-                    .padding(10)
+                    .padding(WorkspaceToolbarLayout.floatingInset)
             }
         }
     }
@@ -512,9 +512,9 @@ struct SFTPWorkspaceView:View {
                 && (remote ? model.remote : model.local).contains(item)
         }
         return VStack(alignment:.leading,spacing:0){
-            HStack{Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();hiddenFilesToggle(remote:remote);c.border.frame(width:1,height:14).allowsHitTesting(false);ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.horizontal,7).frame(height:34).background(c.panel)
-            TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
-            HStack{Text("Name");Spacer();Text("Size").frame(width:70,alignment:.trailing);Text("Modified").frame(width:76,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,9).frame(height:24).background(c.panel)
+            HStack(spacing:WorkspaceToolbarLayout.actionGap){Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();hiddenFilesToggle(remote:remote);c.border.frame(width:1,height:14).padding(.horizontal, WorkspaceToolbarLayout.actionGap).allowsHitTesting(false);ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.leading,WorkspaceToolbarLayout.contentInset).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
+            TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(.horizontal,WorkspaceToolbarLayout.contentInset).padding(.vertical,6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
+            HStack(spacing:WorkspaceToolbarLayout.actionGap){Text("Name");Spacer(minLength:0);Text("Size").frame(width:WorkspaceToolbarLayout.fileSizeColumnWidth,alignment:.trailing);Text("Modified").frame(width:WorkspaceToolbarLayout.fileModifiedColumnWidth,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.fileColumnHeaderHeight).background(c.panel)
             SFTPFileTable(entries: entries, selection: selection.wrappedValue, disabled: disabled, c: c,
                 activate: activatePane, select: { selection.wrappedValue = $0 },
                 open: { if stillCurrent($0) { model.enter($0,remote:remote) } },
@@ -530,7 +530,7 @@ struct SFTPWorkspaceView:View {
             if transferAreaHeight > 0 {
                 Color.clear.frame(height: transferAreaHeight).accessibilityHidden(true).allowsHitTesting(false)
             }
-            HStack{Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.horizontal,7).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
+            HStack(spacing:WorkspaceToolbarLayout.actionGap){Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.leading,WorkspaceToolbarLayout.contentInset).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
                 .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
         }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in
             guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};let localPath=model.localPath,remotePath=model.remotePath;_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,model.localPath==localPath,model.remotePath==remotePath else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name && model.visibility.permits($0.name, remote: !remote)}) else{return};model.transfer(upload:remote,items:[item])}};return true
@@ -595,7 +595,7 @@ struct PortlaneOperationNotice: View {
             .frame(height:floating ? nil : InterfaceGlyph.toolbarHitWidth)
             .background(noticeTint,in:RoundedRectangle(cornerRadius:4))
             .overlay { RoundedRectangle(cornerRadius:4).strokeBorder(floating ? Color.clear : noticeBorder,lineWidth:1).allowsHitTesting(false) }
-            .padding(.horizontal,floating ? 0 : 9)
+            .padding(.horizontal,floating ? 0 : WorkspaceToolbarLayout.toolbarInset)
             .frame(height:floating ? nil : CGFloat(ScriptsPanelLayout.headerHeight))
             .onHover(perform:hover)
     }

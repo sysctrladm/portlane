@@ -4,9 +4,29 @@ import Foundation
 /// to an unusably narrow field. Widths are points, not physical pixels.
 public enum WorkspaceToolbarLayout {
     public static let headerHeight: Double = 32
-    // Three 28 pt actions, 16 pt field padding, at least 110 pt usable field.
-    // Retain a small layout allowance to avoid clipping on native displays.
-    public static let minimumCompactWidth: Double = 214
+    public static let contentInset: CGFloat = 12
+    public static let toolbarInset: CGFloat = 8
+    public static let actionGap: CGFloat = 4
+    public static let labelGap: CGFloat = InterfaceGlyph.labelSpacing
+    public static let dividerGap: CGFloat = 8
+    public static let rowHeight: CGFloat = 28
+    public static let footerHeight: CGFloat = 28
+    public static let nestingIndent: CGFloat = 16
+    public static let fileRowHeight: CGFloat = 27
+    public static let fileColumnHeaderHeight: CGFloat = 24
+    public static let fileSizeColumnWidth: CGFloat = 70
+    public static let fileModifiedColumnWidth: CGFloat = 76
+    public static let floatingInset: CGFloat = 10
+    public static let popupInset: CGFloat = 22
+
+    public static func treeLeadingInset(depth: Int) -> CGFloat {
+        contentInset + CGFloat(max(0, depth)) * nestingIndent
+    }
+
+    // Preserve 110 pt of usable filter width after the new gaps and edge inset.
+    // A four-point allowance avoids clipping on native displays.
+    public static let minimumCompactWidth: Double = Double(contentInset + actionGap + 110 +
+        3 * InterfaceGlyph.toolbarHitWidth + 2 * actionGap + toolbarInset + 4)
 
     public static func usesCompactRow(sidebarWidth: Double) -> Bool {
         sidebarWidth.isFinite && sidebarWidth >= minimumCompactWidth
