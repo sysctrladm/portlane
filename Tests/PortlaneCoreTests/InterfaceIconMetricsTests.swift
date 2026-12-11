@@ -62,6 +62,11 @@ extension InterfaceIconMetricsTests {
         XCTAssertEqual(InterfaceGlyph.controlInset, 6)
         XCTAssertEqual(InterfaceGlyph.controlSize, CGSize(width: 28, height: 28))
     }
+    func testConnectionStatusDotRetainsOriginalDiameter() {
+        XCTAssertEqual(InterfaceGlyph.connectionStatusDiameter, 6)
+        XCTAssertLessThan(InterfaceGlyph.connectionStatusDiameter, InterfaceGlyph.actionCanvas)
+        XCTAssertEqual(InterfaceGlyph.controlInset, 6)
+    }
     func testStatusIndicatorFitsTheSharedCanvas() {
         XCTAssertEqual(InterfaceGlyph.statusDiameter, 14)
         XCTAssertEqual((InterfaceGlyph.toolbarHitWidth - InterfaceGlyph.statusDiameter) / 2, 7)

@@ -199,10 +199,12 @@ extension View {
 
 struct PortlaneStatusIndicator: View {
     let color: Color
+    var diameter: CGFloat = InterfaceGlyph.statusDiameter
+    var canvasAlignment: Alignment = .center
     var body: some View {
         Circle().fill(color)
-            .frame(width: InterfaceGlyph.statusDiameter, height: InterfaceGlyph.statusDiameter)
-            .frame(width: InterfaceGlyph.actionCanvas, height: InterfaceGlyph.actionCanvas)
+            .frame(width: diameter, height: diameter)
+            .frame(width: InterfaceGlyph.actionCanvas, height: InterfaceGlyph.actionCanvas, alignment: canvasAlignment)
             .portlaneIconControlFrame()
     }
 }

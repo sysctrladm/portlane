@@ -690,7 +690,7 @@ private struct SessionFooterStatus: View {
                         .monospacedDigit().fixedSize()
                 }.help("Connected duration")
             }
-            PortlaneStatusIndicator(color: statusColor)
+            PortlaneStatusIndicator(color: statusColor, diameter: InterfaceGlyph.connectionStatusDiameter, canvasAlignment: .trailing)
                 .accessibilityLabel(session.footerPhase.title)
                 .help("\(session.footerIdentity) · \(session.footerPhase.title)")
         }.font(.system(size:10)).foregroundStyle(c.muted).lineLimit(1)

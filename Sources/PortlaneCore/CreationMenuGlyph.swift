@@ -20,6 +20,8 @@ public enum InterfaceGlyph: String, CaseIterable {
     public static let controlSize = CGSize(width: toolbarHitWidth, height: toolbarHitWidth)
     /// A solid status dot has a one-point optical inset in the shared canvas.
     public static let statusDiameter: CGFloat = actionCanvas - 2
+    /// A passive connection indicator is intentionally smaller than toolbar artwork.
+    public static let connectionStatusDiameter: CGFloat = 6
     public static let labelSpacing: CGFloat = 8
     public var canvas: CGFloat { Self.actionCanvas }
     public var isDisclosure: Bool { [.chevronUp, .chevronDown, .chevronLeft, .chevronRight].contains(self) }
