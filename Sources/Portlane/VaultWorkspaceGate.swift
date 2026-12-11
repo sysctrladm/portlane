@@ -32,7 +32,7 @@ import PortlaneCore
     var body: some View {
         VStack(spacing: VaultAccessCardMetrics.spacing) {
             VStack(spacing: VaultAccessCardMetrics.headerSpacing) {
-                PortlaneIcon(glyph: .lock, color: c.text, size: VaultAccessCardMetrics.iconSize)
+                PortlaneIconArtwork(glyph: .lock, color: c.text, size: VaultAccessCardMetrics.iconSize)
                 Text(creating ? "Create Credential Vault" : "Unlock Credential Vault").font(.system(size: PortlaneDialogMetrics.titleSize, weight: .semibold))
                 Text(creating ? "Create a master password to secure your credentials and protect access to Portlane." : "Enter your master password to unlock Portlane.").font(.system(size: PortlaneDialogMetrics.bodySize)).foregroundStyle(c.muted).multilineTextAlignment(.center)
             }
@@ -53,15 +53,15 @@ import PortlaneCore
     private func passwordField(_ title: String, value: Binding<String>, revealed: Binding<Bool>, index: Int, biometric: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: VaultAccessCardMetrics.labelGap) {
             Text(title).font(.system(size: VaultAccessCardMetrics.labelSize)).foregroundStyle(c.muted)
-            HStack(spacing: 4) {
+            HStack(spacing: VaultFieldAccessoryLayout.accessoryGap) {
                 Group {
                     if revealed.wrappedValue { TextField("", text: value) }
                     else { SecureField("", text: value) }
                 }.textFieldStyle(.plain).font(.system(size: 13)).focused($focus, equals: index).accessibilityLabel(title).onSubmit { if creating && index == 0 {focus=1} else {submit()} }
                 ToolButton(symbol: .eye, title: revealed.wrappedValue ? "Hide Password" : "Show Password", color: revealed.wrappedValue ? c.green : c.muted) { revealed.wrappedValue.toggle();focus=index }
                 if biometric {
-                    Rectangle().fill(c.border).frame(width: 1, height: 20)
-                    Button(action: touchID) { Image(systemName: "touchid").font(.system(size: 16)).foregroundStyle(c.muted).frame(width: 28, height: 28) }.buttonStyle(.plain).help("Unlock With Touch ID").accessibilityLabel("Unlock With Touch ID")
+                    Rectangle().fill(c.border).frame(width: 1, height: VaultFieldAccessoryLayout.separatorHeight)
+                    Button(action: touchID) { Image(systemName: "touchid").resizable().scaledToFit().frame(width: InterfaceGlyph.actionCanvas, height: InterfaceGlyph.actionCanvas).foregroundStyle(c.muted).portlaneIconControlFrame().contentShape(Rectangle()) }.buttonStyle(.plain).help("Unlock With Touch ID").accessibilityLabel("Unlock With Touch ID")
                 }
             }.portlaneAccessoryField(focusColor: focus == index ? c.green : nil).disabled(busy)
         }

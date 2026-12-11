@@ -157,7 +157,7 @@ private struct AuthenticationDialogView: View {
                         DispatchQueue.main.async { fieldFocused = true }
                     } label: {
                         PortlaneIcon(glyph: revealed ? .eyeOff : .eye, color: .secondary)
-                            .frame(width: 24, height: 26)
+                            .portlaneIconControlFrame().contentShape(Rectangle())
                     }.buttonStyle(.plain)
                         .help(revealed ? "Hide response" : "Show response")
                         .accessibilityLabel(revealed ? "Hide response" : "Show response")

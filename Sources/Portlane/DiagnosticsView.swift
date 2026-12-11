@@ -448,7 +448,7 @@ struct DiagnosticLogViewer: View {
             HStack {
                 PortlanePopupHeader("Application Logs")
                 Spacer()
-                Circle().fill(live && enabled ? Chrome(light: light, accent: accent).green : Color.secondary).frame(width: 7, height: 7)
+                PortlaneStatusIndicator(color: live && enabled ? Chrome(light: light, accent: accent).green : Color.secondary)
                 Text(!enabled ? "Logging Disabled" : (live ? "Live Preview" : "Paused")).font(.caption).foregroundStyle(.secondary)
                 Button(live ? "Pause" : "Resume") {
                     live.toggle(); if live { refresh() }

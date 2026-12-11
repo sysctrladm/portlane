@@ -566,7 +566,7 @@ struct PortlaneOperationNotice: View {
                         }.padding(12).frame(width:350).background(c.panel)
                     }
             } else {
-                PortlaneIcon(glyph:.info,color:tone).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)
+                PortlaneIcon(glyph:.info,color:tone).portlaneIconControlFrame()
             }
             noticeBorder.frame(width:1,height:16).allowsHitTesting(false)
             if floating && (connectionIssue || notice?.kind == .cancelled) {

@@ -16,6 +16,10 @@ public enum InterfaceGlyph: String, CaseIterable {
     public static let menuCanvas: CGFloat = 16
     public static let disclosureCanvas: CGFloat = 16
     public static let toolbarHitWidth: CGFloat = 28
+    public static let controlInset: CGFloat = (toolbarHitWidth - actionCanvas) / 2
+    public static let controlSize = CGSize(width: toolbarHitWidth, height: toolbarHitWidth)
+    /// A solid status dot has a one-point optical inset in the shared canvas.
+    public static let statusDiameter: CGFloat = actionCanvas - 2
     public static let labelSpacing: CGFloat = 8
     public var canvas: CGFloat { Self.actionCanvas }
     public var isDisclosure: Bool { [.chevronUp, .chevronDown, .chevronLeft, .chevronRight].contains(self) }

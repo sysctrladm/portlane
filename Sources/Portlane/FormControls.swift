@@ -8,7 +8,7 @@ enum FormMetrics {
     static let labelWidth: CGFloat = 142
     static let gap: CGFloat = 14
     static let radius: CGFloat = 6
-    static let checkboxSize: CGFloat = 16
+    static let checkboxSize: CGFloat = InterfaceGlyph.actionCanvas
     static let checkboxSpacing: CGFloat = 7
 }
 
@@ -75,7 +75,7 @@ private struct FormSurface: ViewModifier {
 extension View {
     /// A shared field surface for composite controls with trailing accessories.
     func portlaneAccessoryField(focusColor: Color? = nil) -> some View {
-        modifier(FormSurface(leading: 10, trailing: 3, focusColor: focusColor))
+        modifier(FormSurface(leading: VaultFieldAccessoryLayout.fieldLeadingInset, trailing: VaultFieldAccessoryLayout.fieldTrailingInset, focusColor: focusColor))
     }
     func portlaneField() -> some View {
         self.textFieldStyle(.plain).font(.system(size: 13))
@@ -320,7 +320,7 @@ struct FormBrowseButton: View {
     var body: some View {
         Button(action: action) {
             PortlaneIcon(glyph: symbol, color: .secondary)
-                .frame(width: 26, height: 28)
+                .portlaneIconControlFrame()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -377,7 +377,7 @@ private struct PortlaneCheckbox: View {
             }
             .overlay {
                 if configuration.isOn {
-                    PortlaneIcon(glyph: .check, color: scheme == .light ? .white : .black.opacity(0.88), size: 12)
+                    PortlaneIconArtwork(glyph: .check, color: scheme == .light ? .white : .black.opacity(0.88), size: 12)
                 }
             }
             .frame(width: FormMetrics.checkboxSize, height: FormMetrics.checkboxSize)

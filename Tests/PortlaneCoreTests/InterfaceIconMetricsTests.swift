@@ -6,8 +6,13 @@ final class InterfaceIconMetricsTests: XCTestCase {
         let text = VaultFieldAccessoryLayout.textFrame(width: 356, height: 34, textHeight: 20, hasBiometric: true)
         let button = VaultFieldAccessoryLayout.buttonFrame(width: 356, height: 34)
         let separator = VaultFieldAccessoryLayout.separatorFrame(width: 356, height: 34)
-        XCTAssertEqual(separator, CGRect(x: 317, y: 6, width: 1, height: 22))
-        XCTAssertEqual(button.size, CGSize(width: 30, height: 34))
+        let eye = VaultFieldAccessoryLayout.eyeFrame(width: 356, height: 34, hasBiometric: true)
+        XCTAssertEqual(separator, CGRect(x: 320, y: 7, width: 1, height: 20))
+        XCTAssertEqual(button, CGRect(x: 325, y: 3, width: 28, height: 28))
+        XCTAssertEqual(eye, CGRect(x: 288, y: 3, width: 28, height: 28))
+        XCTAssertEqual(eye.minX - text.maxX, 4)
+        XCTAssertEqual(separator.minX - eye.maxX, 4)
+        XCTAssertEqual(button.minX - separator.maxX, 4)
         XCTAssertGreaterThan(separator.minX, text.maxX)
         XCTAssertGreaterThan(button.minX, separator.maxX)
         XCTAssertEqual(text.midY, button.midY)
@@ -33,9 +38,11 @@ final class InterfaceIconMetricsTests: XCTestCase {
         XCTAssertEqual(VaultFieldAccessoryLayout.singleLineHeight(nativeHeight: 45,
             fittingHeight: 20, fallbackHeight: 15, fieldHeight: 34), 34)
     }
-    func testNoBiometricPreservesFullFieldWidth() {
+    func testNoBiometricReservesOnlyTheEyeSlot() {
         let rect = VaultFieldAccessoryLayout.textFrame(width: 356, height: 34, textHeight: 20, hasBiometric: false)
-        XCTAssertEqual(rect, CGRect(x: 10, y: 7, width: 336, height: 20))
+        XCTAssertEqual(rect, CGRect(x: 10, y: 7, width: 311, height: 20))
+        XCTAssertEqual(VaultFieldAccessoryLayout.eyeFrame(width: 356, height: 34, hasBiometric: false),
+                       CGRect(x: 325, y: 3, width: 28, height: 28))
     }
 }
 
@@ -52,6 +59,12 @@ extension InterfaceIconMetricsTests {
     }
     func testSameHitAreaForEveryToolbarAction() {
         XCTAssertEqual(InterfaceGlyph.toolbarHitWidth, 28)
-        XCTAssertEqual((InterfaceGlyph.toolbarHitWidth - InterfaceGlyph.actionCanvas) / 2, 6)
+        XCTAssertEqual(InterfaceGlyph.controlInset, 6)
+        XCTAssertEqual(InterfaceGlyph.controlSize, CGSize(width: 28, height: 28))
+    }
+    func testStatusIndicatorFitsTheSharedCanvas() {
+        XCTAssertEqual(InterfaceGlyph.statusDiameter, 14)
+        XCTAssertEqual((InterfaceGlyph.toolbarHitWidth - InterfaceGlyph.statusDiameter) / 2, 7)
+        XCTAssertEqual(InterfaceGlyph.actionCanvas, 16)
     }
 }

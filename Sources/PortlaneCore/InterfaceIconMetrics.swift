@@ -9,15 +9,30 @@ public enum VaultFieldAccessoryLayout {
         return min(fieldHeight, ceil(measured))
     }
 
+    public static let fieldTrailingInset: CGFloat = 3
+    public static let accessoryGap: CGFloat = WorkspaceToolbarLayout.actionGap
+    public static let fieldLeadingInset: CGFloat = 10
+    public static let separatorHeight: CGFloat = 20
+
     public static func textFrame(width: CGFloat, height: CGFloat, textHeight: CGFloat,
                                  hasBiometric: Bool) -> CGRect {
-        CGRect(x: 10, y: (height - textHeight) / 2,
-               width: max(0, width - (hasBiometric ? 46 : 10) - 10), height: textHeight)
+        let eye = eyeFrame(width: width, height: height, hasBiometric: hasBiometric)
+        return CGRect(x: fieldLeadingInset, y: (height - textHeight) / 2,
+                      width: max(0, eye.minX - accessoryGap - fieldLeadingInset), height: textHeight)
     }
     public static func buttonFrame(width: CGFloat, height: CGFloat) -> CGRect {
-        CGRect(x: width - 34, y: 0, width: 30, height: height)
+        CGRect(x: width - fieldTrailingInset - InterfaceGlyph.toolbarHitWidth,
+               y: (height - InterfaceGlyph.toolbarHitWidth) / 2,
+               width: InterfaceGlyph.controlSize.width, height: InterfaceGlyph.controlSize.height)
     }
     public static func separatorFrame(width: CGFloat, height: CGFloat) -> CGRect {
-        CGRect(x: width - 39, y: (height - 22) / 2, width: 1, height: 22)
+        CGRect(x: buttonFrame(width: width, height: height).minX - accessoryGap - 1,
+               y: (height - separatorHeight) / 2, width: 1, height: separatorHeight)
+    }
+    public static func eyeFrame(width: CGFloat, height: CGFloat, hasBiometric: Bool) -> CGRect {
+        let right = buttonFrame(width: width, height: height)
+        guard hasBiometric else { return right }
+        return CGRect(x: separatorFrame(width: width, height: height).minX - accessoryGap - right.width,
+                      y: right.minY, width: right.width, height: right.height)
     }
 }

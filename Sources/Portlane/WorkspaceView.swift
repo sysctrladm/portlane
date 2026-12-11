@@ -23,7 +23,7 @@ struct ToolButton: View {
     @State private var hover = false
     @Environment(\.isEnabled) private var enabled
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
-    var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:(!enabled && !light) ? InterfacePalette(light:false).gray(InterfacePalette.disabledDarkIcon) : color).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled || !light ? 1 : 0.42).contentShape(Rectangle()) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:(!enabled && !light) ? InterfacePalette(light:false).gray(InterfacePalette.disabledDarkIcon) : color).portlaneIconControlFrame().background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled || !light ? 1 : 0.42).contentShape(Rectangle()) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 private enum WorkspaceDialogRoute: String, Identifiable {
     case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, closeSession, notice
@@ -51,7 +51,6 @@ struct WorkspaceView: View {
     @AppStorage("customTerminalANSI") private var customANSI = TerminalPalette.all[0].ansi.joined(separator:" ")
     @StateObject private var addMenuAnchor = FormMenuAnchor()
     @StateObject private var sortMenuAnchor = FormMenuAnchor()
-    @State private var settingsHover = false
     @State private var resizeStart:Double?
     @State private var snippetName = ""
     @State private var snippetText = ""
@@ -99,14 +98,9 @@ struct WorkspaceView: View {
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack(spacing:WorkspaceToolbarLayout.actionGap) {
-                Button { SettingsWindowController.shared.show(state: state) } label: {
-                    PortlaneIcon(glyph: .settings, color: c.muted).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth)
-                        .background(settingsHover ? Color.primary.opacity(0.08) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius:4))
-                        .contentShape(Rectangle())
+                ToolButton(symbol:.settings,title:shortcutHint("Settings", .settings),color:c.muted) {
+                    SettingsWindowController.shared.show(state: state)
                 }
-                .buttonStyle(.plain).help(shortcutHint("Settings", .settings))
-                .accessibilityLabel("Settings").onHover { settingsHover = $0 }
                 ToolButton(symbol:.lock,title:shortcutHint("Lock Credential Vault", .lockVault),color:c.muted){LocalVault.shared.lock()}
                 Rectangle().fill(c.border).frame(width:1,height:16).padding(.horizontal, WorkspaceToolbarLayout.dividerGap - WorkspaceToolbarLayout.actionGap)
                 ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
@@ -450,7 +444,7 @@ struct WorkspaceView: View {
     }
     func emptyTerminal(_ p: Pane) -> some View {
         VStack(spacing:12) {
-            PortlaneIcon(glyph:.terminal,color:c.muted,size:35)
+            PortlaneIconArtwork(glyph:.terminal,color:c.muted,size:35)
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
             HStack {Button("New Local Terminal"){state.open(in:p.id)};Button("New Connection"){state.editing=PortlaneCore.Host()};Button("Quick Connect"){state.activePane=p.id;state.quickConnect=true}}.controlSize(.small)
@@ -526,7 +520,7 @@ struct FolderRow<Content: View>: View {
                     Text(name).lineLimit(1)
                     Spacer(minLength: 0)
                     PortlaneIcon(glyph: defaultOpen ? .chevronDown : .chevronRight, color: arrowColor)
-                        .frame(width: InterfaceGlyph.toolbarHitWidth, height: InterfaceGlyph.toolbarHitWidth)
+                        .portlaneIconControlFrame()
                 }.font(.system(size: 12))
                     .padding(.leading, WorkspaceToolbarLayout.treeLeadingInset(depth: depth))
                     .padding(.trailing, WorkspaceToolbarLayout.toolbarInset)
@@ -681,7 +675,7 @@ private struct SessionFooterStatus: View {
             .monospacedDigit().frame(width: name == "Disk" ? 54 : 51, alignment: .trailing)
     }
     var body: some View {
-        HStack(spacing:6) {
+        HStack(spacing:WorkspaceToolbarLayout.actionGap) {
             if showStatistics {
                 HStack(spacing:4) {
                     metric("CPU", statistics.cpu); Text("·")
@@ -696,7 +690,7 @@ private struct SessionFooterStatus: View {
                         .monospacedDigit().fixedSize()
                 }.help("Connected duration")
             }
-            Circle().fill(statusColor).frame(width:6,height:6)
+            PortlaneStatusIndicator(color: statusColor)
                 .accessibilityLabel(session.footerPhase.title)
                 .help("\(session.footerIdentity) · \(session.footerPhase.title)")
         }.font(.system(size:10)).foregroundStyle(c.muted).lineLimit(1)

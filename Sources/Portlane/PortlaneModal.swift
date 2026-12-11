@@ -193,9 +193,8 @@ private final class DialogSurface: NSView {
             eyes.append(eye);fieldSurface.addSubview(eye)
         }
         if compactUnlock, biometric != nil, let fieldSurface = inputSurfaces.first,
-           let image = NSImage(systemSymbolName: "touchid", accessibilityDescription: "Unlock With Touch ID") {
-            let configuredImage = image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)) ?? image
-            let button = NSButton(image: configuredImage, target: self, action: #selector(acceptBiometric(_:)))
+           let image = InterfaceGlyphDrawing.biometricImage() {
+            let button = NSButton(image: image, target: self, action: #selector(acceptBiometric(_:)))
             button.imagePosition = .imageOnly
             button.isBordered = false; button.focusRingType = .exterior
             button.contentTintColor = palette.nativeGray(palette.muted)
@@ -304,9 +303,8 @@ private final class DialogSurface: NSView {
             let hasBiometric = fingerprint != nil && i == 0
             inputs[i].frame = VaultFieldAccessoryLayout.textFrame(width: inner, height: FormMetrics.height,
                                                                   textHeight: textHeight, hasBiometric: hasBiometric)
-            let eyeX=inner-InterfaceGlyph.toolbarHitWidth-(hasBiometric ? InterfaceGlyph.toolbarHitWidth+8 : 4)
-            inputs[i].frame.size.width=max(1,eyeX-inputs[i].frame.minX-4)
-            eyes[i].frame=NSRect(x:eyeX,y:(FormMetrics.height-28)/2,width:28,height:28)
+            eyes[i].frame = VaultFieldAccessoryLayout.eyeFrame(width: inner, height: FormMetrics.height,
+                                                               hasBiometric: hasBiometric)
             if hasBiometric {
                 fingerprint?.frame = VaultFieldAccessoryLayout.buttonFrame(width: inner, height: FormMetrics.height)
                 fingerprintSeparator?.frame = VaultFieldAccessoryLayout.separatorFrame(width: inner, height: FormMetrics.height)

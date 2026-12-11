@@ -49,12 +49,35 @@ enum InterfaceGlyphDrawing {
         return context.makeImage()
     }
 
+    /// Keep Apple's native biometric artwork, but fit it into the same square
+    /// canvas as Lucide templates instead of using its intrinsic symbol size.
+    @MainActor static func biometricImage() -> NSImage? {
+        guard let symbol = NSImage(systemSymbolName: "touchid", accessibilityDescription: "Unlock With Touch ID") else { return nil }
+        let source = symbol.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: InterfaceGlyph.actionCanvas, weight: .regular)) ?? symbol
+        let dimension = InterfaceGlyph.actionCanvas
+        guard source.size.width > 0, source.size.height > 0 else { return nil }
+        let image = NSImage(size: NSSize(width: dimension, height: dimension), flipped: false) { rect in
+            let factor = min(rect.width / source.size.width, rect.height / source.size.height)
+            let width = source.size.width * factor, height = source.size.height * factor
+            source.draw(in: NSRect(x: rect.midX - width / 2, y: rect.midY - height / 2,
+                                   width: width, height: height), from: .zero,
+                        operation: .sourceOver, fraction: 1)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
     @MainActor static func selfTest() throws {
         func require(_ condition: Bool, _ message: String) throws {
             if !condition { throw NSError(domain: "Portlane.InterfaceGlyph", code: 1,
                                           userInfo: [NSLocalizedDescriptionKey: message]) }
         }
         let canvas = InterfaceGlyph.actionCanvas
+        if let biometric = biometricImage() {
+            try require(biometric.isTemplate && biometric.size == CGSize(width: canvas, height: canvas),
+                        "Incorrect native biometric canvas")
+        }
         for glyph in InterfaceGlyph.allCases {
             let vector = path(glyph).boundingBoxOfPath
             try require(!vector.isEmpty && vector.minX >= -0.01 && vector.minY >= -0.01
@@ -146,17 +169,40 @@ enum InterfaceGlyphDrawing {
     }
 }
 
-/// All ordinary interface icons have a 16-point slot; only illustrations use
-/// an explicit size. Native biometric/system controls retain system artwork.
+/// Ordinary interface icons cannot override the shared canvas.
 struct PortlaneIcon: View {
     let glyph: InterfaceGlyph
     let color: Color
-    var size: CGFloat? = nil
     var body: some View {
-        let dimension = size ?? glyph.canvas
-        Path(InterfaceGlyphDrawing.path(glyph, size: dimension))
+        PortlaneIconArtwork(glyph: glyph, color: color, size: InterfaceGlyph.actionCanvas)
+    }
+}
+
+/// Separate renderer for illustrations and inset checkbox marks.
+struct PortlaneIconArtwork: View {
+    let glyph: InterfaceGlyph
+    let color: Color
+    let size: CGFloat
+    var body: some View {
+        Path(InterfaceGlyphDrawing.path(glyph, size: size))
             .fill(color, style: FillStyle(eoFill: false))
-            .frame(width: dimension, height: dimension)
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func portlaneIconControlFrame() -> some View {
+        frame(width: InterfaceGlyph.controlSize.width, height: InterfaceGlyph.controlSize.height)
+    }
+}
+
+struct PortlaneStatusIndicator: View {
+    let color: Color
+    var body: some View {
+        Circle().fill(color)
+            .frame(width: InterfaceGlyph.statusDiameter, height: InterfaceGlyph.statusDiameter)
+            .frame(width: InterfaceGlyph.actionCanvas, height: InterfaceGlyph.actionCanvas)
+            .portlaneIconControlFrame()
     }
 }

@@ -23,7 +23,7 @@ struct PortlanePopupHeader: View {
     init(_ title: String, warning: Bool = false) { self.title = title; self.warning = warning }
     var body: some View {
         HStack(spacing: PortlanePopupDesign.headerGap) {
-            if warning { PortlaneIcon(glyph: .warningShield, color: .red, size: 20).accessibilityHidden(true) }
+            if warning { PortlaneIcon(glyph: .warningShield, color: .red).accessibilityHidden(true) }
             Text(PortlanePopupDesign.displayTitle(title)).font(.system(size: PortlaneDialogMetrics.titleSize, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
