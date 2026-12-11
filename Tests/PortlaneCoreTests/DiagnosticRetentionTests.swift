@@ -87,7 +87,7 @@ extension DiagnosticRetentionTests {
             }
             try DiagnosticReport.write(store: store, to: report, system: ["version": "0.2.6"])
             let files = try FileManager.default.contentsOfDirectory(atPath: report.path)
-            XCTAssertEqual(Set(files), Set(["portlane.log", "session-events.json", "recent-errors.json", "system-info.json", "report-summary.txt"]))
+            XCTAssertEqual(Set(files), Set(["portlane.log", "session-events.json", "recent-errors.json", "system-info.json", "report-summary.txt", "performance.json", "crash-summary.json", "health-check.json", "configuration-summary.json"]))
             let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
             let records = try decoder.decode([DiagnosticRecord].self, from: Data(contentsOf: report.appendingPathComponent("session-events.json")))
             let errors = try decoder.decode([DiagnosticRecord].self, from: Data(contentsOf: report.appendingPathComponent("recent-errors.json")))

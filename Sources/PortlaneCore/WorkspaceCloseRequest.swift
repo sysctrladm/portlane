@@ -45,6 +45,9 @@ public struct WorkspaceCloseRequest: Equatable, Identifiable {
         }
     }
 
+    public static func shouldRemoveEmptyPane(remainingTabs: Int, paneCount: Int) -> Bool {
+        remainingTabs == 0 && paneCount > 1
+    }
     /// Keep a still-open selection. Otherwise choose the next tab, or the previous at the end.
     public static func selectionAfterClosing(_ id: UUID, selected: UUID?, orderedIDs: [UUID]) -> UUID? {
         guard let index = orderedIDs.firstIndex(of: id) else { return selected }

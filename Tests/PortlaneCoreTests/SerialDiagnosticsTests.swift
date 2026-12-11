@@ -39,7 +39,7 @@ final class SerialDiagnosticsTests: XCTestCase {
         try store.append(record);let decoded=try XCTUnwrap(store.records().first)
         XCTAssertEqual(decoded.event,.sshExited);XCTAssertEqual(decoded.code,255)
         let json=try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(record)) as? [String:Any])
-        XCTAssertEqual(Set(json.keys),Set(["date","level","event","code"]))
+        XCTAssertEqual(Set(json.keys),Set(["date","level","event","code","timestampMS"]))
         try store.clear();XCTAssertTrue(store.records().isEmpty)
     }
     func testDiagnosticSizeRotation() throws {

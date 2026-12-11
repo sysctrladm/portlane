@@ -23,6 +23,15 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
     case credentialFound, credentialMissing, credentialReadFailed, credentialWriteFailed
     case sshConnectionTimeout, sshConnectionRefused, sshDNSFailed, sshHostKeyRejected, sshHostKeyChanged, sshAuthenticationRejected, sshNegotiationFailed
     case terminalResized, importPassed, importFailed, exportPassed, exportFailed
+    case sshAuthenticated, sshReconnectRequested, sftpReconnectRequested, sftpOperationStarted, sftpOperationCompleted
+    case vaultCreated, vaultUnlocked, vaultUnlockFailed, vaultCreateFailed, vaultLocked, vaultInactivityLock, vaultMacLock, vaultTouchIDPassed, vaultTouchIDFailed, vaultMutationFailed
+    case monitorSampleFailed, monitorStale, monitorRecovered, monitorStarted, monitorStopped
+    case uiRowClicked, uiContextRow, uiSelectionMismatch, uiSelectionChanged
+    case workspaceTabOpened, workspaceTabClosed, workspacePaneClosed, workspaceSplit, workspaceRestore, workspaceScriptFailed
+    case settingsReset, settingsRestored, settingsValidationFailed
+    case performanceMainStall, performanceMainRecovered, performanceMemoryPressure
+    case applicationUnexpectedExit, applicationCrashReported, applicationHangReported
+    case diagnosticsWriteFailed, diagnosticsRecordsDropped, diagnosticsMalformedRecords, diagnosticsSelfTest
     /// Best-effort classification of OpenSSH stderr; never return or store the input.
     public static func sshError(_ text:String)->Self? {
         let s=text.lowercased()
@@ -38,8 +47,10 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
     /// A human-readable rendering of the closed event vocabulary, never external text.
     public var message: String {
         switch self {
-        case .loggingEnabled: return "Debug Logging Enabled"
-        case .loggingDisabled: return "Debug Logging Disabled"
+        case .loggingEnabled: return "Diagnostic Logging Enabled"
+        case .loggingDisabled: return "Diagnostic Logging Disabled"
+        case .performanceMainStall: return "Main Queue Response Delayed"
+        case .performanceMainRecovered: return "Main Queue Response Recovered"
         case .credentialFound: return "Credential Retrieved Successfully"
         case .credentialMissing: return "Saved Credential Not Found"
         case .sshStarted: return "SSH Process Started"
@@ -61,7 +72,10 @@ public enum DiagnosticEvent: String, Codable, CaseIterable {
     public var component: String {
         let s = rawValue
         if s.hasPrefix("ssh") { return "SSH" }; if s.hasPrefix("serial") { return "Serial" }
-        if s.hasPrefix("sftp") { return "SFTP" }; if s.hasPrefix("credential") { return "Vault" }
+        if s.hasPrefix("sftp") { return "SFTP" }; if s.hasPrefix("credential") || s.hasPrefix("vault") { return "Vault" }
+        if s.hasPrefix("monitor") { return "Monitoring" }; if s.hasPrefix("ui") { return "Interface" }
+        if s.hasPrefix("settings") { return "Settings" }; if s.hasPrefix("performance") { return "Performance" }
+        if s.hasPrefix("diagnostics") { return "Diagnostics" }
         if s.hasPrefix("terminal") || s.hasPrefix("local") { return "Terminal" }
         if s.hasPrefix("workspace") || s.hasPrefix("import") || s.hasPrefix("export") { return "Workspace" }
         return "Application"
@@ -74,8 +88,15 @@ public struct DiagnosticRecord: Codable, Equatable {
     public let code: Int?
     /// Ephemeral random connection ID, never a saved host ID or endpoint.
     public let sessionID: UUID?
-    public init(date: Date = Date(), level: LogLevel, event: DiagnosticEvent, code: Int? = nil, sessionID: UUID? = nil) {
+    public let timestampMS: Int64?
+    public let operationID: UUID?
+    public let durationMS: Int?
+    public let attempt: Int?
+    public let selectedRow: Int?
+    public init(date: Date = Date(), level: LogLevel, event: DiagnosticEvent, code: Int? = nil, sessionID: UUID? = nil, operationID: UUID? = nil, durationMS: Int? = nil, attempt: Int? = nil, selectedRow: Int? = nil) {
         self.date = date; self.level = level; self.event = event; self.code = code; self.sessionID = sessionID
+        self.timestampMS = Int64(exactly: (date.timeIntervalSince1970 * 1000).rounded(.down))
+        self.operationID = operationID; self.durationMS = durationMS; self.attempt = attempt; self.selectedRow = selectedRow
     }
 }
 /// Thread-safe local log store. Each file is bounded, with age and total-size pruning.
@@ -117,8 +138,8 @@ public final class DiagnosticStore {
         let day = Int(Date().timeIntervalSince1970/86400)
         let prefix = "events-\(day)-"
         let target: URL
-        if let last, last.lastPathComponent.hasPrefix(prefix), size(last)+line.count <= chunkBytes { target = last }
-        else { target = directory.appendingPathComponent(prefix + String(format:"%020.0f",Date().timeIntervalSince1970*1_000_000) + "-" + UUID().uuidString + ".jsonl") }
+        if let last, last.lastPathComponent.hasPrefix(prefix), last.lastPathComponent.contains("-main-"), size(last)+line.count <= chunkBytes { target = last }
+        else { target = directory.appendingPathComponent(prefix + String(format:"%020.0f",Date().timeIntervalSince1970*1_000_000) + "-main-" + UUID().uuidString + ".jsonl") }
         if !fm.fileExists(atPath:target.path) { guard fm.createFile(atPath:target.path,contents:nil,attributes:[.posixPermissions:0o600]) else { throw CocoaError(.fileWriteUnknown) } }
         let handle = try FileHandle(forWritingTo:target); defer { try? handle.close() }; try handle.seekToEnd(); try handle.write(contentsOf:line)
         try prune(Date())
@@ -158,18 +179,21 @@ public final class DiagnosticStore {
     }
     /// Visit the complete retained snapshot in file order, without accumulating it in memory.
     /// The callback must not call back into this store.
-    public func visitRetainedRecords(_ visit: (DiagnosticRecord) throws -> Void) throws {
+    @discardableResult public func visitRetainedRecords(_ visit: (DiagnosticRecord) throws -> Void) throws -> Int {
         lock.lock(); defer { lock.unlock() }
         try prune(Date())
         let decoder = JSONDecoder()
+        var malformed = 0
         for u in try files() {
             let data = try Data(contentsOf: u)
             for line in data.split(separator: 10) {
                 if let record = try? decoder.decode(DiagnosticRecord.self, from: Data(line)) {
                     try visit(record)
-                }
+                } else { malformed += 1 }
             }
         }
+        return malformed
     }
+    public func malformedCount() throws -> Int { try visitRetainedRecords { _ in } }
     public func clear() throws { lock.lock(); defer { lock.unlock() }; for u in try files() { try fm.removeItem(at:u) } }
 }

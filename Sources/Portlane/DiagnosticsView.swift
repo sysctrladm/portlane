@@ -3,6 +3,8 @@ import Combine
 import AppKit
 import PortlaneCore
 import UniformTypeIdentifiers
+import os
+import MetricKit
 
 final class Diagnostics {
     static let shared = Diagnostics()
@@ -13,6 +15,20 @@ final class Diagnostics {
     private let store: DiagnosticStore
     private let maintenance: DispatchSourceTimer
     private let errorLock = NSLock()
+    private let nativeLog = Logger(subsystem: "com.portlane.app", category: "Diagnostics")
+    let signposter = OSSignposter(subsystem: "com.portlane.app", category: "Operations")
+    private let watchdogQueue = DispatchQueue(label: "com.portlane.diagnostics.watchdog", qos: .utility)
+    private var watchdog: DispatchSourceTimer?
+    private var pressure: DispatchSourceMemoryPressure?
+    private var pendingPing: TimeInterval?
+    private var stallReported = false
+    private var markerActive = false
+    private var runStarted = false
+    private var metricSubscriber: PortlaneMetricSubscriber?
+    private var recent: [DiagnosticRateKey: TimeInterval] = [:]
+    private var queued = 0
+    private var dropped = 0
+    private var lastCorruptionCount = 0
     private var writeError = false
     var failed: Bool { errorLock.lock(); defer { errorLock.unlock() }; return writeError }
 
@@ -23,23 +39,160 @@ final class Diagnostics {
         store = DiagnosticStore(directory: dir, retention: DiagnosticRetention.interval(days))
         maintenance = DispatchSource.makeTimerSource(queue: queue)
         maintenance.schedule(deadline: .now() + 3600, repeating: .seconds(3600), leeway: .seconds(60))
-        maintenance.setEventHandler { [weak self] in self?.applyPolicy() }
+        maintenance.setEventHandler { [weak self] in self?.applyPolicy(); self?.checkCorruption() }
         maintenance.resume()
     }
-    private func setFailed(_ value: Bool) { errorLock.lock(); writeError = value; errorLock.unlock() }
+    private func setFailed(_ value: Bool) {
+        errorLock.lock(); writeError = value; errorLock.unlock()
+        if value, DiagnosticPreferences.enabled() { nativeLog.error("diagnosticsWriteFailed") }
+    }
+    // Called after the exclusive workspace lock is acquired. No raw crash payload is persisted.
+    func beginRun() {
+        guard !runStarted else {return};runStarted=true
+        queue.async {
+            if DiagnosticPreferences.enabled() && DiagnosticPreferences.termination() {
+                do {
+                    try self.store.prepareDirectory()
+                    let previous = try DiagnosticLifecycleMarker(directory: self.directory).begin()
+                    self.markerActive = true
+                    if previous { self.record(.applicationUnexpectedExit,.warning) }
+                } catch { self.setFailed(true) }
+            } else { try? DiagnosticLifecycleMarker(directory: self.directory).end() }
+        }
+        updateMetricSubscription()
+        startWatchdog()
+    }
+    private func updateMetricSubscription() {
+        if DiagnosticPreferences.enabled() && DiagnosticPreferences.termination() {
+            if metricSubscriber == nil {
+                let subscriber=PortlaneMetricSubscriber();metricSubscriber=subscriber;MXMetricManager.shared.add(subscriber)
+            }
+        } else if let subscriber=metricSubscriber { MXMetricManager.shared.remove(subscriber);metricSubscriber=nil }
+    }
+    func updateDetectionPolicy() {
+        guard runStarted else {return}
+        updateMetricSubscription()
+        queue.async {
+            do {
+                if DiagnosticPreferences.enabled() && DiagnosticPreferences.termination() {
+                    if !self.markerActive {try self.store.prepareDirectory();_ = try DiagnosticLifecycleMarker(directory:self.directory).begin();self.markerActive=true}
+                } else if self.markerActive {try DiagnosticLifecycleMarker(directory:self.directory).end();self.markerActive=false}
+            } catch {self.setFailed(true)}
+        }
+    }
+    func endRun() {
+        runStarted=false
+        watchdog?.cancel(); pressure?.cancel()
+        if let subscriber = metricSubscriber { MXMetricManager.shared.remove(subscriber);metricSubscriber=nil }
+        queue.sync {
+            if markerActive { do { try DiagnosticLifecycleMarker(directory: directory).end() } catch { setFailed(true) } }
+            markerActive = false
+        }
+    }
+    private func startWatchdog() {
+        guard watchdog == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
+        timer.schedule(deadline: .now()+2, repeating: .milliseconds(500), leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in self?.pingMain() }
+        watchdog = timer; timer.resume()
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning,.critical], queue: watchdogQueue)
+        source.setEventHandler { [weak self] in
+            guard let self, DiagnosticPreferences.performance() else { return }
+            self.record(.performanceMemoryPressure,.warning)
+        }
+        pressure = source; source.resume()
+    }
+    private func pingMain() {
+        guard DiagnosticPreferences.enabled(), DiagnosticPreferences.performance() else { pendingPing=nil;stallReported=false;return }
+        let now=ProcessInfo.processInfo.systemUptime
+        if let pending = pendingPing {
+            if now-pending >= 2 && !stallReported { stallReported=true;record(.performanceMainStall,.warning,durationMS:Int((now-pending)*1000)) }
+            return
+        }
+        pendingPing=now
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.watchdogQueue.async {
+                guard self.pendingPing == now else { return }
+                if self.stallReported { self.record(.performanceMainRecovered,.info,durationMS:Int((ProcessInfo.processInfo.systemUptime-now)*1000)) }
+                self.pendingPing=nil;self.stallReported=false
+            }
+        }
+    }
+    private func checkCorruption() {
+        guard DiagnosticPreferences.enabled() else {return}
+        do { let count=try store.malformedCount(); if count > 0 && count != lastCorruptionCount { record(.diagnosticsMalformedRecords,.warning,code:count) };lastCorruptionCount=count }
+        catch {setFailed(true)}
+    }
     private func applyPolicy() {
         let days = UserDefaults.standard.object(forKey: "diagnosticRetentionDays") as? Int ?? DiagnosticRetention.defaultDays
         do { try store.setRetention(DiagnosticRetention.interval(days)) }
         catch { setFailed(true) }
     }
-    func record(_ event: DiagnosticEvent, _ level: LogLevel = .info, code: Int? = nil, sessionID: UUID? = nil) {
-        let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: "diagnosticEnabled"), level.rawValue <= (defaults.object(forKey: "diagnosticLevel") as? Int ?? LogLevel.debug.rawValue) else { return }
-        let record = DiagnosticRecord(level: level, event: event, code: code, sessionID: sessionID)
-        queue.async { do { try self.store.append(record); self.setFailed(false) } catch { self.setFailed(true) } }
+    func record(_ event: DiagnosticEvent, _ level: LogLevel = .info, code: Int? = nil, sessionID: UUID? = nil, operationID: UUID? = nil, durationMS: Int? = nil, attempt: Int? = nil, selectedRow: Int? = nil) {
+        guard DiagnosticPreferences.enabled(), level.rawValue <= DiagnosticPreferences.level().rawValue else { return }
+        let record = DiagnosticRecord(level: level, event: event, code: code, sessionID: sessionID, operationID: operationID, durationMS: durationMS, attempt: attempt, selectedRow: selectedRow)
+        errorLock.lock()
+        if queued >= 4096 { dropped += 1; errorLock.unlock(); return }
+        queued += 1; errorLock.unlock()
+        queue.async {
+            defer { self.errorLock.lock(); self.queued -= 1; self.errorLock.unlock() }
+            let now=ProcessInfo.processInfo.systemUptime
+            if (level == .warning || level == .error), operationID == nil {
+                let key=DiagnosticRateKey(event:event,sessionID:sessionID,code:code)
+                if let last=self.recent[key],now-last < 10 { return }
+                if self.recent.count >= 1024 { self.recent=self.recent.filter { now-$0.value < 10 }; if self.recent.count >= 1024 {self.recent.removeAll()} }
+                self.recent[key]=now
+            }
+            switch level {
+            case .error: self.nativeLog.error("\(event.rawValue, privacy: .public)")
+            case .warning: self.nativeLog.warning("\(event.rawValue, privacy: .public)")
+            case .info: self.nativeLog.info("\(event.rawValue, privacy: .public)")
+            case .debug,.trace: self.nativeLog.debug("\(event.rawValue, privacy: .public)")
+            }
+            self.errorLock.lock(); let lost=self.dropped; self.dropped=0; self.errorLock.unlock()
+            do {
+                if lost > 0 { do {try self.store.append(.init(level:.warning,event:.diagnosticsRecordsDropped,code:lost))} catch { self.errorLock.lock();self.dropped += lost;self.errorLock.unlock();throw error } }
+                try self.store.append(record)
+                if self.failed { try self.store.append(.init(level:.warning,event:.diagnosticsWriteFailed)); self.setFailed(false) }
+            } catch { self.setFailed(true) }
+        }
     }
-    func prune() { queue.async { self.applyPolicy() } }
-    // Used during application shutdown to flush queued writes.
+    func runChecks(workspace: [String: String], _ completion: @escaping ([String: String]) -> Void) {
+        let started=ProcessInfo.processInfo.systemUptime
+        queue.async {
+            let checks=self.localChecks().merging(workspace) { _, value in value }
+            if checks["Settings Validation"] == "Failed" {self.record(.settingsValidationFailed,.warning)}
+            self.record(.diagnosticsSelfTest,checks.values.contains("Failed") ? .warning : .info,durationMS:Int((ProcessInfo.processInfo.systemUptime-started)*1000))
+            let ping=ProcessInfo.processInfo.systemUptime
+            DispatchQueue.main.async {
+                let latency=Int((ProcessInfo.processInfo.systemUptime-ping)*1000)
+                var completed=checks
+                completed["Application Responsiveness"]=latency >= 2000 ? "Delayed · \(latency) ms" : "Passed · \(latency) ms"
+                completion(completed)
+            }
+        }
+    }
+    private func localChecks() -> [String: String] {
+        let fm=FileManager.default, root=directory.deletingLastPathComponent(), defaults=UserDefaults.standard
+        var result: [String: String]=[:]
+        result["OpenSSH Availability"]=fm.isExecutableFile(atPath:"/usr/bin/ssh") ? "Passed":"Failed"
+        result["SFTP Availability"]=fm.isExecutableFile(atPath:"/usr/bin/ssh") ? "Transport Available · Not Connected":"Failed"
+        result["Diagnostic Storage"]=(try? store.storageBytes()) != nil && !failed ? "Readable · No Known Write Error":"Failed"
+        result["Diagnostic Record Integrity"]=(try? store.malformedCount()).map { $0 == 0 ? "Passed":"Failed" } ?? "Failed"
+        result["Settings Validation"]=ConfigurationReset.invalidPreferenceCount(defaults:defaults) == 0 ? "Passed":"Failed"
+        let workspace=root.appendingPathComponent("hosts.json")
+        if !fm.fileExists(atPath:workspace.path) { result["Workspace File Integrity"]="Skipped · No Saved Workspace" }
+        else if let size=try? workspace.resourceValues(forKeys:[.fileSizeKey]).fileSize,size <= 10_000_000 { result["Workspace File Integrity"]=(try? Transfer.decode(Data(contentsOf:workspace),format:.json)) != nil ? "Passed":"Failed" }
+        else { result["Workspace File Integrity"]="Skipped · Size Limit" }
+        result["Credential Vault Integrity"]=LocalVault.diagnosticEnvelopeStatus(root:root)
+        result["Shortcut Conflicts"]=ConfigurationReset.shortcutsValid(defaults:defaults) ? "Passed":"Failed"
+        result["Session Lifecycle"]="Skipped · Requires Live Connection"
+        result["Application Responsiveness"] = DiagnosticPreferences.performance() && DiagnosticPreferences.enabled() ? "See Watchdog Events" : "Skipped · Detection Off"
+        return result
+    }
+    func prune() { queue.async { self.applyPolicy(); self.checkCorruption() } }
+    func flush() { queue.sync {} }
     func records(limit: Int = 2000) -> [DiagnosticRecord] { queue.sync { store.records(limit: limit) } }
     func preview(_ completion: @escaping ([DiagnosticRecord], Bool) -> Void) {
         queue.async {
@@ -75,7 +228,7 @@ final class Diagnostics {
     }
     // Stage the full report on the logging queue (consistent snapshot), then compress on
     // a separate worker so neither the UI nor subsequent log writes wait for ditto.
-    func exportAll(to url: URL, completion: @escaping (Bool) -> Void) {
+    func exportAll(to url: URL, workspace: [String: String], completion: @escaping (Bool) -> Void) {
         queue.async {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("portlane-report-" + UUID().uuidString, isDirectory: true)
             do {
@@ -83,7 +236,7 @@ final class Diagnostics {
                 self.applyPolicy()
                 let payload = root.appendingPathComponent("report", isDirectory: true)
                 try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-                try self.writeReport(to: payload)
+                try self.writeReport(to: payload, workspace: workspace)
                 self.exportQueue.async {
                     defer { try? FileManager.default.removeItem(at: root) }
                     let success: Bool
@@ -105,21 +258,39 @@ final class Diagnostics {
             }
         }
     }
-    private func writeReport(to directory: URL) throws {
+    private func writeReport(to directory: URL, workspace: [String: String]) throws {
         #if arch(arm64)
         let architecture = "arm64"
         #else
         let architecture = "x86_64"
         #endif
         let system = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown", "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown", "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "architecture": architecture]
-        try DiagnosticReport.write(store: store, to: directory, system: system)
+        let defaults=UserDefaults.standard
+        let configuration=["diagnosticsEnabled":String(DiagnosticPreferences.enabled()),"logLevel":DiagnosticPreferences.level().title,"performanceDetection":String(DiagnosticPreferences.performance()),"terminationDetection":String(DiagnosticPreferences.termination()),"retentionDays":String(DiagnosticRetention.days(defaults.object(forKey:"diagnosticRetentionDays") as? Int ?? 7)),"lightTheme":String(InterfaceThemePreference.isLight()),"transferDisplay":SFTPTransferDisplay(stored:defaults.string(forKey:SFTPTransferDisplay.storageKey)).rawValue]
+        try PortlaneCore.DiagnosticReport.write(store: store, to: directory, system: system, health: localChecks().merging(workspace) { _, value in value }, configuration: configuration)
     }
 
 }
 
+private struct DiagnosticRateKey: Hashable { let event: DiagnosticEvent; let sessionID: UUID?; let code: Int? }
+private final class PortlaneMetricSubscriber: NSObject, MXMetricManagerSubscriber {
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        guard DiagnosticPreferences.enabled(), DiagnosticPreferences.termination() else { return }
+        for payload in payloads {
+            if let count=payload.crashDiagnostics?.count, count > 0 { Diagnostics.shared.record(.applicationCrashReported,.error,code:count,operationID:UUID()) }
+            if let count=payload.hangDiagnostics?.count, count > 0 { Diagnostics.shared.record(.applicationHangReported,.warning,code:count,operationID:UUID()) }
+        }
+    }
+}
 struct DiagnosticsPreferences: View {
-    @AppStorage("diagnosticEnabled") private var enabled = false
-    @AppStorage("diagnosticLevel") private var level = LogLevel.debug.rawValue
+    @ObservedObject var state: AppState
+    @AppStorage("diagnosticEnabled") private var enabled = true
+    @AppStorage("diagnosticLevel") private var level = LogLevel.info.rawValue
+    @AppStorage(DiagnosticPreferences.performanceKey) private var performance = true
+    @AppStorage(DiagnosticPreferences.terminationKey) private var termination = true
+    @State private var results: [String: String] = [:]
+    @State private var checking = false
+    @State private var showResults = false
     @AppStorage("diagnosticRetentionDays") private var retention = DiagnosticRetention.defaultDays
     @State private var showing = false
     @State private var clearing = false
@@ -134,20 +305,24 @@ struct DiagnosticsPreferences: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle(isOn: $enabled) {
-                    Text("Enable Debug Logging").fontWeight(.medium)
+                    Text("Enable Diagnostic Logging").fontWeight(.medium)
                 }
                 .toggleStyle(PortlaneCheckboxStyle())
-                .accessibilityHint("Record detailed application activity for troubleshooting.")
+                .accessibilityHint("Record important application events and errors.")
                 .onChange(of: enabled) { _, value in
                     if value { Diagnostics.shared.record(.loggingEnabled) }
+                    Diagnostics.shared.updateDetectionPolicy()
                     refresh()
                 }
-                Text("Record detailed application activity for troubleshooting.")
+                Text("Record important application events and errors.")
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.leading, FormMetrics.checkboxSize + FormMetrics.checkboxSpacing)
                     .accessibilityHidden(true)
             }
             PortlaneSurfaceDivider()
+            Toggle("Enable Debug Logging", isOn: Binding(get: { level >= LogLevel.debug.rawValue }, set: { level = $0 ? LogLevel.debug.rawValue : LogLevel.info.rawValue })).toggleStyle(PortlaneCheckboxStyle()).disabled(!enabled)
+            Toggle("Detect Performance Issues", isOn: $performance).toggleStyle(PortlaneCheckboxStyle()).disabled(!enabled)
+            Toggle("Detect Unexpected Termination", isOn: $termination).toggleStyle(PortlaneCheckboxStyle()).disabled(!enabled).onChange(of:termination) { _,_ in Diagnostics.shared.updateDetectionPolicy() }
             HStack {
                 Text("Log Level"); Spacer()
                 FormChoice(title: "Log Level", selection: $level, options: LogLevel.allCases.map { ($0.rawValue, $0.title) })
@@ -163,10 +338,14 @@ struct DiagnosticsPreferences: View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Application Logs").fontWeight(.medium)
-                    Text(enabled ? "Debug Logging Enabled" : "Debug Logging Disabled").font(.caption).foregroundStyle(.secondary)
+                    Text(enabled ? "Diagnostic Logging Enabled" : "Diagnostic Logging Disabled").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 8) {
                     Button("View Logs") { showing = true }
+                    Button("Run Diagnostics") {
+                        checking=true
+                        Diagnostics.shared.runChecks(workspace:state.diagnosticHealth()) { checks in results=checks;checking=false;showResults=true }
+                    }.disabled(checking)
                     Button("Open Logs Folder") {
                         Diagnostics.shared.openDirectory { success in
                             if !success { report("Could Not Open Logs Folder.", error: true) }
@@ -186,7 +365,7 @@ struct DiagnosticsPreferences: View {
                 if busy { ProgressView().controlSize(.small) }
                 Button("Export Debug Report", action: export).portlanePrimaryAction().disabled(busy)
             }
-            Text("Logs are stored locally. Passwords, private keys, terminal input/output, hostnames, usernames and file paths are never recorded.")
+            Text("Logs are stored locally. Passwords, private keys, terminal input/output, hostnames, usernames and file paths are excluded. macOS manages its own unified log retention.")
                 .font(.caption).foregroundStyle(.secondary)
             if failed { Text("A diagnostic storage operation failed. Check local storage permissions.").font(.caption).foregroundStyle(.red) }
             if let notice { Text(notice).font(.caption).foregroundStyle(noticeError ? Color.red : Color.secondary) }
@@ -194,11 +373,21 @@ struct DiagnosticsPreferences: View {
         .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height))
         .onAppear {
             retention = DiagnosticRetention.days(retention)
-            if LogLevel(rawValue: level) == nil { level = LogLevel.debug.rawValue }
+            if LogLevel(rawValue: level) == nil { level = LogLevel.info.rawValue }
             refresh()
         }
         .onReceive(timer) { _ in refresh() }
         .sheet(isPresented: $showing, onDismiss: refresh) { DiagnosticLogViewer() }
+        .sheet(isPresented: $showResults) {
+            VStack(alignment:.leading,spacing:12) {
+                PortlanePopupHeader("Diagnostic Results")
+                ForEach(results.keys.sorted(),id:\.self) { key in
+                    HStack { Text(key); Spacer(); Text(results[key] ?? "Unavailable").foregroundStyle(.secondary) }
+                }
+                PortlaneSurfaceDivider()
+                HStack { Spacer(); Button("Done") {showResults=false}.portlanePrimaryAction() }
+            }.padding(PortlanePopupDesign.padding).frame(width:560).portlaneSheetSurface()
+        }
         .sheet(isPresented: $clearing) {
             PortlaneConfirmationDialog(title: "Clear Logs?", message: "Delete all local diagnostic records? New events can still be recorded while logging is enabled.", confirmTitle: "Clear", destructive: true, cancel: { clearing = false }, confirm: {
                 clearing = false; busy = true
@@ -217,7 +406,7 @@ struct DiagnosticsPreferences: View {
         let panel = NSSavePanel(); panel.nameFieldStringValue = "Portlane-Diagnostics.zip"; panel.allowedContentTypes = [.zip]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true; notice = nil
-        Diagnostics.shared.exportAll(to: url) { success in
+        Diagnostics.shared.exportAll(to: url, workspace:state.diagnosticHealth()) { success in
             busy = false; report(success ? "Debug Report Exported." : "Could Not Export Debug Report.", error: !success); refresh()
         }
     }
@@ -234,7 +423,7 @@ struct DiagnosticLogViewer: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @AppStorage("accentColor") private var accent = "54DFBB"
-    @AppStorage("diagnosticEnabled") private var enabled = false
+    @AppStorage("diagnosticEnabled") private var enabled = true
     @State private var records: [DiagnosticRecord] = []
     @State private var filter = ""
     @State private var component = "All Components"
@@ -245,13 +434,13 @@ struct DiagnosticLogViewer: View {
     @State private var failed = false
     @State private var copied = false
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
-    private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Vault", "Terminal", "Workspace"]
+    private let components = ["All Components", "Application", "SSH", "Serial", "SFTP", "Vault", "Terminal", "Workspace", "Monitoring", "Interface", "Settings", "Performance", "Diagnostics"]
     private var palette: DiagnosticConsolePalette { .init(light: light) }
     private var filtered: [DiagnosticRecord] {
         let timestamp=ISO8601DateFormatter()
         return records.filter { r in
             (component == "All Components" || r.event.component == component) && severity.matches(r.level) &&
-            (filter.isEmpty || r.event.message.localizedCaseInsensitiveContains(filter) || DiagnosticReport.line(r,timestamp:timestamp).localizedCaseInsensitiveContains(filter))
+            (filter.isEmpty || r.event.message.localizedCaseInsensitiveContains(filter) || PortlaneCore.DiagnosticReport.line(r,timestamp:timestamp).localizedCaseInsensitiveContains(filter))
         }
     }
     var body: some View {
@@ -278,6 +467,12 @@ struct DiagnosticLogViewer: View {
                 Spacer()
                 FormChoice(title: "Component", selection: $component, options: components.map { ($0, $0) }).frame(width: 160)
             }
+            HStack(spacing:16) {
+                Text("\(records.filter{$0.level == .error}.count) Errors").foregroundStyle(Color.red)
+                Text("\(records.filter{$0.level == .warning}.count) Warnings").foregroundStyle(Color.orange)
+                Text("\(records.count) Events").foregroundStyle(.secondary)
+                Spacer()
+            }.font(.caption)
             console(filtered)
             HStack {
                 Text("\(filtered.count) of \(records.count) Events · Latest 2,000").font(.caption).foregroundStyle(.secondary)
@@ -338,9 +533,9 @@ struct DiagnosticLogViewer: View {
         }
     }
     private func copy() {
-        let timestamp = ISO8601DateFormatter()
+        let timestamp = ISO8601DateFormatter();timestamp.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
         NSPasteboard.general.clearContents()
-        copied = NSPasteboard.general.setString(filtered.map { DiagnosticReport.line($0, timestamp: timestamp) }.joined(separator: "\n"), forType: .string)
+        copied = NSPasteboard.general.setString(filtered.map { PortlaneCore.DiagnosticReport.line($0, timestamp: timestamp) }.joined(separator: "\n"), forType: .string)
     }
 }
 
@@ -351,12 +546,12 @@ private struct DiagnosticLogRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))).monospacedDigit().foregroundStyle(uiColor(palette.muted)).help(record.date.formatted(date: .abbreviated, time: .complete))
+                Text(record.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)) + String(format:".%03d",Int((record.date.timeIntervalSince1970.truncatingRemainder(dividingBy:1)*1000).rounded(.down)))).monospacedDigit().foregroundStyle(uiColor(palette.muted)).help(record.date.formatted(date: .abbreviated, time: .complete))
                 Text(record.level.consoleTitle).fontWeight(.medium).foregroundStyle(severityColor)
                 Text(record.event.component.uppercased()).foregroundStyle(uiColor(palette.muted))
                 if let id=record.sessionID { Text(String(id.uuidString.prefix(8))).foregroundStyle(uiColor(palette.muted)).help(id.uuidString).accessibilityLabel("Session " + id.uuidString) }
             }.font(.system(size: 11, design: .monospaced))
-            Text(record.event.message + (record.code.map { " (Code \($0))" } ?? ""))
+            Text(record.event.message + (record.code.map { " (Code \($0))" } ?? "") + (record.durationMS.map { " · \($0) ms" } ?? "") + (record.attempt.map { " · Attempt \($0)" } ?? "") + (record.selectedRow.map { " · Selected Row \($0)" } ?? ""))
                 .font(.system(size: 13)).foregroundStyle(uiColor(palette.foreground))
         }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
     }

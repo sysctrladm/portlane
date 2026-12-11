@@ -63,13 +63,18 @@ final class LocalVault: ObservableObject {
             return event
         }
         observers.append(DistributedNotificationCenter.default().addObserver(forName:Notification.Name("com.apple.screenIsLocked"),object:nil,queue:.main){[weak self] _ in
-            if VaultAutoLockPreference.enabled() {self?.lock()}
+            if VaultAutoLockPreference.enabled(), self?.unlocked == true {Diagnostics.shared.record(.vaultMacLock);self?.lock()}
         })
     }
     private static func pathMayExist(_ url:URL) -> Bool {
         var st=stat()
         if lstat(url.path,&st)==0 {return true}
         return errno != ENOENT
+    }
+    static func diagnosticEnvelopeStatus(root: URL) -> String {
+        let url=root.appendingPathComponent("Vault/credentials.vault")
+        guard pathMayExist(url) else {return "Skipped · No Active Vault"}
+        return (try? read(url)) != nil ? "Passed · Envelope Only" : "Failed"
     }
     private static func read(_ url:URL)throws->VaultEnvelope {
         let fd=Darwin.open(url.path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK)
@@ -107,8 +112,8 @@ final class LocalVault: ObservableObject {
         envelope=e;key=k;records=r;created=true;unlocked=true;biometricEnabled=e.biometric != nil;epoch=UUID();touch()
     }
     private func touch(){lastUse=ProcessInfo.processInfo.systemUptime}
-    private func checkTimeout(){let minutes=UserDefaults.standard.integer(forKey:"vaultLockMinutes");if unlocked,VaultAutoLockPreference.expired(minutes:minutes,lastInteraction:lastUse,now:ProcessInfo.processInfo.systemUptime){lock()}}
-    func lock(){let wasUnlocked=unlocked;Credentials.clearStaged();key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;if wasUnlocked {NotificationCenter.default.post(name:Self.didLock,object:nil)}}
+    private func checkTimeout(){let minutes=UserDefaults.standard.integer(forKey:"vaultLockMinutes");if unlocked,VaultAutoLockPreference.expired(minutes:minutes,lastInteraction:lastUse,now:ProcessInfo.processInfo.systemUptime){Diagnostics.shared.record(.vaultInactivityLock);lock()}}
+    func lock(){let wasUnlocked=unlocked;Credentials.clearStaged();key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;if wasUnlocked {Diagnostics.shared.record(.vaultLocked);NotificationCenter.default.post(name:Self.didLock,object:nil)}}
     func has(_ account:String)->Bool {checkTimeout();return unlocked && records[account] != nil}
     func mayHave(_ account:String)->Bool {checkTimeout();return created && (!unlocked || records[account] != nil)}
     func password(_ account:String)throws->String? {
@@ -160,7 +165,7 @@ final class LocalVault: ObservableObject {
             let k=SymmetricKey(size:.bits256),e=try VaultCrypto.create(password:password,key:k)
             return {
                 guard self.epoch==expected,!self.created else {throw HostError.invalid("Vault changed or locked during creation. Try again.")}
-                try self.persist(e);self.install(e,k,[:]);Credentials.pruneObsolete()
+                try self.persist(e);self.install(e,k,[:]);Diagnostics.shared.record(.vaultCreated);Credentials.pruneObsolete()
             }
         }
     }
@@ -172,7 +177,7 @@ final class LocalVault: ObservableObject {
             catch {throw HostError.invalid("Could not unlock the vault. Check your Master Password or restore an encrypted backup.")}
             return {
                 guard self.epoch==expected,self.mutation==revision,self.created else {throw HostError.invalid("Vault locked or changed during authentication. Try again.")}
-                self.install(e,k,r);self.finishRecovery();Credentials.pruneObsolete()
+                self.install(e,k,r);Diagnostics.shared.record(.vaultUnlocked);self.finishRecovery();Credentials.pruneObsolete()
             }
         }
     }
@@ -189,7 +194,7 @@ final class LocalVault: ObservableObject {
         guard raw.count==32 else {throw HostError.invalid("Invalid biometric vault key.")}
         let k=SymmetricKey(data:raw),r=try VaultCrypto.index(e,key:k)
         guard epoch == originalEpoch, mutation == originalMutation else { throw HostError.invalid("Vault locked or changed during Touch ID authentication.") }
-        install(e,k,r);finishRecovery();Credentials.pruneObsolete()
+        install(e,k,r);Diagnostics.shared.record(.vaultTouchIDPassed);finishRecovery();Credentials.pruneObsolete()
     }
     func prepareBiometric(_ enabled:Bool,password:String)throws->VaultModalWork {
         checkTimeout();guard let key,let original=envelope else {throw HostError.invalid("Unlock the vault first.")}
@@ -253,7 +258,7 @@ final class LocalVault: ObservableObject {
             })
             return {
                 guard self.epoch==expected,self.mutation==revision,self.created==replacing else {throw HostError.invalid("Vault changed or locked during restoration. Try again.")}
-                try self.recoverPending(using:currentKey);try self.persist(e);Credentials.clearStaged();self.install(e,k,r);self.finishRecovery();Credentials.pruneObsolete()
+                try self.recoverPending(using:currentKey);try self.persist(e);Credentials.clearStaged();self.install(e,k,r);Diagnostics.shared.record(.vaultUnlocked);self.finishRecovery();Credentials.pruneObsolete()
             }
         }
     }
@@ -337,6 +342,6 @@ final class LocalVault: ObservableObject {
     }
     // Let the SwiftUI button/binding transaction finish before entering an AppKit modal loop.
     private func perform(_ operation:@escaping ()throws->Void){
-        DispatchQueue.main.async { guard vault.unlocked else {return}; do{try operation()}catch{PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)} }
+        DispatchQueue.main.async { guard vault.unlocked else {return}; do{try operation()}catch{Diagnostics.shared.record(.vaultMutationFailed,.error);PortlaneModal.notice(title:"Credential Vault",message:error.localizedDescription)} }
     }
 }

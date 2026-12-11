@@ -10,23 +10,36 @@ final class SessionMetrics: ObservableObject {
     @Published private(set) var statistics = RemoteStatistics()
     private var task: Task<Void, Never>?
     private var socket: RemoteMonitorSocket?
+    var sessionID: UUID?
+    private var health = DiagnosticSampleHealth()
     func update(_ next: RemoteMonitorSocket?) {
         guard socket !== next else { return }
         stop()
         guard let next else { return }
         socket = next
+        health = DiagnosticSampleHealth()
+        Diagnostics.shared.record(.monitorStarted,.debug,sessionID: sessionID)
         task = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 let start = ProcessInfo.processInfo.systemUptime
                 let sample = await next.sample()
                 guard !Task.isCancelled, self?.socket === next else { return }
-                self?.statistics = sample
+                do {
+                guard let self else { return }
+                let duration = Int((ProcessInfo.processInfo.systemUptime-start)*1000)
+                let available = sample != RemoteStatistics()
+                let previous = self.health.failures
+                if let event = self.health.observe(available: available) {
+                    Diagnostics.shared.record(event, event == .monitorStale ? .error : event == .monitorRecovered ? .info : .warning, sessionID: self.sessionID, durationMS: duration, attempt: event == .monitorRecovered ? previous : self.health.failures)
+                }
+                self.statistics = sample
+                }
                 let delay = max(0.1, RemoteStatistics.refreshInterval - (ProcessInfo.processInfo.systemUptime-start))
                 do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             }
         }
     }
-    func stop() { task?.cancel(); task=nil; socket=nil; statistics = RemoteStatistics() }
+    func stop() { if socket != nil { Diagnostics.shared.record(.monitorStopped,.debug,sessionID:sessionID) }; task?.cancel(); task=nil; socket=nil; statistics = RemoteStatistics() }
     deinit { task?.cancel() }
 }
 
@@ -81,6 +94,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             if FileManager.default.fileExists(atPath: marker) {
                 self.connectionDuration.markConnected(at: ProcessInfo.processInfo.systemUptime)
                 self.cleanSSHMarker()
+                Diagnostics.shared.record(.sshAuthenticated,sessionID:self.id,durationMS:self.diagnosticElapsed)
+                self.metrics.sessionID=self.id
                 self.metrics.update(self.sshMonitorSocket)
             }
         }
@@ -111,9 +126,11 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         serialTimer=Timer.scheduledTimer(withTimeInterval:0.15,repeats:true){[weak self] timer in
             guard let self else {timer.invalidate();return}
             if self.ended {timer.invalidate();return}
-            if FileManager.default.fileExists(atPath:directory+"/ready") {self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.serialReady=true;timer.invalidate();self.serialTimer=nil;self.record(.serialConnected)}
+            if FileManager.default.fileExists(atPath:directory+"/ready") {self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.serialReady=true;timer.invalidate();self.serialTimer=nil;Diagnostics.shared.record(.serialConnected,sessionID:self.id,durationMS:self.diagnosticElapsed)}
         }
     }
+    private var diagnosticStart: TimeInterval?
+    private var diagnosticElapsed: Int? {diagnosticStart.map {Int((ProcessInfo.processInfo.systemUptime-$0)*1000)}}
     private let allowSavedPassword: Bool
     private var broker: PasswordBroker?
     @Published var startupError: String?
@@ -160,6 +177,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             self.fileUpdatePending=true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }; self.fileUpdatePending=false
+                self.metrics.sessionID=self.id
                 self.metrics.update(self.files?.connected == true ? self.files?.monitorSocket : nil)
                 let next=self.files?.summary
                 guard next != self.fileSummary else { return }
@@ -175,7 +193,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     }
     func start() {
         guard LocalVault.shared.unlocked else {return}
-        guard !isSFTP, !started, !ended else { return }; started = true
+        guard !isSFTP, !started, !ended else { return }; started = true; diagnosticStart=ProcessInfo.processInfo.systemUptime
         var env = ProcessInfo.processInfo.environment
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
@@ -185,7 +203,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         if let profile=host?.serial {
             do {try startSerial(profile,env:env)} catch {cleanSerial();startupError=error.localizedDescription;ended=true;record(.serialStartFailed,.error)}
         } else if let host {
-            record(.sshOpening,.debug)
+            record(.sshOpening)
             DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                 let standard=Credentials.standardDirectTrust(host)
                 DispatchQueue.main.async { [weak self] in
@@ -299,18 +317,31 @@ final class AppState: ObservableObject {
         do {
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             storageLock = try StorageLock(directory:directory)
+            Diagnostics.shared.beginRun()
+            let invalidPreferences=ConfigurationReset.invalidPreferenceCount()
+            if invalidPreferences > 0 {Diagnostics.shared.record(.settingsValidationFailed,.warning,code:invalidPreferences)}
             try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:directory.path)
             let url = directory.appendingPathComponent("hosts.json")
             if FileManager.default.fileExists(atPath:url.path) { workspace = try Transfer.decode(Data(contentsOf:url),format:.json) }; Diagnostics.shared.record(.workspaceLoaded,.debug)
         } catch { Diagnostics.shared.record(.workspaceLoadFailed,.error); loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
         if !loadFailed {Credentials.synchronize(workspace)}
         if !loadFailed {recordAddedOrder(workspace)}
-        do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
+        do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { Diagnostics.shared.record(.workspaceScriptFailed,.error); snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
     }
     var canResetConfiguration: Bool { storageLock != nil }
+    /// A snapshot of local workspace invariants only. Never accesses remote servers or exports IDs.
+    func diagnosticHealth() -> [String: String] {
+        let ids=panes.flatMap { $0.sessions.map(\.id) }
+        let valid = !panes.isEmpty && Set(panes.map(\.id)).count == panes.count && Set(ids).count == ids.count && panes.contains(where:{$0.id == activePane}) && panes.allSatisfy { pane in
+            if pane.sessions.isEmpty {return pane.selected == nil}
+            return pane.sessions.contains {$0.id == pane.selected}
+        }
+        return ["Application Configuration":storageLock != nil ? "Passed":"Failed", "Workspace Integrity":(!loadFailed && !snippetsLoadFailed && valid) ? "Passed · Local State":"Failed", "Session Lifecycle":valid ? "Passed · Local State Only":"Failed"]
+    }
     func resetConfiguration() throws -> URL {
         guard canResetConfiguration else { throw HostError.invalid("Workspace storage is unavailable or locked by another instance.") }
         let backup = try ConfigurationReset.perform(directory: directory)
+        Diagnostics.shared.record(.settingsReset)
         refreshConfiguration()
         return backup
     }
@@ -318,6 +349,7 @@ final class AppState: ObservableObject {
     func restoreConfiguration(_ snapshot: ConfigurationReset.Snapshot) throws -> URL {
         guard canResetConfiguration else { throw HostError.invalid("Workspace storage is unavailable or locked by another instance.") }
         let backup = try ConfigurationReset.restore(snapshot, directory: directory)
+        Diagnostics.shared.record(.settingsRestored)
         refreshConfiguration()
         return backup
     }
@@ -328,6 +360,7 @@ final class AppState: ObservableObject {
         IconPreference.removeLegacySelection(defaults: defaults)
         applyAppearance()
         Diagnostics.shared.prune()
+        Diagnostics.shared.updateDetectionPolicy()
     }
     func persistChecked(_ new: Workspace) throws {
         guard storageLock != nil, !loadFailed else { throw HostError.invalid("Host storage is unavailable. Back up and repair hosts.json before saving.") }
@@ -401,7 +434,7 @@ final class AppState: ObservableObject {
         try PrivateFile.write(JSONEncoder().encode(list),to:url)
         snippets = list
     }
-    func saveSnippets(_ list:[Snippet]) { do {try saveSnippetsChecked(list)} catch {self.error=error.localizedDescription} }
+    func saveSnippets(_ list:[Snippet]) { do {try saveSnippetsChecked(list)} catch {Diagnostics.shared.record(.workspaceScriptFailed,.error);self.error=error.localizedDescription} }
     var hasWorkspaceBackup:Bool {FileManager.default.fileExists(atPath:directory.appendingPathComponent("hosts.previous.json").path)}
     var hasScriptBackup:Bool {FileManager.default.fileExists(atPath:directory.appendingPathComponent("snippets.previous.json").path)}
     func restorePrevious(scripts:Bool)throws {
@@ -418,6 +451,7 @@ final class AppState: ObservableObject {
         try PrivateFile.write(data,to:url)
         if let restoredHosts {workspace=restoredHosts;loadFailed=false;recordAddedOrder(restoredHosts)}
         if let restoredScripts {snippets=restoredScripts;snippetsLoadFailed=false}
+        Diagnostics.shared.record(.workspaceRestore)
     }
     var selectedSession: Session? { guard let p = panes.first(where:{$0.id == activePane}) else { return nil }; return p.sessions.first{$0.id == p.selected} }
     func open(_ host: PortlaneCore.Host? = nil, sftp: Bool = false, in paneID: UUID? = nil) {
@@ -433,9 +467,11 @@ final class AppState: ObservableObject {
         var updated = panes
         updated[i].sessions.append(session); updated[i].selected = session.id
         panes = updated; activePane = updated[i].id
+        Diagnostics.shared.record(.workspaceTabOpened, sessionID: session.id)
     }
     func reconnect(_ session:Session,in pane:UUID) {
         guard LocalVault.shared.unlocked else {return}
+        Diagnostics.shared.record(session.isSFTP ? .sftpReconnectRequested : .sshReconnectRequested,sessionID:session.id)
         if let files=session.files {
             guard files.reconnectAvailable else{return}
             if files.previousConnectionClosing {self.error="The previous SFTP connection is closing. Try reconnecting again.";return}
@@ -488,6 +524,7 @@ final class AppState: ObservableObject {
             let closing = updated.remove(at: i)
             for session in closing.sessions { observers.removeValue(forKey: session.id) }
             panes = updated
+            Diagnostics.shared.record(.workspacePaneClosed)
             if activePane == closing.id { activePane = updated.first?.id }
             for session in closing.sessions { stopSession(session) }
         }
@@ -502,12 +539,19 @@ final class AppState: ObservableObject {
         let session = updated[i].sessions.remove(at: j)
         updated[i].selected = selection
         observers.removeValue(forKey: id)
+        if WorkspaceCloseRequest.shouldRemoveEmptyPane(remainingTabs:updated[i].sessions.count,paneCount:updated.count) {
+            updated.remove(at: i)
+            if activePane == paneID { activePane = updated.first?.id }
+            Diagnostics.shared.record(.workspacePaneClosed)
+        }
         panes = updated
+        Diagnostics.shared.record(.workspaceTabClosed, sessionID: id)
         stopSession(session)
     }
     func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminalIfLoaded != nil && $0.terminalIfLoaded === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
     func closeSelected() { if let s = selectedSession,let p = activePane { requestClose(s,in:p) } }
     func split(sideBySide:Bool) {
+        Diagnostics.shared.record(.workspaceSplit)
         if panes.count == 2 { vertical = sideBySide; return }
         let selectedHost = selectedSession?.host; let host = selectedHost?.serial != nil ? nil : selectedHost; vertical = sideBySide; let p = Pane(); panes.append(p); activePane = p.id; open(host,in:p.id)
     }
@@ -537,7 +581,7 @@ final class AppState: ObservableObject {
                   transferring: session.files?.transferring ?? false)
         })
     }
-    func stopAll() { panes.flatMap(\.sessions).forEach{$0.stop()};Diagnostics.shared.record(.applicationStopped);_ = Diagnostics.shared.records(limit:1) }
+    func stopAll() { panes.flatMap(\.sessions).forEach{$0.stop()};Diagnostics.shared.record(.applicationStopped);Diagnostics.shared.endRun() }
 }
 
 // Start only after AppKit has installed the container and provided a nonzero viewport.

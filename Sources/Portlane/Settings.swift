@@ -443,7 +443,7 @@ struct SettingsView: View {
         case "Serial":
             SerialPreferences()
         case "Diagnostics":
-            DiagnosticsPreferences()
+            DiagnosticsPreferences(state:state)
         case "Security":
             Text("SSH Security").font(.headline)
             Text("Host-key verification is required. Forwarding is disabled unless explicitly enabled for SSH terminal sessions. Only use SSH configurations you trust.").foregroundStyle(.secondary)

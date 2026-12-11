@@ -44,7 +44,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             return .terminateCancel
         }
     }
-    func applicationWillTerminate(_ notification:Notification){state?.stopAll();LocalVault.shared.lock()}
+    func applicationWillTerminate(_ notification:Notification){state?.stopAll();LocalVault.shared.lock();Diagnostics.shared.flush()}
 }
 private struct PortlaneWorkspaceFocusKey: FocusedValueKey {
     typealias Value = Bool

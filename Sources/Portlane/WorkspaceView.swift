@@ -22,7 +22,8 @@ struct ToolButton: View {
     let symbol:InterfaceGlyph; let title:String; var color:Color = .secondary; var action:()->Void
     @State private var hover = false
     @Environment(\.isEnabled) private var enabled
-    var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:color).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled ? 1 : 0.42).contentShape(Rectangle()) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
+    var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:(!enabled && !light) ? InterfacePalette(light:false).gray(InterfacePalette.disabledDarkIcon) : color).frame(width:InterfaceGlyph.toolbarHitWidth,height:InterfaceGlyph.toolbarHitWidth).background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled || !light ? 1 : 0.42).contentShape(Rectangle()) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 private enum WorkspaceDialogRoute: String, Identifiable {
     case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, closeSession, notice
@@ -441,9 +442,6 @@ struct WorkspaceView: View {
             }
             ToolButton(symbol: .splitDown, title: "Split Top / Bottom", color: c.muted) {
                 state.activePane = p.id; state.split(sideBySide: false)
-            }
-            if state.panes.count > 1 {
-                ToolButton(symbol: .closePane, title: "Close Pane", color: c.muted) { state.requestClosePane(p.id) }
             }
         }.frame(maxWidth:.infinity).frame(height:32).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}.clipped()
     }

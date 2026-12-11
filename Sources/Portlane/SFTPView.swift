@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import Darwin
 import PortlaneCore
+import os
 
 extension Notification.Name {
     static let portlaneUpload = Notification.Name("com.portlane.sftp.upload")
@@ -67,6 +68,8 @@ final class FileWorkspace: ObservableObject {
     private let queue=DispatchQueue(label:"com.portlane.sftp",qos:.userInitiated)
     private var cancellation=TransferCancellation()
     @Published private var retiringProcess:Process?; private var process:Process?; private var broker:PasswordBroker?; private var client:SFTPClient?
+    private var diagnosticConnectionStart: TimeInterval?
+    private var diagnosticOperation: (id:UUID,start:TimeInterval,transfer:Bool)?
     private var generation=UUID(); private var stderrPipe:Pipe?; private var diagnostics=""
     init(host:PortlaneCore.Host,sessionID:UUID=UUID(),browserPreferences:FileBrowserPreferences?=nil,reconnecting:Bool=false){
         self.host=host;self.sessionID=sessionID;self.reconnecting=reconnecting
@@ -92,7 +95,7 @@ final class FileWorkspace: ObservableObject {
                 self.localLoading=false
                 switch result {
                 case .success(let rows):self.localPath=URL(fileURLWithPath:expanded).standardizedFileURL.path;self.local=rows
-                case .failure(let error):self.failure=error.localizedDescription
+                case .failure(let error):self.record(.sftpOperationFailed,.error);self.failure=error.localizedDescription
                 }
             }
         }
@@ -100,7 +103,7 @@ final class FileWorkspace: ObservableObject {
     private func rows(_ entries:[SFTPEntry])->[FileRow] {entries.map{FileRow(name:$0.name,size:$0.size,directory:$0.directory,regular:$0.regular,symlink:$0.symlink,modified:$0.modified,mode:$0.mode)}.sorted{($0.directory != $1.directory) ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending}}
     func startIfNeeded(){
         guard LocalVault.shared.unlocked,lifecycle.phase == .pending, lifecycle.begin() else{return}
-        unlockCancelled=false;record(.sftpStarted);cancellation=TransferCancellation()
+        unlockCancelled=false;diagnosticConnectionStart=ProcessInfo.processInfo.systemUptime;record(.sftpStarted);cancellation=TransferCancellation()
         let current=generation;busy=true;status="Connecting…";connectionFailure=nil;diagnostics=""
         let host=self.host
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
@@ -162,7 +165,6 @@ final class FileWorkspace: ObservableObject {
                     let detail=self.diagnostics
                     self.record(.sftpExited,p.terminationStatus == 0 ? .info:.error,code:Int(p.terminationStatus))
                     if failed,let event=DiagnosticEvent.sshError(detail){self.record(event,.error)}
-                    if interrupted{self.record(.sftpTransferFailed,.error)}
                     self.stop(failed:failed)
                     self.status=wasConnected ? "Disconnected (exit \(p.terminationStatus))" : "Connection Failed"
                     if failed || interrupted {
@@ -173,7 +175,7 @@ final class FileWorkspace: ObservableObject {
             try proc.run()
             let connection=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);client=connection
             queue.async{[weak self] in
-                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current,self.lifecycle.ready() else{return};self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.remotePath=path;self.remote=self.rows(entries);self.record(.sftpConnected);self.busy=false;self.status="Connected";self.remoteSelection=[]}}
+                do{try connection.initialize();let path=try connection.realpath(".");let entries=try connection.list(path);DispatchQueue.main.async{guard let self,self.generation==current,self.lifecycle.ready() else{return};self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.remotePath=path;self.remote=self.rows(entries);Diagnostics.shared.record(.sftpConnected,sessionID:self.sessionID,durationMS:self.diagnosticConnectionStart.map{Int((ProcessInfo.processInfo.systemUptime-$0)*1000)});self.busy=false;self.status="Connected";self.remoteSelection=[]}}
                 catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;if let event=DiagnosticEvent.sshError(detail){self.record(event,.error)};self.stop(failed:true);self.status="Connection Failed";self.record(.sftpFailed,.error);self.connectionFailure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
             }
         }catch{finishConnectionError(error)}
@@ -187,6 +189,10 @@ final class FileWorkspace: ObservableObject {
         }
     }
     func stop(failed:Bool=false){
+        if let op=diagnosticOperation {
+            Diagnostics.shared.record(op.transfer ? .sftpTransferFailed:.sftpOperationFailed,failed ? .error:.warning,sessionID:sessionID,operationID:op.id,durationMS:Int((ProcessInfo.processInfo.systemUptime-op.start)*1000))
+            diagnosticOperation=nil
+        }
         monitorSocket?.close();monitorSocket=nil;dismissTransferNotice()
         generation=UUID();cancellation.cancel();client?.invalidate();broker?.stop();broker=nil
         stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil
@@ -235,27 +241,33 @@ final class FileWorkspace: ObservableObject {
     }
     private func perform(_ label:String,transfer:Bool=false,notice:SFTPNoticeKind?=nil,_ operation:@escaping(SFTPClient,UUID)throws->Void){
         guard let connection=client,connected,!busy else{return}
-        if transfer{record(.sftpTransferStarted)}
+        let operationID=UUID(), started=ProcessInfo.processInfo.systemUptime
+        diagnosticOperation=(operationID,started,transfer)
+        let signposter=Diagnostics.shared.signposter
+        let interval=DiagnosticPreferences.enabled() && DiagnosticPreferences.performance() ? signposter.beginInterval("SFTP Operation",id:signposter.makeSignpostID()) : nil
+        Diagnostics.shared.record(transfer ? .sftpTransferStarted:.sftpOperationStarted,sessionID:sessionID,operationID:operationID)
         let current=generation;busy=true;transferring=transfer;transferDirection=transfer ? label : "";progress=0;transferText=label;bytesPerSecond=0;status=label;failure=nil;dismissTransferNotice()
         queue.async{[weak self] in
+            defer { if let interval { signposter.endInterval("SFTP Operation",interval) } }
             guard let self else{return}
             do{
                 try operation(connection,current)
                 DispatchQueue.main.async{
                     guard self.generation==current else{return}
-                    self.busy=false;self.transferring=false;self.status="Connected"
-                    if transfer{self.record(.sftpTransferCompleted);self.progress=1;self.transferText="Transfer complete"}
+                    self.diagnosticOperation=nil;self.busy=false;self.transferring=false;self.status="Connected"
+                    Diagnostics.shared.record(transfer ? .sftpTransferCompleted:.sftpOperationCompleted,sessionID:self.sessionID,operationID:operationID,durationMS:Int((ProcessInfo.processInfo.systemUptime-started)*1000))
+                    if transfer{self.progress=1;self.transferText="Transfer complete"}
                     if let notice{self.showNotice(notice)}
                 }
             }catch{
                 DispatchQueue.main.async{
                     guard self.generation==current else{return}
-                    self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription
+                    self.diagnosticOperation=nil;self.busy=false;self.transferring=false;self.status="Connected";self.transferText=error.localizedDescription
                     if case SFTPError.cancelled = error {
-                        self.record(.sftpTransferCancelled,.warning)
+                        Diagnostics.shared.record(.sftpTransferCancelled,.info,sessionID:self.sessionID,operationID:operationID,durationMS:Int((ProcessInfo.processInfo.systemUptime-started)*1000))
                         self.showNotice(.cancelled,detail:"Transfer cancelled. Completed files may remain. For uploads, enable Hidden Files in the Remote pane to check for partial files named .portlane-<UUID>.part before retrying.")
                     }else{
-                        self.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error)
+                        Diagnostics.shared.record(transfer ? .sftpTransferFailed:.sftpOperationFailed,.error,code:DiagnosticErrorCode.sftp(error),sessionID:self.sessionID,operationID:operationID,durationMS:Int((ProcessInfo.processInfo.systemUptime-started)*1000))
                         if case SFTPError.protocolError = error {
                             self.stop(failed:true);self.status="Disconnected · SFTP Error";self.connectionFailure=error.localizedDescription+(transfer ? "\n"+Self.interruptedTransferNotice:"")
                         }else{self.failure=error.localizedDescription}

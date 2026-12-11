@@ -25,6 +25,10 @@ public struct InterfacePalette: Equatable {
         let luminance = 0.2126 * linear(channels[0]) + 0.7152 * linear(channels[1]) + 0.0722 * linear(channels[2])
         return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? 0 : 1
     }
+    public static let disabledDarkButtonText = 0.64
+    public static let disabledDarkButtonFill = 0.188
+    public static let disabledDarkIcon = 0.52
+    public static let disabledDarkAccentOpacity = 0.14
     public static let fieldBorderOpacity = 0.18
     public static let buttonFillOpacity = 0.065
     public static let buttonBorderOpacity = 0.13

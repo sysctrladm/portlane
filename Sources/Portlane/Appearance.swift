@@ -20,10 +20,10 @@ struct PortlaneButtonStyle: ButtonStyle {
         let ink = palette.gray(palette.neutralInk)
         return configuration.label.font(.system(size: 12, weight: .medium)).lineLimit(1)
             .padding(.horizontal, 10).frame(minWidth: minWidth).frame(height: height)
-            .modifier(PortlaneActionForeground(accent: accent))
-            .background(accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? ink.opacity(configuration.isPressed ? 0.18 : InterfacePalette.buttonFillOpacity), in: RoundedRectangle(cornerRadius: 5))
+            .modifier(PortlaneActionForeground(accent: accent, disabledDark: !enabled && !light))
+            .background(!enabled && !light ? (accent.map { $0.opacity(InterfacePalette.disabledDarkAccentOpacity) } ?? palette.gray(InterfacePalette.disabledDarkButtonFill)) : (accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? ink.opacity(configuration.isPressed ? 0.18 : InterfacePalette.buttonFillOpacity)), in: RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(ink.opacity(InterfacePalette.buttonBorderOpacity), lineWidth: 1))
-            .opacity(enabled ? 1 : 0.42)
+            .opacity(enabled || !light ? 1 : 0.42)
     }
 }
 private struct PortlanePrimaryAction: ViewModifier {
@@ -43,8 +43,10 @@ extension View {
 }
 private struct PortlaneActionForeground: ViewModifier {
     let accent: SwiftUI.Color?
+    let disabledDark: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if accent != nil { content.foregroundStyle(SwiftUI.Color.black.opacity(0.88)) }
+        if disabledDark { content.foregroundStyle(InterfacePalette(light:false).gray(InterfacePalette.disabledDarkButtonText)) }
+        else if accent != nil { content.foregroundStyle(SwiftUI.Color.black.opacity(0.88)) }
         else { content }
     }
 }

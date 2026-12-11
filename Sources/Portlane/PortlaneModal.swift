@@ -107,6 +107,10 @@ private final class DialogSurface: NSView {
     private let confirm: NSButton
     private var unlockEnabledTitle: NSAttributedString?
     private var disabledUnlockLabel: NSTextField?
+    private var confirmFill: CGColor?
+    private var cancelEnabledTitle: NSAttributedString?
+    private var disabledCancelLabel: NSTextField?
+    private var cancelFill: CGColor?
     private let cancel: NSButton?
     private let destructive: Bool
     private let submit: ([String]) throws -> Void
@@ -206,7 +210,8 @@ private final class DialogSurface: NSView {
             fieldSurface.addSubview(button); fingerprint = button
         }
         configure(confirm, fill: nativeColor(destructive ? PortlaneDialogMetrics.destructiveHex : accent), foreground: NSColor.black.withAlphaComponent(0.88), selector: #selector(accept(_:)))
-        if compactUnlock || authenticationCard {
+        confirmFill=confirm.layer?.backgroundColor
+        if compactUnlock || authenticationCard || !light {
             // Fade only the background, not the label. AppKit also dims disabled
             // button cells, so draw the disabled title as a separate label.
             unlockEnabledTitle = confirm.attributedTitle
@@ -214,7 +219,7 @@ private final class DialogSurface: NSView {
             let label = NSTextField(labelWithString: action)
             label.font = .systemFont(ofSize: 12, weight: .medium)
             label.alignment = .center
-            label.textColor = palette.nativeGray(palette.disabledUnlockInk(accentRGB: UInt32(accent, radix: 16) ?? 0x54DFBB))
+            label.textColor = palette.nativeGray(light ? palette.disabledUnlockInk(accentRGB: UInt32(accent, radix: 16) ?? 0x54DFBB) : InterfacePalette.disabledDarkButtonText)
             label.setAccessibilityElement(false)
             label.isHidden = true
             surface.addSubview(label)
@@ -223,6 +228,14 @@ private final class DialogSurface: NSView {
         if let cancel {
             configure(cancel, fill: palette.nativeGray(palette.neutralInk).withAlphaComponent(InterfacePalette.buttonFillOpacity), foreground: palette.nativeGray(palette.text), selector: #selector(reject(_:)))
             cancel.keyEquivalent = "\u{1b}"
+            if !light {
+                cancelEnabledTitle=cancel.attributedTitle;cancelFill=cancel.layer?.backgroundColor
+                cancel.setAccessibilityLabel(cancel.title)
+                let label=NSTextField(labelWithString:cancel.title)
+                label.font = .systemFont(ofSize:12,weight:.medium);label.alignment = .center
+                label.textColor=palette.nativeGray(InterfacePalette.disabledDarkButtonText)
+                label.setAccessibilityElement(false);label.isHidden=true;surface.addSubview(label);disabledCancelLabel=label
+            }
         } else { confirm.keyEquivalent = "\u{1b}" }
         if !destructive && inputs.isEmpty { confirm.keyEquivalent = "\r" }
         if destructive && inputs.isEmpty && cancel != nil {
@@ -320,6 +333,10 @@ private final class DialogSurface: NSView {
         }
         let cancelWidth = authenticationCard ? buttonWidth : minimum
         cancel?.frame = NSRect(x: confirm.frame.minX - PortlaneDialogMetrics.actionGap - cancelWidth, y: y, width: cancelWidth, height: FormMetrics.height)
+        if let cancel,let label=disabledCancelLabel {
+            let h=label.intrinsicContentSize.height
+            label.frame=NSRect(x:cancel.frame.minX,y:cancel.frame.midY-h/2,width:cancel.frame.width,height:h)
+        }
         let height = y + FormMetrics.height + padding
         let previous = panel.frame
         panel.setContentSize(NSSize(width: width, height: height))
@@ -362,7 +379,15 @@ private final class DialogSurface: NSView {
         cancel?.isEnabled = !busy && !finished
         fingerprint?.isEnabled = !busy && !finished
         eyes.forEach{$0.isEnabled = !busy && !finished}
-        confirm.alphaValue = confirm.isEnabled ? 1 : 0.5
+        confirm.alphaValue = confirm.isEnabled || !light ? 1 : 0.5
+        if !light {
+            confirm.layer?.backgroundColor=confirm.isEnabled ? confirmFill : palette.nativeGray(InterfacePalette.disabledDarkButtonFill).cgColor
+            if let cancel,let title=cancelEnabledTitle,let label=disabledCancelLabel {
+                cancel.attributedTitle=cancel.isEnabled ? title : NSAttributedString(string:"")
+                cancel.layer?.backgroundColor=cancel.isEnabled ? cancelFill : palette.nativeGray(InterfacePalette.disabledDarkButtonFill).cgColor
+                label.isHidden=cancel.isEnabled
+            }
+        }
         if let title = unlockEnabledTitle, let label = disabledUnlockLabel {
             let enabled = confirm.isEnabled
             confirm.attributedTitle = enabled ? title : NSAttributedString(string: "")

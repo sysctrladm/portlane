@@ -76,15 +76,15 @@ import PortlaneCore
                 let result = Result {try work()}
                 DispatchQueue.main.async {
                     defer {busy=false}
-                    do {try result.get()()} catch {problem=error.localizedDescription;focus=0}
+                    do {try result.get()()} catch {Diagnostics.shared.record(creating ? .vaultCreateFailed : .vaultUnlockFailed,.warning);problem=error.localizedDescription;focus=0}
                 }
             }
-        } catch {problem=error.localizedDescription}
+        } catch {Diagnostics.shared.record(creating ? .vaultCreateFailed : .vaultUnlockFailed,.warning);problem=error.localizedDescription}
     }
     private func touchID() {
         guard !busy,!creating else {return}
         busy=true;problem=nil;showPassword=false
         defer {busy=false}
-        do {try vault.unlockBiometric()} catch {problem="Touch ID did not unlock the vault. Use your Master Password or try again.";focus=0}
+        do {try vault.unlockBiometric()} catch {Diagnostics.shared.record(.vaultTouchIDFailed,.warning);problem="Touch ID did not unlock the vault. Use your Master Password or try again.";focus=0}
     }
 }

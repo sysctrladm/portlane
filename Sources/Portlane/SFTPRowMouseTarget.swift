@@ -98,6 +98,7 @@ struct SFTPFileTable: NSViewRepresentable {
             guard !updating, !parent.disabled, let table = notification.object as? NSTableView else { return }
             let ids = Set(table.selectedRowIndexes.compactMap { parent.entries.indices.contains($0) ? parent.entries[$0].id : nil })
             parent.select(ids)
+            Diagnostics.shared.record(.uiSelectionChanged,.debug,code:table.selectedRowIndexes.count,selectedRow:table.selectedRow)
         }
         @objc func doubleClick(_ sender: NSTableView) {
             guard !parent.disabled, parent.entries.indices.contains(sender.clickedRow) else { return }
@@ -141,7 +142,11 @@ private final class MenuAction: NSObject {
 final class FileTableView: NSTableView {
     var contextMenuProvider: ((Int) -> NSMenu?)?
     var onActivate: (() -> Void)?
-    override func mouseDown(with event: NSEvent) { onActivate?(); super.mouseDown(with:event) }
+    override func mouseDown(with event: NSEvent) {
+        let hit=row(at:convert(event.locationInWindow,from:nil)), start=ProcessInfo.processInfo.systemUptime
+        onActivate?(); super.mouseDown(with:event)
+        if hit >= 0 { Diagnostics.shared.record(.uiRowClicked,.debug,code:hit,durationMS:Int((ProcessInfo.processInfo.systemUptime-start)*1000),selectedRow:selectedRow) }
+    }
     override func menu(for event: NSEvent) -> NSMenu? {
         guard isEnabled else { return nil }
         guard let hit = selectContextRow(at:convert(event.locationInWindow,from:nil)) else { return nil }
@@ -154,6 +159,10 @@ final class FileTableView: NSTableView {
         guard hit >= 0, hit < numberOfRows else { return nil }
         onActivate?()
         if !selectedRowIndexes.contains(hit) { selectRowIndexes(IndexSet(integer:hit),byExtendingSelection:false) }
+        if window != nil {
+            Diagnostics.shared.record(.uiContextRow,.debug,code:hit,selectedRow:selectedRow)
+            if !selectedRowIndexes.contains(hit) { Diagnostics.shared.record(.uiSelectionMismatch,.warning,code:hit,selectedRow:selectedRow) }
+        }
         return hit
     }
     @MainActor static func selectionSelfTest() throws {

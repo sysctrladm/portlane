@@ -15,7 +15,7 @@ public enum ConfigurationReset {
         "terminalPaddingX", "terminalPaddingY", ScrollbackPreference.storageKey,
         "sftpLocalDirectory", "sftpMaxDownloadGiB", SFTPTransferDisplay.storageKey, "sftpHidden", "serialDefaults",
         ConfirmationPreferences.quitKey, ConfirmationPreferences.closeKey, "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding",
-        ShortcutPreferences.storageKey, "diagnosticEnabled", "diagnosticLevel", "diagnosticRetentionDays"
+        ShortcutPreferences.storageKey, "diagnosticEnabled", "diagnosticLevel", "diagnosticRetentionDays", DiagnosticPreferences.performanceKey, DiagnosticPreferences.terminationKey
     ]
 
     /// Back up only the resettable preferences before changing any of them.
@@ -98,6 +98,17 @@ public enum ConfigurationReset {
         IconPreference.removeLegacySelection(defaults: defaults)
         return backup
     }
+    /// Read-only validation; never returns preference values or their names.
+    public static func invalidPreferenceCount(defaults: UserDefaults = .standard) -> Int {
+        keys.reduce(0) { count,key in
+            guard let value=defaults.object(forKey:key) else {return count}
+            return count + ((try? validate(key,value)) == nil ? 1 : 0)
+        }
+    }
+    public static func shortcutsValid(defaults: UserDefaults = .standard) -> Bool {
+        guard let value=defaults.object(forKey:ShortcutPreferences.storageKey) else {return true}
+        return (try? validate(ShortcutPreferences.storageKey,value)) != nil
+    }
     private static func number(_ value: Any?) -> Double? {
         guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
         return n.doubleValue
@@ -117,7 +128,7 @@ public enum ConfigurationReset {
             let s = try text(); guard choices.contains(s) else { throw invalid }; return s
         }
         switch key {
-        case "sidebarVisible", "scriptsPanelExpanded", "lightTheme", "sftpHidden", ConfirmationPreferences.quitKey, ConfirmationPreferences.closeKey, "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding", "diagnosticEnabled":
+        case "sidebarVisible", "scriptsPanelExpanded", "lightTheme", "sftpHidden", ConfirmationPreferences.quitKey, ConfirmationPreferences.closeKey, "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding", "diagnosticEnabled", DiagnosticPreferences.performanceKey, DiagnosticPreferences.terminationKey:
             guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { throw invalid }; return n.boolValue
         case "sidebarWidth": return try bounded(175...420)
         case "scriptsPanelFraction": return try bounded(ScriptsPanelLayout.minimumFraction...ScriptsPanelLayout.maximumFraction)

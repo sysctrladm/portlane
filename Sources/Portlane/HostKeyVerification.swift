@@ -86,7 +86,7 @@ enum HostKeyVerification {
     // nor append to an app-owned active chunk. Publish a private standalone event.
     private static func record(_ event:DiagnosticEvent,_ level:LogLevel) {
         let defaults=UserDefaults.standard
-        guard defaults.bool(forKey:"diagnosticEnabled"),level.rawValue <= (defaults.object(forKey:"diagnosticLevel") as? Int ?? LogLevel.debug.rawValue) else{return}
+        guard DiagnosticPreferences.enabled(defaults),level.rawValue <= DiagnosticPreferences.level(defaults).rawValue else{return}
         do {
             let dir=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane/Diagnostics",isDirectory:true)
             try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
