@@ -97,16 +97,22 @@ struct WorkspaceView: View {
                     if state.selectedSession?.isSFTP != true { composerView }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
-            HStack(spacing:WorkspaceToolbarLayout.actionGap) {
-                ToolButton(symbol:.settings,title:shortcutHint("Settings", .settings),color:c.muted) {
-                    SettingsWindowController.shared.show(state: state)
+            HStack(spacing:0) {
+                HStack(spacing:0) {
+                    ToolButton(symbol:.settings,title:shortcutHint("Settings", .settings),color:c.muted) {
+                        SettingsWindowController.shared.show(state: state)
+                    }
+                    Color.clear.frame(width:WorkspaceToolbarLayout.actionGap,height:1)
+                    ToolButton(symbol:.lock,title:shortcutHint("Lock Credential Vault", .lockVault),color:c.muted){LocalVault.shared.lock()}
+                    Rectangle().fill(c.border).frame(width:1,height:16)
+                        .frame(width:WorkspaceToolbarLayout.footerActionDividerSlot)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
                 }
-                ToolButton(symbol:.lock,title:shortcutHint("Lock Credential Vault", .lockVault),color:c.muted){LocalVault.shared.lock()}
-                Rectangle().fill(c.border).frame(width:1,height:16).padding(.horizontal, WorkspaceToolbarLayout.dividerGap - WorkspaceToolbarLayout.actionGap)
-                ToolButton(symbol:.sidebar,title:shortcutHint(sidebar ? "Hide Sidebar" : "Show Sidebar", .sidebar),color:c.muted){sidebar.toggle()}
-                Spacer(minLength:4)
+                Spacer(minLength:WorkspaceToolbarLayout.actionGap)
                 if let session = state.selectedSession, session.host != nil {
                     SessionFooterStatus(session:session,c:c,metrics:session.metrics).id(session.id)
+                        .padding(.trailing, WorkspaceToolbarLayout.footerStatusOpticalInset)
                 }
             }.padding(.horizontal, WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.footerHeight).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
         }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
@@ -672,12 +678,12 @@ private struct SessionFooterStatus: View {
     private var showStatistics: Bool { session.footerPhase == .connected && !session.isSerial }
     private func metric(_ name: String, _ value: Int?) -> some View {
         Text(name + " " + (value.map { "\($0)%" } ?? "—"))
-            .monospacedDigit().frame(width: name == "Disk" ? 54 : 51, alignment: .trailing)
+            .monospacedDigit().fixedSize(horizontal: true, vertical: false)
     }
     var body: some View {
-        HStack(spacing:WorkspaceToolbarLayout.actionGap) {
+        HStack(spacing:WorkspaceToolbarLayout.footerStatusGap) {
             if showStatistics {
-                HStack(spacing:4) {
+                HStack(spacing:WorkspaceToolbarLayout.footerStatusGap) {
                     metric("CPU", statistics.cpu); Text("·")
                     metric("Mem", statistics.memory); Text("·")
                     metric("Disk", statistics.disk)
@@ -690,7 +696,8 @@ private struct SessionFooterStatus: View {
                         .monospacedDigit().fixedSize()
                 }.help("Connected duration")
             }
-            PortlaneStatusIndicator(color: statusColor, diameter: InterfaceGlyph.connectionStatusDiameter, canvasAlignment: .trailing)
+            Circle().fill(statusColor)
+                .frame(width: InterfaceGlyph.connectionStatusDiameter, height: InterfaceGlyph.connectionStatusDiameter)
                 .accessibilityLabel(session.footerPhase.title)
                 .help("\(session.footerIdentity) · \(session.footerPhase.title)")
         }.font(.system(size:10)).foregroundStyle(c.muted).lineLimit(1)

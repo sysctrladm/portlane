@@ -518,3 +518,8 @@ Local verification: Linux Swift core suite executed 272 tests (269 passed, 3 ski
 
 ## v0.2.57 — Restore original connection status dot
 - Verify the footer connection dot has its original 6-point diameter in every connection state and both themes. It is vertically centered and aligned to the trailing edge of the shared 16-point canvas inside the existing 28-point slot, retaining the 8-point toolbar inset and 28-point footer height. Verify no change to diagnostic live indicator, toolbar icon geometry, metrics, timer, colors or tooltips. Native macOS visual verification remains required.
+
+## v0.2.58 — Footer spacing
+- Verify Settings, Lock and Sidebar action centers are 32 points apart, with the divider centered inside the existing 4-point gap and no extra separator padding. Keep 16-point icons, 28-point hit targets and 28-point footer height.
+- Verify CPU, memory, disk, separators, timer and 6-point passive status dot use 8-point gaps between their layout bounds. Metric text uses intrinsic width; the timer keeps monospaced digits. Check 0%, 100%, unavailable samples, serial sessions, disconnected/reconnecting sessions, tab switching and both themes.
+- Verify the 8-point outer toolbar padding plus 6-point optical inset at the right matches the left icon canvas edge. The dot has no button-sized frame; its tooltip and accessibility label remain. The diagnostic indicator remains unchanged. Check the minimum window width and long session durations. Actual glyph ink margins and native interaction require macOS verification.

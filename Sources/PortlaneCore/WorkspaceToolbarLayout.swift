@@ -11,6 +11,12 @@ public enum WorkspaceToolbarLayout {
     public static let dividerGap: CGFloat = 8
     public static let rowHeight: CGFloat = 28
     public static let footerHeight: CGFloat = 28
+    // The separator occupies the existing action gap, not an extra control slot.
+    public static let footerActionDividerSlot: CGFloat = actionGap
+    public static let footerStatusGap: CGFloat = 8
+    // Match the trailing dot edge to the leading action canvas edge without
+    // putting a passive status dot in a button-sized frame.
+    public static let footerStatusOpticalInset: CGFloat = InterfaceGlyph.controlInset
     public static let nestingIndent: CGFloat = 16
     public static let fileRowHeight: CGFloat = 27
     public static let fileColumnHeaderHeight: CGFloat = 24

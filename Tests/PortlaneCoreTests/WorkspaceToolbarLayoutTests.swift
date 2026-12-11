@@ -25,6 +25,16 @@ final class WorkspaceToolbarLayoutTests: XCTestCase {
         XCTAssertEqual(WorkspaceToolbarLayout.footerHeight, 28)
         XCTAssertEqual(WorkspaceToolbarLayout.headerHeight, 32)
     }
+    func testFooterSpacingAndPassiveStatusGeometry() {
+        XCTAssertEqual(WorkspaceToolbarLayout.footerActionDividerSlot, WorkspaceToolbarLayout.actionGap)
+        XCTAssertEqual(InterfaceGlyph.toolbarHitWidth + WorkspaceToolbarLayout.footerActionDividerSlot, 32)
+        XCTAssertEqual(WorkspaceToolbarLayout.footerStatusGap, 8)
+        XCTAssertEqual(InterfaceGlyph.connectionStatusDiameter, 6)
+        XCTAssertEqual(WorkspaceToolbarLayout.footerStatusOpticalInset, 6)
+        XCTAssertEqual(WorkspaceToolbarLayout.toolbarInset + WorkspaceToolbarLayout.footerStatusOpticalInset,
+                       WorkspaceToolbarLayout.toolbarInset + InterfaceGlyph.controlInset)
+        XCTAssertEqual(WorkspaceToolbarLayout.footerHeight, 28)
+    }
     func testNonFiniteWidthsUseSafeLayout() {
         XCTAssertFalse(WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: .nan))
         XCTAssertFalse(WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: .infinity))
