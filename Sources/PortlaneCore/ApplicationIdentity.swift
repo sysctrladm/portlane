@@ -10,7 +10,7 @@ public enum ApplicationIdentity {
     /// intentionally aren't part of configuration reset/export.
     public static let migratedKeys = Set(ConfigurationReset.keys + [
         WorkspaceWindowLayout.storageKey, "hostAddedOrder", "folderAddedOrder", "lastOpened",
-        "vaultLockMinutes", VaultAutoLockPreference.key, "vaultLockSleep", "vaultLockScreen",
+        "vaultLockMinutes", VaultAutoLockPreference.masterKey, VaultAutoLockPreference.key, "vaultLockSleep", "vaultLockScreen",
         "deleteHostCredentials"
     ])
 

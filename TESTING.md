@@ -1,3 +1,16 @@
+# Portlane v0.2.64 acceptance (build 76)
+
+- On a fresh installation, create and unlock the vault. In Settings → Credential Vault, verify the section is titled Auto Lock and Enable Auto Lock is unchecked. Both dependent controls must be disabled, with their saved values visible. Relaunch and confirm the master checkbox stays unchecked. Manual lock and authentication at launch still work.
+- Upgrade from v0.2.63 with each previous combination of Mac lock and inactivity timeout. Confirm the effective protection is preserved and the master switch reflects whether either trigger was previously active. An existing vault with no stored Mac-lock choice retains its former default. Toggle the master off, verify neither automatic trigger locks the vault, then enable it and verify both saved choices are restored. Check Never, manual locking, settings reset, backup/restore, and application identity migration. Do not change the vault files or encryption.
+- In a connected SSH terminal with ordinary shell mouse mode, verify right-click, Control-click and trackpad secondary-click show a native Copy / Paste / Select All menu. Copy must be disabled without selection; Paste must be disabled when disconnected or when there is no text on the clipboard. Test single-line and multiline paste with confirmation on and off; no paste may bypass the existing vault/clipboard checks. Test Copy and Select All and keyboard shortcuts independently.
+- With several screens of terminal output, begin a selection and drag beyond the top and bottom of the viewport. Hold the pointer stationary outside the edge: the viewport should continue moving and selection should extend. Move back inside, release the button, switch tabs, close the pane, lock the vault, and deactivate the app: scrolling must stop. Check scrollback limits, narrow split panes, padding, wrapped lines, normal trackpad scrolling and text copying. Test both local shells and SSH/serial terminals.
+- Run a full-screen mouse-aware remote application (e.g. vim with mouse enabled) and verify mouse events still go to the program instead of a Portlane context menu or selection timer. Confirm normal local selection and the menu resume after leaving the program. This change does not alter SwiftTerm's reporting rules.
+- Native macOS build, menu routing and actual selection behavior remain pending. The exact pinned SwiftTerm source could not be fetched in the Linux authoring environment; current public documentation was used as a reference, not proof of the pinned API. Native CI must compile before packaging, and manual GUI acceptance is required.
+
+Linux verification: 294 core tests executed (291 passed, 3 skipped, 0 failures); 18 stability and 10 Lucide fixture tests passed. Swift application syntax parsing passed. The Linux package does not compile the AppKit application target. Dependency and installer inputs are unchanged.
+
+---
+
 # Portlane 0.2.51 testing
 
 ## Current release acceptance (build 63)

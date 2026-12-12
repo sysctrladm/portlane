@@ -36,7 +36,7 @@ final class LocalVault: ObservableObject {
         created=Self.pathMayExist(file) || Self.pathMayExist(backup) || Self.pathMayExist(marker)
         recoveryPending=FileManager.default.fileExists(atPath:marker.path)
         if let e=try? Self.read(file) {biometricEnabled=e.biometric != nil}
-        VaultAutoLockPreference.migrate()
+        VaultAutoLockPreference.migrate(existingVault: created)
         let timer = Timer(timeInterval:1,repeats:true){[weak self] _ in self?.checkTimeout()}
         RunLoop.main.add(timer,forMode:.common)
         RunLoop.main.add(timer,forMode:.modalPanel)
@@ -63,7 +63,7 @@ final class LocalVault: ObservableObject {
             return event
         }
         observers.append(DistributedNotificationCenter.default().addObserver(forName:Notification.Name("com.apple.screenIsLocked"),object:nil,queue:.main){[weak self] _ in
-            if VaultAutoLockPreference.enabled(), self?.unlocked == true {Diagnostics.shared.record(.vaultMacLock);self?.lock()}
+            if VaultAutoLockPreference.shouldLockWithMac(), self?.unlocked == true {Diagnostics.shared.record(.vaultMacLock);self?.lock()}
         })
     }
     private static func pathMayExist(_ url:URL) -> Bool {
@@ -112,7 +112,7 @@ final class LocalVault: ObservableObject {
         envelope=e;key=k;records=r;created=true;unlocked=true;biometricEnabled=e.biometric != nil;epoch=UUID();touch()
     }
     private func touch(){lastUse=ProcessInfo.processInfo.systemUptime}
-    private func checkTimeout(){let minutes=UserDefaults.standard.integer(forKey:"vaultLockMinutes");if unlocked,VaultAutoLockPreference.expired(minutes:minutes,lastInteraction:lastUse,now:ProcessInfo.processInfo.systemUptime){Diagnostics.shared.record(.vaultInactivityLock);lock()}}
+    private func checkTimeout(){if unlocked,VaultAutoLockPreference.shouldLockForInactivity(lastInteraction:lastUse,now:ProcessInfo.processInfo.systemUptime){Diagnostics.shared.record(.vaultInactivityLock);lock()}}
     func lock(){let wasUnlocked=unlocked;Credentials.clearStaged();key=nil;envelope=nil;records.removeAll();epoch=UUID();unlocked=false;if wasUnlocked {Diagnostics.shared.record(.vaultLocked);NotificationCenter.default.post(name:Self.didLock,object:nil)}}
     func has(_ account:String)->Bool {checkTimeout();return unlocked && records[account] != nil}
     func mayHave(_ account:String)->Bool {checkTimeout();return created && (!unlocked || records[account] != nil)}
@@ -288,6 +288,7 @@ final class LocalVault: ObservableObject {
 
 @MainActor struct VaultPreferences:View {
     @ObservedObject private var vault=LocalVault.shared
+    @AppStorage(VaultAutoLockPreference.masterKey) private var autoLock=false
     @AppStorage("vaultLockMinutes") private var minutes=0
     @AppStorage(VaultAutoLockPreference.key) private var lockMac=true
     @AppStorage("deleteHostCredentials") private var remove=true
@@ -313,10 +314,7 @@ final class LocalVault: ObservableObject {
         }
         Text("Use your fingerprint to unlock the vault instead of entering the master password.")
             .font(.caption).foregroundStyle(.secondary).padding(.leading,FormMetrics.checkboxSize+FormMetrics.checkboxSpacing)
-        PortlaneSurfaceDivider();Text("Auto-Lock").font(.headline)
-        FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
-        Toggle("Lock When Mac Is Locked",isOn:$lockMac).toggleStyle(PortlaneCheckboxStyle())
-        Text("Never disables inactivity locking only. Manual locking, Mac locking (if enabled), and authentication at launch still apply.").font(.caption).foregroundStyle(.secondary)
+        PortlaneSurfaceDivider();autoLockSettings
         PortlaneSurfaceDivider();Text("Credentials").font(.headline)
         Toggle("Remove Credentials When Deleting Hosts",isOn:$remove).toggleStyle(PortlaneCheckboxStyle())
         Text("Passwords are saved or updated only after successful direct SSH password authentication. Other authentication responses are never saved.").font(.caption).foregroundStyle(.secondary)
@@ -339,6 +337,15 @@ final class LocalVault: ObservableObject {
             }
         }}.portlanePrimaryAction(destructive:true).disabled(!vault.created)
         PortlaneSurfaceDivider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}
+    }
+    @ViewBuilder private var autoLockSettings:some View {
+        Text("Auto Lock").font(.headline)
+        Toggle("Enable Auto Lock",isOn:$autoLock).toggleStyle(PortlaneCheckboxStyle())
+        VStack(alignment:.leading,spacing:12) {
+            FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
+            Toggle("Lock When Mac Is Locked",isOn:$lockMac).toggleStyle(PortlaneCheckboxStyle())
+        }.padding(.leading,FormMetrics.checkboxSize+FormMetrics.checkboxSpacing).disabled(!autoLock)
+        Text("Manual locking and authentication at launch remain available. Never disables inactivity locking only.").font(.caption).foregroundStyle(.secondary)
     }
     // Let the SwiftUI button/binding transaction finish before entering an AppKit modal loop.
     private func perform(_ operation:@escaping ()throws->Void){

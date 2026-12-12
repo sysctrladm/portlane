@@ -23,6 +23,46 @@ final class VaultAutoLockPreferenceTests: XCTestCase {
         VaultAutoLockPreference.migrate(defaults:d)
         XCTAssertFalse(VaultAutoLockPreference.enabled(defaults:d))
     }
+    func testFreshInstallDefaultsOffAndRemainsOffAfterVaultCreation() {
+        let name = "Portlane.VaultLock.Test." + UUID().uuidString
+        let d = UserDefaults(suiteName: name)!
+        defer { d.removePersistentDomain(forName: name) }
+        VaultAutoLockPreference.migrate(defaults: d)
+        XCTAssertFalse(VaultAutoLockPreference.autoLockEnabled(defaults: d))
+        XCTAssertTrue(VaultAutoLockPreference.enabled(defaults: d))
+        VaultAutoLockPreference.migrate(defaults: d, existingVault: true)
+        XCTAssertFalse(VaultAutoLockPreference.shouldLockWithMac(defaults: d))
+    }
+    func testExistingVaultAndTimeoutChoicesMigrateWithoutWeakeningProtection() {
+        let name = "Portlane.VaultLock.Test." + UUID().uuidString
+        let d = UserDefaults(suiteName: name)!
+        defer { d.removePersistentDomain(forName: name) }
+        VaultAutoLockPreference.migrate(defaults: d, existingVault: true)
+        XCTAssertTrue(VaultAutoLockPreference.shouldLockWithMac(defaults: d))
+        d.removeObject(forKey: VaultAutoLockPreference.masterKey)
+        d.set(false, forKey: VaultAutoLockPreference.key)
+        d.set(5, forKey: "vaultLockMinutes")
+        VaultAutoLockPreference.migrate(defaults: d, existingVault: true)
+        XCTAssertTrue(VaultAutoLockPreference.autoLockEnabled(defaults: d))
+        XCTAssertFalse(VaultAutoLockPreference.shouldLockWithMac(defaults: d))
+        XCTAssertTrue(VaultAutoLockPreference.shouldLockForInactivity(defaults: d, lastInteraction: 10, now: 310))
+    }
+    func testMasterSwitchGatesBothTriggersWithoutLosingChoices() {
+        let name = "Portlane.VaultLock.Test." + UUID().uuidString
+        let d = UserDefaults(suiteName: name)!
+        defer { d.removePersistentDomain(forName: name) }
+        d.set(false, forKey: VaultAutoLockPreference.masterKey)
+        d.set(true, forKey: VaultAutoLockPreference.key)
+        d.set(5, forKey: "vaultLockMinutes")
+        VaultAutoLockPreference.migrate(defaults: d, existingVault: true)
+        XCTAssertFalse(VaultAutoLockPreference.shouldLockWithMac(defaults: d))
+        XCTAssertFalse(VaultAutoLockPreference.shouldLockForInactivity(defaults: d, lastInteraction: 10, now: 310))
+        XCTAssertEqual(d.integer(forKey: "vaultLockMinutes"), 5)
+        XCTAssertTrue(VaultAutoLockPreference.enabled(defaults: d))
+        d.set(true, forKey: VaultAutoLockPreference.masterKey)
+        XCTAssertTrue(VaultAutoLockPreference.shouldLockWithMac(defaults: d))
+        XCTAssertTrue(VaultAutoLockPreference.shouldLockForInactivity(defaults: d, lastInteraction: 10, now: 310))
+    }
     func testInactivityBoundaryAndNever() {
         XCTAssertFalse(VaultAutoLockPreference.expired(minutes:5,lastInteraction:10,now:309.99))
         XCTAssertTrue(VaultAutoLockPreference.expired(minutes:5,lastInteraction:10,now:310))
