@@ -540,8 +540,10 @@ struct FolderRow<Content: View>: View {
 struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
-    private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.lifecycle.phase == .failed}){return c.red};return c.muted}
-    var body:some View{HStack(spacing:WorkspaceToolbarLayout.labelGap){PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,WorkspaceToolbarLayout.treeLeadingInset(depth:depth)).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.rowHeight).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit"){state.editing=host};Button("Duplicate"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete",role:.destructive,action:delete)}}
+    private var indicator: ConnectionIndicator {
+        .aggregate(sessions.map { ConnectionIndicator(phase: $0.footerPhase, reconnecting: $0.reconnecting) })
+    }
+    var body:some View{HStack(spacing:WorkspaceToolbarLayout.labelGap){PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:c.muted);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0);ConnectionStatusDot(status:indicator,c:c).accessibilityHidden(true)}.padding(.leading,WorkspaceToolbarLayout.treeLeadingInset(depth:depth)).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.rowHeight).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue((state.selectedHost==host.id ? "Selected" : "Not Selected") + " · " + indicator.title).accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. \(indicator.title).").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit"){state.editing=host};Button("Duplicate"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete",role:.destructive,action:delete)}}
 }
 struct SessionTab: View {
     @ObservedObject var session: Session
@@ -667,14 +669,6 @@ private struct SessionFooterStatus: View {
     let c: Chrome
     @ObservedObject var metrics: SessionMetrics
     private var statistics: RemoteStatistics { metrics.statistics }
-    private var statusColor: Color {
-        switch session.footerPhase {
-        case .connected: return uiColor(c.light ? "18765E" : "54DFBB")
-        case .opening, .pending: return c.amber
-        case .failed: return c.red
-        case .running, .disconnected: return c.muted
-        }
-    }
     private var showStatistics: Bool { session.footerPhase == .connected && !session.isSerial }
     private func metric(_ name: String, _ value: Int?) -> some View {
         Text(name + " " + (value.map { "\($0)%" } ?? "—"))
@@ -696,9 +690,7 @@ private struct SessionFooterStatus: View {
                         .monospacedDigit().fixedSize()
                 }.help("Connected duration")
             }
-            Circle().fill(statusColor)
-                .frame(width: InterfaceGlyph.connectionStatusDiameter, height: InterfaceGlyph.connectionStatusDiameter)
-                .accessibilityLabel(session.footerPhase.title)
+            ConnectionStatusDot(status: ConnectionIndicator(phase: session.footerPhase, reconnecting: session.reconnecting), c: c)
                 .help("\(session.footerIdentity) · \(session.footerPhase.title)")
         }.font(.system(size:10)).foregroundStyle(c.muted).lineLimit(1)
 

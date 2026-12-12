@@ -12,13 +12,14 @@ struct SFTPFileTable: NSViewRepresentable {
     let select: (Set<String>) -> Void
     let open: (FileRow) -> Void
     let menu: (FileRow) -> [(String, Bool, () -> Void)]
+    let backgroundMenu: () -> [(String, Bool, () -> Void)]
     let dragPayload: (FileRow) -> SFTPDragPayload?
     let canDrop: ([SFTPDragPayload], [URL], FileRow?) -> Bool
     let drop: ([SFTPDragPayload], [URL], FileRow?) -> Bool
     private static let dragType = NSPasteboard.PasteboardType("ir.rootprompt.portlane.sftp.drag")
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = FileTableScrollView()
         let table = FileTableView()
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("file"))
         column.resizingMask = .autoresizingMask
@@ -39,8 +40,9 @@ struct SFTPFileTable: NSViewRepresentable {
         table.doubleAction = #selector(Coordinator.doubleClick(_:))
         table.registerForDraggedTypes([Self.dragType, .fileURL])
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
-        table.contextMenuProvider = { [weak coordinator = context.coordinator, weak table] row, point in
-            guard let table else { return }; coordinator?.showContextMenu(row, at: point, table: table)
+        table.contextMenuProvider = { [weak coordinator = context.coordinator, weak table] row in
+            guard let table else { return nil }
+            return coordinator?.contextMenu(row, table: table)
         }
         table.onActivate = { [weak coordinator = context.coordinator] in coordinator?.parent.activate() }
         scroll.documentView = table
@@ -62,11 +64,11 @@ struct SFTPFileTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var parent: SFTPFileTable
         private var updating = false
-        private var menuPopover: NSPopover?
+        private weak var activeMenu: NSMenu?
         init(_ parent: SFTPFileTable) { self.parent = parent }
         func update(_ next: SFTPFileTable, table: FileTableView, initial: Bool = false) {
             let reload = initial || parent.entries != next.entries || parent.c.light != next.c.light || parent.c.accent != next.c.accent
-            if reload || next.disabled { menuPopover?.close() }
+            if reload || next.disabled { activeMenu?.cancelTracking() }
             parent = next
             updating = true
             defer { updating = false }
@@ -111,27 +113,40 @@ struct SFTPFileTable: NSViewRepresentable {
             guard !parent.disabled, parent.entries.indices.contains(sender.clickedRow) else { return }
             parent.open(parent.entries[sender.clickedRow])
         }
-        func showContextMenu(_ row: Int, at point: NSPoint, table: FileTableView) {
-            guard !parent.disabled, parent.entries.indices.contains(row), LocalVault.shared.unlocked else { return }
-            menuPopover?.close()
-            let entry = parent.entries[row]
-            let actions = parent.menu(entry)
-            let selection = table.selectedRowIndexes
-            let popover = NSPopover()
-            popover.behavior = .transient
-            popover.animates = false
-            popover.appearance = NSAppearance(named: parent.c.light ? .aqua : .darkAqua)
-            let menu = FileContextMenu(actions:actions, c:parent.c, dismiss: { [weak popover] in popover?.close() }) { [weak self, weak table, weak popover] index in
-                popover?.close()
-                guard let self, let table, LocalVault.shared.unlocked, !self.parent.disabled,
-                      self.parent.entries.contains(entry), table.selectedRowIndexes == selection,
-                      actions.indices.contains(index), actions[index].1 else {return}
-                actions[index].2()
+        // A native NSMenu owns mouse, arrow-key and Return navigation. Snapshot
+        // selection by identity and revalidate it before executing any action.
+        func contextMenu(_ row: Int?, table: FileTableView) -> NSMenu? {
+            guard !parent.disabled, LocalVault.shared.unlocked else { return nil }
+            let entry = row.flatMap { parent.entries.indices.contains($0) ? parent.entries[$0] : nil }
+            if row != nil && entry == nil { return nil }
+            let actions = entry.map { parent.menu($0) } ?? parent.backgroundMenu()
+            let selection = Set(table.selectedRowIndexes.compactMap { parent.entries.indices.contains($0) ? parent.entries[$0].id : nil })
+            let selectedEntries = parent.entries.filter { selection.contains($0.id) }
+            let epoch = LocalVault.shared.epoch
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for (index, action) in actions.enumerated() {
+                if entry != nil && index == 3 { menu.addItem(.separator()) }
+                let item = NSMenuItem(title: action.0, action: #selector(runContextAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.isEnabled = action.1
+                item.representedObject = FileContextAction { [weak self, weak table] in
+                    guard let self, let table, LocalVault.shared.unlocked, LocalVault.shared.epoch == epoch, !self.parent.disabled,
+                          table.window != nil, !table.isHiddenOrHasHiddenAncestor, action.1 else { return }
+                    let current = Set(table.selectedRowIndexes.compactMap { self.parent.entries.indices.contains($0) ? self.parent.entries[$0].id : nil })
+                    guard current == selection,
+                          self.parent.entries.filter({ current.contains($0.id) }) == selectedEntries,
+                          entry.map({ self.parent.entries.contains($0) }) ?? true else { return }
+                    action.2()
+                }
+                menu.addItem(item)
             }
-            popover.contentViewController = NSHostingController(rootView: menu)
-            popover.contentSize = NSSize(width:156,height:124)
-            menuPopover = popover
-            popover.show(relativeTo:NSRect(x:point.x,y:point.y,width:1,height:1),of:table,preferredEdge:.maxY)
+            activeMenu = menu
+            return menu
+        }
+        @objc private func runContextAction(_ sender: NSMenuItem) {
+            guard sender.isEnabled else { return }
+            (sender.representedObject as? FileContextAction)?.run()
         }
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
             guard !parent.disabled, LocalVault.shared.unlocked, parent.entries.indices.contains(row) else { return nil }
@@ -171,41 +186,21 @@ struct SFTPFileTable: NSViewRepresentable {
         }
     }
 }
-private struct FileContextMenu: View {
-    let actions: [(String,Bool,()->Void)]
-    let c: Chrome
-    let dismiss: ()->Void
-    let run: (Int)->Void
-    var body: some View {
-        VStack(spacing:1) {
-            ForEach(actions.indices,id:\.self) { index in
-                if index == 3 { Rectangle().fill(c.border).frame(height:1).padding(.vertical,2) }
-                FileContextMenuRow(title:actions[index].0,enabled:actions[index].1,c:c) { run(index) }
-            }
-        }.padding(5).frame(width:156).background(c.panel).onExitCommand(perform:dismiss)
-    }
+private final class FileContextAction: NSObject {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
 }
-private struct FileContextMenuRow: View {
-    let title:String;let enabled:Bool;let c:Chrome;let action:()->Void
-    @State private var hovered=false
-    private var glyph:InterfaceGlyph {
-        switch title {case "Open":return .folderOpen;case "Rename":return .pencil;case "Delete":return .trash;default:return .arrowUp}
-    }
-    var body: some View {
-        Button(action:action) {
-            HStack(spacing:8) {
-                PortlaneIcon(glyph:glyph,color:enabled ? (title == "Delete" ? c.red:c.muted):c.muted)
-                    .rotationEffect(.degrees(title == "Download" ? 180:0))
-                Text(title).font(.system(size:12)).foregroundStyle(title == "Delete" && enabled ? c.red:c.text)
-                Spacer(minLength:0)
-            }.padding(.horizontal,8).frame(height:26).background(hovered && enabled ? c.selection:Color.clear,in:RoundedRectangle(cornerRadius:4))
-                .contentShape(Rectangle()).opacity(enabled ? 1:0.42)
-        }.buttonStyle(.plain).disabled(!enabled).onHover{hovered=$0}
+
+// The scroll view supplies the same native menu for space below the document.
+private final class FileTableScrollView: NSScrollView {
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let table = documentView as? FileTableView else { return nil }
+        return table.menu(for: event)
     }
 }
 
 final class FileTableView: NSTableView {
-    var contextMenuProvider: ((Int,NSPoint) -> Void)?
+    var contextMenuProvider: ((Int?) -> NSMenu?)?
     var onActivate: (() -> Void)?
     override func mouseDown(with event: NSEvent) {
         let hit=row(at:convert(event.locationInWindow,from:nil)), start=ProcessInfo.processInfo.systemUptime
@@ -213,10 +208,25 @@ final class FileTableView: NSTableView {
         if hit >= 0 { Diagnostics.shared.record(.uiRowClicked,.debug,code:hit,durationMS:Int((ProcessInfo.processInfo.systemUptime-start)*1000),selectedRow:selectedRow) }
     }
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard isEnabled else { return nil }
-        guard let hit = selectContextRow(at:convert(event.locationInWindow,from:nil)) else { return nil }
-        contextMenuProvider?(hit,convert(event.locationInWindow,from:nil))
-        return nil
+        guard isEnabled, LocalVault.shared.unlocked else { return nil }
+        let hit = selectContextRow(at: convert(event.locationInWindow, from: nil))
+        if hit == nil { onActivate?() }
+        window?.makeFirstResponder(self)
+        return contextMenuProvider?(hit)
+    }
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
+        if (event.keyCode == 36 || event.keyCode == 76), flags == .control,
+           isEnabled, LocalVault.shared.unlocked {
+            guard !event.isARepeat else { return }
+            onActivate?()
+            let row = selectedRow >= 0 ? selectedRow : nil
+            let anchor = row.map { rect(ofRow: $0) } ?? visibleRect
+            let point = NSPoint(x: anchor.minX + 8, y: anchor.midY)
+            if let menu = contextMenuProvider?(row) { menu.popUp(positioning: nil, at: point, in: self) }
+            return
+        }
+        super.keyDown(with: event)
     }
     // Shared by real contextual events and the macOS geometry regression check.
     func selectContextRow(at point: NSPoint) -> Int? {
@@ -250,6 +260,7 @@ final class FileTableView: NSTableView {
         }
         table.selectRowIndexes(IndexSet([1,4]),byExtendingSelection:false)
         try check(table.selectContextRow(at:point(4)) == 4 && table.selectedRowIndexes == IndexSet([1,4]))
+        try check(table.selectContextRow(at:NSPoint(x:0,y:-100)) == nil && table.selectedRowIndexes == IndexSet([1,4]))
         scroll.contentView.scroll(to:NSPoint(x:0,y:table.rect(ofRow:5).minY))
         let clipPoint=scroll.contentView.convert(point(5),from:table)
         try check(table.selectContextRow(at:table.convert(clipPoint,from:scroll.contentView)) == 5 && table.selectedRowIndexes == IndexSet(integer:5))

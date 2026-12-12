@@ -21,6 +21,18 @@ final class SecureTerminalView: LocalProcessTerminalView {
             if event.type == .leftMouseUp { stopSelectionScroll(); localDrag = false; localContextClick = false }
             return event
         }
+        // Use the focused terminal only. Do not steal Ctrl-Return from an
+        // application that has requested terminal mouse reporting.
+        if event.type == .keyDown {
+            let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
+            guard (event.keyCode == 36 || event.keyCode == 76), flags == .control,
+                  window.isKeyWindow, NSApp.modalWindow == nil, window.firstResponder === self,
+                  LocalVault.shared.unlocked, !reportsMouse, !isHiddenOrHasHiddenAncestor else { return event }
+            if !event.isARepeat, let menu = menu(for: event) {
+                menu.popUp(positioning: nil, at: NSPoint(x: visibleRect.midX, y: visibleRect.midY), in: self)
+            }
+            return nil
+        }
         let point = convert(event.locationInWindow, from: nil)
         switch event.type {
         case .leftMouseDown:
@@ -84,7 +96,15 @@ final class SecureTerminalView: LocalProcessTerminalView {
     }
 
     private func showTerminalMenu(_ event: NSEvent) {
-        guard window != nil, LocalVault.shared.unlocked else { return }
+        guard let menu = menu(for: event) else { return }
+        // SwiftTerm owns right-button dispatch; keep this bridge for mouse events.
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    // AppKit also requests this menu for keyboard and accessibility presentation.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard window != nil, LocalVault.shared.unlocked, !reportsMouse,
+              !isHiddenOrHasHiddenAncestor else { return nil }
         window?.makeFirstResponder(self)
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -98,7 +118,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
         add("Paste", #selector(pasteFromMenu(_:)), "v", enabled: process.running && NSPasteboard.general.string(forType: .string) != nil)
         menu.addItem(.separator())
         add("Select All", #selector(selectAllFromMenu(_:)), "a", enabled: true)
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        return menu
     }
 
     @objc private func copyFromMenu(_ sender: Any) {
@@ -164,7 +184,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor); self.mouseMonitor = nil }
         super.viewWillMove(toWindow: newWindow)
         if newWindow != nil {
-            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]) { [weak self] event in
                 guard let self else { return event }
                 return self.handleLocalMouse(event)
             }

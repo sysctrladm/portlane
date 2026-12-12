@@ -539,10 +539,12 @@ struct SFTPWorkspaceView:View {
     private func filePane(_ remote:Bool)->some View{
         let all=remote ? model.remote:model.local;let entries=all.filter{model.visibility.permits($0.name, remote: remote)};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled = !LocalVault.shared.unlocked || model.busy || model.previousConnectionClosing || (remote ? !model.connected : model.localLoading)
         let directory = remote ? model.remotePath : model.localPath
-        func stillCurrent(_ item:FileRow) -> Bool {
+        func directoryCurrent() -> Bool {
             LocalVault.shared.unlocked && action == nil && model.failure == nil && !model.busy && !model.previousConnectionClosing && (remote ? model.connected : !model.localLoading)
                 && directory == (remote ? model.remotePath : model.localPath)
-                && model.visibility.permits(item.name,remote:remote)
+        }
+        func stillCurrent(_ item:FileRow) -> Bool {
+            directoryCurrent() && model.visibility.permits(item.name,remote:remote)
                 && (remote ? model.remote : model.local).contains(item)
         }
         return VStack(alignment:.leading,spacing:0){
@@ -553,10 +555,15 @@ struct SFTPWorkspaceView:View {
                 activate: activatePane, select: { selection.wrappedValue = $0 },
                 open: { if stillCurrent($0) { model.enter($0,remote:remote) } },
                 menu: { item in
-                    [ ("Open", !disabled && (item.directory || item.symlink), { guard stillCurrent(item) else{return};model.enter(item,remote:remote) }),
+                    [ ("Open", !disabled && selection.wrappedValue.count == 1 && (item.directory || item.symlink), { guard stillCurrent(item) else{return};model.enter(item,remote:remote) }),
                       ("Rename", !disabled && selection.wrappedValue.count == 1, { guard stillCurrent(item) else{return};selection.wrappedValue=[item.id];request(remote,"rename") }),
                       ("Delete", !disabled, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete") }),
-                      (remote ? "Download":"Upload", !model.busy && !model.localLoading && model.connected, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote) }) ]
+                      (remote ? "Download":"Upload", !model.busy && !model.localLoading && model.connected, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote) }),
+                      ("Copy Path", !disabled && selection.wrappedValue.count == 1, { guard stillCurrent(item) else { return }; let path = (directory as NSString).appendingPathComponent(item.name); NSPasteboard.general.clearContents(); NSPasteboard.general.setString(path, forType: .string) }) ]
+                }, backgroundMenu: {
+                    [ ("New Folder", !disabled, { guard directoryCurrent() else { return }; request(remote,"mkdir") }),
+                      ("Refresh", !disabled, { guard directoryCurrent() else { return }; if remote { model.loadRemote(directory) } else { model.loadLocal(directory) } }),
+                      ("Copy Current Path", !disabled, { guard directoryCurrent() else { return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(directory, forType: .string) }) ]
                 }, dragPayload: { item in
                     guard !item.symlink, item.directory || item.regular else{return nil}
                     return SFTPDragPayload(session:model.id,remote:remote,directory:directory,name:item.name)
