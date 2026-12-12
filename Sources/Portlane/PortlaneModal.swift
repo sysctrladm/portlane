@@ -75,16 +75,109 @@ private final class DialogSurface: NSView {
     override var acceptsFirstResponder: Bool { acceptsDialogFocus }
 }
 
-/// A destructive prompt deliberately routes bare Return, Enter and Escape to
-/// Cancel. Space still activates an explicitly keyboard-focused button.
+/// AppKit's default button focus eligibility follows the system keyboard
+/// navigation preference. Dialog actions must remain reachable with Tab.
+@MainActor private final class DialogKeyboardButton: NSButton {
+    private var unfocusedBorder: CGColor?
+    private var unfocusedWidth: CGFloat = 0
+    private var showingKeyboardFocus = false
+    var keyboardFocusColor: NSColor = .controlAccentColor
+
+    override var acceptsFirstResponder: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+
+    func displayKeyboardFocus(_ focused: Bool) {
+        if focused && !showingKeyboardFocus {
+            wantsLayer = true
+            unfocusedBorder = layer?.borderColor
+            unfocusedWidth = layer?.borderWidth ?? 0
+            layer?.borderColor = keyboardFocusColor.cgColor
+            layer?.borderWidth = 2
+            showingKeyboardFocus = true
+        } else if !focused && showingKeyboardFocus {
+            layer?.borderColor = unfocusedBorder
+            layer?.borderWidth = unfocusedWidth
+            showingKeyboardFocus = false
+        }
+    }
+    override func becomeFirstResponder() -> Bool {
+        guard acceptsFirstResponder else { return false }
+        // The panel handles Tab and Space explicitly for these buttons.
+        displayKeyboardFocus(true)
+        return true
+    }
+    override func resignFirstResponder() -> Bool {
+        displayKeyboardFocus(false)
+        return true
+    }
+}
+
+/// Route keys only inside this modal window, never through an application-wide
+/// event monitor. Bare Return, Enter and Escape still cancel destructive prompts.
 @MainActor private final class PortlaneDialogPanel: PortlanePopupPanel {
     var safeCancel: (() -> Void)?
+    var keyboardViews: (() -> [NSView])?
+    private weak var pendingSpaceButton: DialogKeyboardButton?
+
+    private func isEligible(_ view: NSView) -> Bool {
+        guard view.window === self, !view.isHiddenOrHasHiddenAncestor else { return false }
+        if let field = view as? NSTextField { return field.isEnabled && field.isEditable }
+        if let button = view as? DialogKeyboardButton { return button.isEnabled }
+        return false
+    }
+    private func ownsFocus(_ view: NSView) -> Bool {
+        if firstResponder === view { return true }
+        // NSTextField edits through a shared field editor, not the field itself.
+        if let field = view as? NSTextField, let editor = field.currentEditor() {
+            return firstResponder === editor
+        }
+        return false
+    }
+    private func traverse(backwards: Bool) {
+        let views = keyboardViews?() ?? []
+        let candidates = ModalKeyboardTraversal.candidates(
+            current: views.firstIndex(where: ownsFocus), eligible: views.map(isEligible), backwards: backwards)
+        for index in candidates {
+            let view = views[index]
+            if ownsFocus(view) { return }
+            // makeFirstResponder may report success even if the view refuses.
+            // Verify the actual responder, including the field editor.
+            if makeFirstResponder(view), ownsFocus(view) { return }
+        }
+    }
+    override func resignKey() {
+        pendingSpaceButton = nil
+        super.resignKey()
+    }
     override func sendEvent(_ event: NSEvent) {
-        if let safeCancel, event.type == .keyDown,
-           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-           [36, 76, 53].contains(event.keyCode) {
-            safeCancel()
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.type == .keyDown {
+            if let safeCancel, modifiers.isEmpty, [36, 76, 53].contains(event.keyCode) {
+                pendingSpaceButton = nil
+                safeCancel()
+                return
+            }
+            if event.keyCode == 48, modifiers.isEmpty || modifiers == .shift {
+                pendingSpaceButton = nil
+                traverse(backwards: modifiers == .shift)
+                return
+            }
+            if event.keyCode == 49, modifiers.isEmpty,
+               let button = firstResponder as? DialogKeyboardButton {
+                // Require a complete, non-repeated Space press on the same
+                // enabled button. No action is executed merely by focusing it.
+                if !event.isARepeat { pendingSpaceButton = isEligible(button) ? button : nil }
+                return
+            }
+            pendingSpaceButton = nil
+        } else if event.type == .keyUp, event.keyCode == 49,
+                  let button = pendingSpaceButton {
+            pendingSpaceButton = nil
+            if modifiers.isEmpty, isKeyWindow, ownsFocus(button), isEligible(button) {
+                button.performClick(nil)
+            }
             return
+        } else if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            pendingSpaceButton = nil
         }
         super.sendEvent(event)
     }
@@ -139,8 +232,8 @@ private final class DialogSurface: NSView {
                         styleMask: [.borderless], backing: .buffered, defer: false)
         heading = NSTextField(wrappingLabelWithString: PortlanePopupDesign.displayTitle(title))
         self.detail = NSTextField(wrappingLabelWithString: detail)
-        confirm = NSButton(title: action, target: nil, action: nil)
-        cancel = hasCancel ? NSButton(title: "Cancel", target: nil, action: nil) : nil
+        confirm = DialogKeyboardButton(title: action, target: nil, action: nil)
+        cancel = hasCancel ? DialogKeyboardButton(title: "Cancel", target: nil, action: nil) : nil
         super.init()
         panel.configurePopup(title: title, light: light)
         panel.installPopupSurface(surface, light: light)
@@ -187,16 +280,16 @@ private final class DialogSurface: NSView {
             fieldSurface.layer?.borderColor = fieldBorder.cgColor
             labels.append(label); inputs.append(input); inputSurfaces.append(fieldSurface)
             surface.addSubview(label); surface.addSubview(fieldSurface); fieldSurface.addSubview(input)
-            let eye = NSButton(image: FormMenuAnchor.menuIcon(.eye), target:self, action:#selector(togglePassword(_:)))
-            eye.isBordered=false;eye.imagePosition = .imageOnly;eye.tag=inputs.count-1
+            let eye = DialogKeyboardButton(image: FormMenuAnchor.menuIcon(.eye), target:self, action:#selector(togglePassword(_:)))
+            eye.isBordered=false;eye.focusRingType = .none;eye.keyboardFocusColor=focusColor;eye.imagePosition = .imageOnly;eye.tag=inputs.count-1
             eye.contentTintColor=palette.nativeGray(palette.muted);eye.toolTip="Show Password";eye.setAccessibilityLabel("Show Password")
             eyes.append(eye);fieldSurface.addSubview(eye)
         }
         if compactUnlock, biometric != nil, let fieldSurface = inputSurfaces.first,
            let image = InterfaceGlyphDrawing.biometricImage() {
-            let button = NSButton(image: image, target: self, action: #selector(acceptBiometric(_:)))
+            let button = DialogKeyboardButton(image: image, target: self, action: #selector(acceptBiometric(_:)))
             button.imagePosition = .imageOnly
-            button.isBordered = false; button.focusRingType = .exterior
+            button.isBordered = false; button.focusRingType = .none; button.keyboardFocusColor = focusColor
             button.contentTintColor = palette.nativeGray(palette.muted)
             button.toolTip = "Unlock With Touch ID"
             button.setAccessibilityLabel("Unlock With Touch ID")
@@ -240,8 +333,8 @@ private final class DialogSurface: NSView {
         if destructive && inputs.isEmpty && cancel != nil {
             panel.safeCancel = { [weak self] in self?.reject(nil) }
         }
-        let keyViews: [NSView] = inputs.indices.flatMap { [inputs[$0] as NSView, eyes[$0] as NSView] } + (fingerprint.map { [$0 as NSView] } ?? []) + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
-        for i in keyViews.indices { keyViews[i].nextKeyView = keyViews[(i + 1) % keyViews.count] }
+        panel.keyboardViews = { [weak self] in self?.orderedKeyboardViews() ?? [] }
+        rebuildKeyViewLoop()
         // Avoid initial system focus ring while preserving keyboard traversal.
         if destructive && inputs.isEmpty && cancel != nil {
             surface.acceptsDialogFocus = true
@@ -254,11 +347,21 @@ private final class DialogSurface: NSView {
         updateActions()
     }
 
+    private func orderedKeyboardViews() -> [NSView] {
+        inputs.indices.flatMap { [inputs[$0] as NSView, eyes[$0] as NSView] }
+            + (fingerprint.map { [$0 as NSView] } ?? [])
+            + (cancel.map { [$0 as NSView] } ?? []) + [confirm]
+    }
+    private func rebuildKeyViewLoop() {
+        let views = orderedKeyboardViews()
+        for i in views.indices { views[i].nextKeyView = views[(i + 1) % views.count] }
+    }
     private func configure(_ button: NSButton, fill: NSColor, foreground: NSColor, selector: Selector) {
         button.target = self; button.action = selector
         button.setButtonType(.momentaryPushIn)
         button.isBordered = false
-        button.focusRingType = .exterior
+        button.focusRingType = .none
+        (button as? DialogKeyboardButton)?.keyboardFocusColor = focusColor
         button.font = .systemFont(ofSize: 12, weight: .medium)
         button.attributedTitle = NSAttributedString(string: button.title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: foreground])
         button.wantsLayer = true
@@ -392,6 +495,9 @@ private final class DialogSurface: NSView {
             label.isHidden = enabled
         }
         inputs.forEach{if $0.isEditable != (!busy && !finished) {$0.isEditable = !busy && !finished}}
+        for case let button as DialogKeyboardButton in orderedKeyboardViews() {
+            button.displayKeyboardFocus(button.isEnabled && panel.firstResponder === button)
+        }
     }
     @objc private func togglePassword(_ sender:NSButton) {
         guard !busy,!finished,inputs.indices.contains(sender.tag) else {return}
@@ -406,8 +512,7 @@ private final class DialogSurface: NSView {
         old.removeFromSuperview();inputs[i]=next;inputSurfaces[i].addSubview(next,positioned:.below,relativeTo:sender)
         sender.contentTintColor=reveal ? focusColor : palette.nativeGray(palette.muted)
         sender.toolTip=reveal ? "Hide Password" : "Show Password";sender.setAccessibilityLabel(sender.toolTip ?? "Show Password")
-        let keyViews:[NSView]=inputs.indices.flatMap{[inputs[$0] as NSView,eyes[$0] as NSView]}+(fingerprint.map{[$0 as NSView]} ?? [])+(cancel.map{[$0 as NSView]} ?? [])+[confirm]
-        for j in keyViews.indices {keyViews[j].nextKeyView=keyViews[(j+1)%keyViews.count]}
+        rebuildKeyViewLoop()
         layout();_ = panel.makeFirstResponder(next);highlightField(next)
     }
     @objc private func acceptBiometric(_ sender: Any?) {
