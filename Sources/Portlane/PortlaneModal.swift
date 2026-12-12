@@ -31,18 +31,20 @@ private final class ModalResultBox: @unchecked Sendable {
         }
     }
     private static func run(title: String, detail: String, fields: [String], action: String,
-                            destructive: Bool, cancel: Bool, compactUnlock: Bool = false, authenticationCard: Bool = false, biometric: (() throws -> Void)? = nil,
+                            destructive: Bool, cancel: Bool, returnConfirmsFocusedAction: Bool = false, compactUnlock: Bool = false, authenticationCard: Bool = false, biometric: (() throws -> Void)? = nil,
                             prepare: (([String]) throws -> VaultModalWork)? = nil, submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
         guard (LocalVault.shared.unlocked || title == "Quit Portlane"),!active else { return false }
         active = true
         defer { active = false; scheduleNotice() }
         let dialog = NativePortlaneDialog(title: title, detail: detail, fields: fields, action: action,
-                                         destructive: destructive, hasCancel: cancel, compactUnlock: compactUnlock, authenticationCard: authenticationCard, biometric: biometric, prepare:prepare, submit: submit)
+                                         destructive: destructive, hasCancel: cancel, returnConfirmsFocusedAction: returnConfirmsFocusedAction, compactUnlock: compactUnlock, authenticationCard: authenticationCard, biometric: biometric, prepare:prepare, submit: submit)
         return dialog.run()
     }
-    static func confirm(title: String, message: String, action: String, destructive: Bool = false) -> Bool {
-        run(title: title, detail: message, fields: [], action: action, destructive: destructive, cancel: true) { _ in }
+    static func confirm(title: String, message: String, action: String, destructive: Bool = false,
+                        returnConfirmsFocusedAction: Bool = false) -> Bool {
+        run(title: title, detail: message, fields: [], action: action, destructive: destructive, cancel: true,
+            returnConfirmsFocusedAction: returnConfirmsFocusedAction) { _ in }
     }
     static func notice(title: String, message: String) {
         // Do not repeatedly poll a password modal or enqueue duplicate notices.
@@ -112,11 +114,20 @@ private final class DialogSurface: NSView {
 }
 
 /// Route keys only inside this modal window, never through an application-wide
-/// event monitor. Bare Return, Enter and Escape still cancel destructive prompts.
+/// event monitor. Destructive prompts cancel on Return unless a caller opts
+/// into explicit focused confirmation; Escape always retains cancellation.
 @MainActor private final class PortlaneDialogPanel: PortlanePopupPanel {
     var safeCancel: (() -> Void)?
     var keyboardViews: (() -> [NSView])?
     private weak var pendingSpaceButton: DialogKeyboardButton?
+    // Only multiline paste opts in; Quit and Delete retain their safe defaults.
+    weak var returnConfirmationButton: DialogKeyboardButton?
+    private var returnActivation = ModalReturnActivation()
+
+    private var returnConfirmationFocused: Bool {
+        guard let button = returnConfirmationButton else { return false }
+        return ownsFocus(button) && isEligible(button)
+    }
 
     private func isEligible(_ view: NSView) -> Bool {
         guard view.window === self, !view.isHiddenOrHasHiddenAncestor else { return false }
@@ -146,11 +157,35 @@ private final class DialogSurface: NSView {
     }
     override func resignKey() {
         pendingSpaceButton = nil
+        returnActivation.cancel()
         super.resignKey()
     }
     override func sendEvent(_ event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        // Consume both halves of Return/Enter. Waiting for release avoids
+        // forwarding the held key's repeat events into the terminal.
+        if returnConfirmationButton != nil, (event.type == .keyDown || event.type == .keyUp),
+           [36, 76].contains(event.keyCode) {
+            if event.type == .keyDown, modifiers.isEmpty {
+                pendingSpaceButton = nil
+                returnActivation.press(key: event.keyCode, repeated: event.isARepeat,
+                                       confirmationFocused: returnConfirmationFocused)
+                return
+            }
+            if event.type == .keyUp {
+                let action = returnActivation.release(key: event.keyCode,
+                    eligible: modifiers.isEmpty && isKeyWindow,
+                    confirmationFocused: returnConfirmationFocused)
+                switch action {
+                case .confirm: returnConfirmationButton?.performClick(nil)
+                case .cancel: safeCancel?()
+                case nil: break
+                }
+                return
+            }
+        }
         if event.type == .keyDown {
+            returnActivation.cancel()
             if let safeCancel, modifiers.isEmpty, [36, 76, 53].contains(event.keyCode) {
                 pendingSpaceButton = nil
                 safeCancel()
@@ -178,6 +213,7 @@ private final class DialogSurface: NSView {
             return
         } else if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             pendingSpaceButton = nil
+            returnActivation.cancel()
         }
         super.sendEvent(event)
     }
@@ -222,7 +258,7 @@ private final class DialogSurface: NSView {
     private var padding: CGFloat { PortlanePopupDesign.padding }
 
     init(title: String, detail: String, fields: [String], action: String, destructive: Bool,
-         hasCancel: Bool, compactUnlock: Bool, authenticationCard: Bool, biometric: (() throws -> Void)?, prepare: (([String]) throws -> VaultModalWork)?, submit: @escaping ([String]) throws -> Void) {
+         hasCancel: Bool, returnConfirmsFocusedAction: Bool, compactUnlock: Bool, authenticationCard: Bool, biometric: (() throws -> Void)?, prepare: (([String]) throws -> VaultModalWork)?, submit: @escaping ([String]) throws -> Void) {
         self.destructive = destructive; self.submit = submit; self.prepare = prepare
         self.compactUnlock = compactUnlock; self.biometric = biometric
         self.authenticationCard = authenticationCard
@@ -332,6 +368,9 @@ private final class DialogSurface: NSView {
         if !destructive && inputs.isEmpty { confirm.keyEquivalent = "\r" }
         if destructive && inputs.isEmpty && cancel != nil {
             panel.safeCancel = { [weak self] in self?.reject(nil) }
+            if returnConfirmsFocusedAction {
+                panel.returnConfirmationButton = confirm as? DialogKeyboardButton
+            }
         }
         panel.keyboardViews = { [weak self] in self?.orderedKeyboardViews() ?? [] }
         rebuildKeyViewLoop()

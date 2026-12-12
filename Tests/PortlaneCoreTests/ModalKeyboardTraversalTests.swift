@@ -26,3 +26,43 @@ final class ModalKeyboardTraversalTests: XCTestCase {
         XCTAssertEqual(ModalKeyboardTraversal.candidates(current: 99, eligible: [false, true, true], backwards: true), [2, 1])
     }
 }
+
+final class ModalReturnActivationTests: XCTestCase {
+    func testFocusedPasteConfirmsOnceOnReleaseForBothReturnKeys() {
+        for key: UInt16 in [36, 76] {
+            var activation = ModalReturnActivation()
+            activation.press(key: key, repeated: false, confirmationFocused: true)
+            activation.press(key: key, repeated: true, confirmationFocused: true)
+            XCTAssertEqual(activation.release(key: key, eligible: true, confirmationFocused: true), .confirm)
+            XCTAssertNil(activation.release(key: key, eligible: true, confirmationFocused: true))
+        }
+    }
+    func testNeutralOrCancelFocusRemainsSafe() {
+        var activation = ModalReturnActivation()
+        activation.press(key: 36, repeated: false, confirmationFocused: false)
+        XCTAssertEqual(activation.release(key: 36, eligible: true, confirmationFocused: false), .cancel)
+    }
+    func testFocusChangeCannotConfirmOrCancel() {
+        for focused in [false, true] {
+            var activation = ModalReturnActivation()
+            activation.press(key: 36, repeated: false, confirmationFocused: focused)
+            XCTAssertNil(activation.release(key: 36, eligible: true, confirmationFocused: !focused))
+        }
+    }
+    func testCancelledOrIneligiblePressCannotConfirm() {
+        var activation = ModalReturnActivation()
+        activation.press(key: 36, repeated: false, confirmationFocused: true)
+        activation.cancel()
+        XCTAssertNil(activation.release(key: 36, eligible: true, confirmationFocused: true))
+        activation.press(key: 36, repeated: false, confirmationFocused: true)
+        XCTAssertNil(activation.release(key: 36, eligible: false, confirmationFocused: true))
+    }
+    func testRepeatWithoutInitialPressAndMismatchedReleaseAreIgnored() {
+        var activation = ModalReturnActivation()
+        activation.press(key: 36, repeated: true, confirmationFocused: true)
+        XCTAssertNil(activation.release(key: 36, eligible: true, confirmationFocused: true))
+        activation.press(key: 36, repeated: false, confirmationFocused: true)
+        XCTAssertNil(activation.release(key: 76, eligible: true, confirmationFocused: true))
+        XCTAssertNil(activation.release(key: 36, eligible: true, confirmationFocused: true))
+    }
+}
