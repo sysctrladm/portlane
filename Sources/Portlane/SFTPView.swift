@@ -295,8 +295,10 @@ final class FileWorkspace: ObservableObject {
             }
         }catch{failure=error.localizedDescription}
     }
-    func transfer(upload:Bool,items:[FileRow]){
-        guard connected,!busy,!localLoading else{return}
+    func transfer(upload:Bool,items:[FileRow],destinationFolder:String?=nil,externalRoots:[String:URL]=[:]){
+        guard LocalVault.shared.unlocked,connected,!busy,!localLoading,!previousConnectionClosing else{return}
+        guard Set(items.map(\.name)).count == items.count, externalRoots.isEmpty || upload else{return}
+        if let destinationFolder, (try? TransferDirectory.validate(destinationFolder)) == nil {return}
         let configured=UserDefaults.standard.object(forKey:"sftpMaxDownloadGiB") as? Int ?? 100
         let limit=UInt64(max(1,min(configured,1024)))*1024*1024*1024
         let lp=localPath,rp=remotePath;guard !items.isEmpty else{return}
@@ -305,7 +307,19 @@ final class FileWorkspace: ObservableObject {
         perform(upload ? "Uploading…":"Downloading…",transfer:true,notice:upload ? .uploaded : .downloaded){client,current in
             var completed=0;let start=ProcessInfo.processInfo.systemUptime;var bytes:UInt64=0
             var meter=TransferProgress()
-            let localRoot=try TransferDirectory(root:URL(fileURLWithPath:lp))
+            let browserRoot=try TransferDirectory(root:URL(fileURLWithPath:lp))
+            let localRoot:TransferDirectory
+            let remoteRoot:String
+            if let folder=destinationFolder {
+                if upload {
+                    localRoot=browserRoot
+                    remoteRoot=try SFTPClient.child(rp,folder)
+                    guard try client.stat(remoteRoot).directory else { throw SFTPError.protocolError("Remote destination is no longer a directory.") }
+                } else {
+                    localRoot=try browserRoot.child(folder)
+                    remoteRoot=rp
+                }
+            } else { localRoot=browserRoot;remoteRoot=rp }
             func report(_ value:UInt64,_ expected:UInt64?,_ name:String,_ depth:Int,force:Bool=false){
                 let now=ProcessInfo.processInfo.systemUptime
                 let fraction=depth==0 ? (expected.map{$0>0 ? min(1,Double(value)/Double($0)):0} ?? 0) : 0
@@ -321,7 +335,10 @@ final class FileWorkspace: ObservableObject {
                     else{guard try client.stat(remote).directory else{throw SFTPError.protocolError("Remote folder changed or is a symbolic link.")};for item in try client.list(remote){guard !item.symlink,item.regular || item.directory else{throw SFTPError.protocolError("Unsupported file type: \(item.name)")};try copy(folder,item.name,SFTPClient.child(remote,item.name),item.directory,item.size,depth+1)}}
                 }else{var count:UInt64=0;let update:(UInt64)->Void={value in count=value;report(value,expected,name,depth)};if upload{try client.upload(parent,name:name,to:remote,cancel:{token.cancelled},progress:update)}else{guard bytes<=limit else{throw SFTPError.protocolError("Download exceeds configured batch limit.")};try client.download(remote,to:parent,name:name,maxBytes:limit-bytes,expectedSize:expected,cancel:{token.cancelled},progress:update)};bytes += count}
             }
-            do{for item in items{try copy(localRoot,item.name,SFTPClient.child(rp,item.name),item.directory,item.size,0);completed += 1;report(0,nil,item.name,0,force:true)}}
+            do{for item in items{
+                let root = try externalRoots[item.name].map { try TransferDirectory(root:$0) } ?? localRoot
+                try copy(root,item.name,SFTPClient.child(remoteRoot,item.name),item.directory,item.size,0);completed += 1;report(0,nil,item.name,0,force:true)
+            }}
             catch SFTPError.cancelled {
                 // The worker has drained the current SFTP request and closed
                 // its file handle. Refresh on that same connection, never
@@ -496,17 +513,34 @@ struct SFTPWorkspaceView:View {
         .accessibilityValue(Text(visible ? "Visible" : "Hidden"))
         .accessibilityAddTraits(visible ? .isSelected : [])
     }
-    private func dropItem(_ text:String,remote:Bool)->FileRow? {
-        guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil else{return nil}
-        let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):"
-        guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return nil}
-        return (remote ? model.local:model.remote).first{ $0.name==name && model.visibility.permits($0.name,remote:!remote) }
+    private func dropPlan(_ payloads:[SFTPDragPayload], urls:[URL], remote:Bool, folder:FileRow?) -> (items:[FileRow],roots:[String:URL])? {
+        guard LocalVault.shared.unlocked,!model.busy,!model.previousConnectionClosing,!model.localLoading,model.connected,action == nil,model.failure == nil else{return nil}
+        if let folder {
+            guard folder.directory,!folder.symlink,(remote ? model.remote:model.local).contains(folder) else{return nil}
+        }
+        if !urls.isEmpty {
+            guard remote,payloads.isEmpty else{return nil}
+            var items:[FileRow]=[];var roots:[String:URL]=[:]
+            for url in urls {
+                guard url.isFileURL, (try? TransferDirectory.validate(url.lastPathComponent)) != nil,
+                      roots[url.lastPathComponent] == nil,
+                      let values=try? url.resourceValues(forKeys:[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+                      values.isSymbolicLink == false,values.isDirectory == true || values.isRegularFile == true else{return nil}
+                roots[url.lastPathComponent]=url.deletingLastPathComponent()
+                items.append(FileRow(name:url.lastPathComponent,size:values.fileSize.map{UInt64(max(0,$0))},directory:values.isDirectory == true,regular:values.isRegularFile == true,symlink:false,modified:nil,mode:nil))
+            }
+            return (items,roots)
+        }
+        guard let names=SFTPDragPayload.names(payloads,session:model.id,destinationRemote:remote,sourceDirectory:remote ? model.localPath:model.remotePath) else{return nil}
+        let source=remote ? model.local:model.remote
+        let items=names.compactMap { name in source.first { $0.name==name && model.visibility.permits($0.name,remote:!remote) && !$0.symlink && ($0.directory || $0.regular) } }
+        return items.count == names.count ? (items,[:]) : nil
     }
     private func filePane(_ remote:Bool)->some View{
-        let all=remote ? model.remote:model.local;let entries=all.filter{model.visibility.permits($0.name, remote: remote)};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled=model.busy || model.previousConnectionClosing || (remote ? !model.connected : model.localLoading)
+        let all=remote ? model.remote:model.local;let entries=all.filter{model.visibility.permits($0.name, remote: remote)};let selection=remote ? $model.remoteSelection:$model.localSelection;let disabled = !LocalVault.shared.unlocked || model.busy || model.previousConnectionClosing || (remote ? !model.connected : model.localLoading)
         let directory = remote ? model.remotePath : model.localPath
         func stillCurrent(_ item:FileRow) -> Bool {
-            !model.busy && !model.previousConnectionClosing && (remote ? model.connected : !model.localLoading)
+            LocalVault.shared.unlocked && action == nil && model.failure == nil && !model.busy && !model.previousConnectionClosing && (remote ? model.connected : !model.localLoading)
                 && directory == (remote ? model.remotePath : model.localPath)
                 && model.visibility.permits(item.name,remote:remote)
                 && (remote ? model.remote : model.local).contains(item)
@@ -520,21 +554,25 @@ struct SFTPWorkspaceView:View {
                 open: { if stillCurrent($0) { model.enter($0,remote:remote) } },
                 menu: { item in
                     [ ("Open", !disabled && (item.directory || item.symlink), { guard stillCurrent(item) else{return};model.enter(item,remote:remote) }),
-                      ("Rename", !disabled, { guard stillCurrent(item) else{return};selection.wrappedValue=[item.id];request(remote,"rename") }),
+                      ("Rename", !disabled && selection.wrappedValue.count == 1, { guard stillCurrent(item) else{return};selection.wrappedValue=[item.id];request(remote,"rename") }),
                       ("Delete", !disabled, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};request(remote,"delete") }),
                       (remote ? "Download":"Upload", !model.busy && !model.localLoading && model.connected, { guard stillCurrent(item) else{return};if !selection.wrappedValue.contains(item.id){selection.wrappedValue=[item.id]};requestTransfer(!remote) }) ]
-                }, dragPayload: { item in "portlane:\(model.id.uuidString):\(remote ? "remote":"local"):\(Data(item.name.utf8).base64EncodedString())" },
-                canDrop: { dropItem($0, remote:remote) != nil },
-                drop: { text in guard let item=dropItem(text,remote:remote) else{return false};model.transfer(upload:remote,items:[item]);return true })
+                }, dragPayload: { item in
+                    guard !item.symlink, item.directory || item.regular else{return nil}
+                    return SFTPDragPayload(session:model.id,remote:remote,directory:directory,name:item.name)
+                }, canDrop: { payloads,urls,folder in
+                    dropPlan(payloads,urls:urls,remote:remote,folder:folder) != nil
+                }, drop: { payloads,urls,folder in
+                    guard let plan=dropPlan(payloads,urls:urls,remote:remote,folder:folder) else{return false}
+                    model.transfer(upload:remote,items:plan.items,destinationFolder:folder?.name,externalRoots:plan.roots);return true
+                })
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if transferAreaHeight > 0 {
                 Color.clear.frame(height: transferAreaHeight).accessibilityHidden(true).allowsHitTesting(false)
             }
             HStack(spacing:WorkspaceToolbarLayout.actionGap){Text("\(entries.count) items · \(selection.wrappedValue.count) selected").font(.caption).foregroundStyle(c.muted);Spacer();ToolButton(symbol:.pencil,title:"Rename",color:c.muted){request(remote,"rename")}.disabled(disabled || selection.wrappedValue.count != 1);ToolButton(symbol:.trash,title:"Delete",color:c.muted){request(remote,"delete")}.disabled(disabled || selection.wrappedValue.isEmpty)}.padding(.leading,WorkspaceToolbarLayout.contentInset).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
                 .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
-        }.background(c.terminal).onDrop(of:[UTType.text],isTargeted:nil){providers in
-            guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,let provider=providers.first else{return false};let localPath=model.localPath,remotePath=model.remotePath;_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{guard !model.busy,!model.localLoading,model.connected,action == nil,model.failure == nil,model.localPath==localPath,model.remotePath==remotePath else{return};let prefix="portlane:\(model.id.uuidString):\(remote ? "local":"remote"):";guard text.hasPrefix(prefix),let data=Data(base64Encoded:String(text.dropFirst(prefix.count))),let name=String(data:data,encoding:.utf8) else{return};let source=remote ? model.local:model.remote;guard let item=source.first(where:{$0.name==name && model.visibility.permits($0.name, remote: !remote)}) else{return};model.transfer(upload:remote,items:[item])}};return true
-        }
+        }.background(c.terminal)
     }
 }
 

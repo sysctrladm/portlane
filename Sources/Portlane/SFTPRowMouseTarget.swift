@@ -12,9 +12,10 @@ struct SFTPFileTable: NSViewRepresentable {
     let select: (Set<String>) -> Void
     let open: (FileRow) -> Void
     let menu: (FileRow) -> [(String, Bool, () -> Void)]
-    let dragPayload: (FileRow) -> String
-    let canDrop: (String) -> Bool
-    let drop: (String) -> Bool
+    let dragPayload: (FileRow) -> SFTPDragPayload?
+    let canDrop: ([SFTPDragPayload], [URL], FileRow?) -> Bool
+    let drop: ([SFTPDragPayload], [URL], FileRow?) -> Bool
+    private static let dragType = NSPasteboard.PasteboardType("ir.rootprompt.portlane.sftp.drag")
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -36,9 +37,11 @@ struct SFTPFileTable: NSViewRepresentable {
         table.dataSource = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.doubleClick(_:))
-        table.registerForDraggedTypes([.string])
+        table.registerForDraggedTypes([Self.dragType, .fileURL])
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
-        table.contextMenuProvider = { [weak coordinator = context.coordinator] row in coordinator?.contextMenu(row) }
+        table.contextMenuProvider = { [weak coordinator = context.coordinator, weak table] row, point in
+            guard let table else { return }; coordinator?.showContextMenu(row, at: point, table: table)
+        }
         table.onActivate = { [weak coordinator = context.coordinator] in coordinator?.parent.activate() }
         scroll.documentView = table
         table.autoresizingMask = [.width]
@@ -59,9 +62,11 @@ struct SFTPFileTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var parent: SFTPFileTable
         private var updating = false
+        private var menuPopover: NSPopover?
         init(_ parent: SFTPFileTable) { self.parent = parent }
         func update(_ next: SFTPFileTable, table: FileTableView, initial: Bool = false) {
             let reload = initial || parent.entries != next.entries || parent.c.light != next.c.light || parent.c.accent != next.c.accent
+            if reload || next.disabled { menuPopover?.close() }
             parent = next
             updating = true
             defer { updating = false }
@@ -74,7 +79,7 @@ struct SFTPFileTable: NSViewRepresentable {
         func numberOfRows(in tableView: NSTableView) -> Int { parent.entries.count }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !parent.disabled }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = FileSelectionRowView(); view.tint = NSColor(parent.c.selection); return view
+            let view = FileSelectionRowView(); view.tint = NSColor(parent.c.selection); view.dropTint = NSColor(parent.c.green); return view
         }
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard parent.entries.indices.contains(row) else { return nil }
@@ -106,43 +111,101 @@ struct SFTPFileTable: NSViewRepresentable {
             guard !parent.disabled, parent.entries.indices.contains(sender.clickedRow) else { return }
             parent.open(parent.entries[sender.clickedRow])
         }
-        func contextMenu(_ row: Int) -> NSMenu? {
-            guard !parent.disabled, parent.entries.indices.contains(row) else { return nil }
-            let result = NSMenu(); result.autoenablesItems = false
-            for (title, enabled, action) in parent.menu(parent.entries[row]) {
-                let item = NSMenuItem(title:title,action:#selector(runMenu(_:)),keyEquivalent:"")
-                item.target = self; item.isEnabled = enabled; item.representedObject = MenuAction(parent.entries[row].id, action)
-                result.addItem(item)
+        func showContextMenu(_ row: Int, at point: NSPoint, table: FileTableView) {
+            guard !parent.disabled, parent.entries.indices.contains(row), LocalVault.shared.unlocked else { return }
+            menuPopover?.close()
+            let entry = parent.entries[row]
+            let actions = parent.menu(entry)
+            let selection = table.selectedRowIndexes
+            let popover = NSPopover()
+            popover.behavior = .transient
+            popover.animates = false
+            popover.appearance = NSAppearance(named: parent.c.light ? .aqua : .darkAqua)
+            let menu = FileContextMenu(actions:actions, c:parent.c, dismiss: { [weak popover] in popover?.close() }) { [weak self, weak table, weak popover] index in
+                popover?.close()
+                guard let self, let table, LocalVault.shared.unlocked, !self.parent.disabled,
+                      self.parent.entries.contains(entry), table.selectedRowIndexes == selection,
+                      actions.indices.contains(index), actions[index].1 else {return}
+                actions[index].2()
             }
-            return result
-        }
-        @objc private func runMenu(_ item: NSMenuItem) {
-            guard !parent.disabled, let action=item.representedObject as? MenuAction, parent.entries.contains(where:{$0.id == action.id}) else{return}
-            action.run()
+            popover.contentViewController = NSHostingController(rootView: menu)
+            popover.contentSize = NSSize(width:156,height:124)
+            menuPopover = popover
+            popover.show(relativeTo:NSRect(x:point.x,y:point.y,width:1,height:1),of:table,preferredEdge:.maxY)
         }
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            guard !parent.disabled, parent.entries.indices.contains(row) else { return nil }
-            // Preserve the original single-file drag action, even after a multi-selection.
-            if tableView.selectedRowIndexes.count > 1 && row != tableView.clickedRow { return nil }
-            let item = NSPasteboardItem(); item.setString(parent.dragPayload(parent.entries[row]), forType:.string); return item
+            guard !parent.disabled, LocalVault.shared.unlocked, parent.entries.indices.contains(row) else { return nil }
+            let selected = tableView.selectedRowIndexes.contains(row) ? tableView.selectedRowIndexes : IndexSet(integer:row)
+            guard selected.allSatisfy({ parent.entries.indices.contains($0) && parent.dragPayload(parent.entries[$0]) != nil }),
+                  let payload=parent.dragPayload(parent.entries[row]), let data=try? JSONEncoder().encode(payload) else{return nil}
+            let item=NSPasteboardItem();item.setData(data,forType:SFTPFileTable.dragType);return item
+        }
+        private func dropData(_ info:NSDraggingInfo) -> ([SFTPDragPayload],[URL])? {
+            let board=info.draggingPasteboard
+            if let items=board.pasteboardItems, items.contains(where:{$0.types.contains(SFTPFileTable.dragType)}) {
+                guard info.draggingSource is FileTableView else{return nil}
+                let payloads=items.compactMap { item -> SFTPDragPayload? in
+                    guard let data=item.data(forType:SFTPFileTable.dragType) else{return nil}
+                    return try? JSONDecoder().decode(SFTPDragPayload.self,from:data)
+                }
+                return payloads.count == items.count ? (payloads,[]) : nil
+            }
+            guard let urls=board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL],!urls.isEmpty else{return nil}
+            return ([],urls)
+        }
+        private func folder(at row:Int, operation:NSTableView.DropOperation) -> FileRow? {
+            guard operation == .on, parent.entries.indices.contains(row) else{return nil}
+            let entry=parent.entries[row]
+            return entry.directory || entry.symlink ? entry : nil
         }
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
-            guard info.draggingPasteboard.pasteboardItems?.count == 1, let text = info.draggingPasteboard.string(forType:.string), parent.canDrop(text) else { return [] }
-            tableView.setDropRow(-1, dropOperation:.on); return .copy
+            guard !parent.disabled, let (payloads,urls)=dropData(info) else{return []}
+            let target=folder(at:row,operation:operation)
+            guard parent.canDrop(payloads,urls,target) else{return []}
+            tableView.setDropRow(target == nil ? -1 : row, dropOperation:.on)
+            return .copy
         }
         func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
-            guard info.draggingPasteboard.pasteboardItems?.count == 1, let text = info.draggingPasteboard.string(forType:.string) else { return false }
-            return parent.drop(text)
+            guard !parent.disabled, let (payloads,urls)=dropData(info) else{return false}
+            return parent.drop(payloads,urls,folder(at:row,operation:dropOperation))
         }
     }
 }
-private final class MenuAction: NSObject {
-    let id: String
-    let run: () -> Void
-    init(_ id: String, _ run: @escaping () -> Void) { self.id=id; self.run = run }
+private struct FileContextMenu: View {
+    let actions: [(String,Bool,()->Void)]
+    let c: Chrome
+    let dismiss: ()->Void
+    let run: (Int)->Void
+    var body: some View {
+        VStack(spacing:1) {
+            ForEach(actions.indices,id:\.self) { index in
+                if index == 3 { Rectangle().fill(c.border).frame(height:1).padding(.vertical,2) }
+                FileContextMenuRow(title:actions[index].0,enabled:actions[index].1,c:c) { run(index) }
+            }
+        }.padding(5).frame(width:156).background(c.panel).onExitCommand(perform:dismiss)
+    }
 }
+private struct FileContextMenuRow: View {
+    let title:String;let enabled:Bool;let c:Chrome;let action:()->Void
+    @State private var hovered=false
+    private var glyph:InterfaceGlyph {
+        switch title {case "Open":return .folderOpen;case "Rename":return .pencil;case "Delete":return .trash;default:return .arrowUp}
+    }
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:8) {
+                PortlaneIcon(glyph:glyph,color:enabled ? (title == "Delete" ? c.red:c.muted):c.muted)
+                    .rotationEffect(.degrees(title == "Download" ? 180:0))
+                Text(title).font(.system(size:12)).foregroundStyle(title == "Delete" && enabled ? c.red:c.text)
+                Spacer(minLength:0)
+            }.padding(.horizontal,8).frame(height:26).background(hovered && enabled ? c.selection:Color.clear,in:RoundedRectangle(cornerRadius:4))
+                .contentShape(Rectangle()).opacity(enabled ? 1:0.42)
+        }.buttonStyle(.plain).disabled(!enabled).onHover{hovered=$0}
+    }
+}
+
 final class FileTableView: NSTableView {
-    var contextMenuProvider: ((Int) -> NSMenu?)?
+    var contextMenuProvider: ((Int,NSPoint) -> Void)?
     var onActivate: (() -> Void)?
     override func mouseDown(with event: NSEvent) {
         let hit=row(at:convert(event.locationInWindow,from:nil)), start=ProcessInfo.processInfo.systemUptime
@@ -152,7 +215,8 @@ final class FileTableView: NSTableView {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard isEnabled else { return nil }
         guard let hit = selectContextRow(at:convert(event.locationInWindow,from:nil)) else { return nil }
-        return contextMenuProvider?(hit)
+        contextMenuProvider?(hit,convert(event.locationInWindow,from:nil))
+        return nil
     }
     // Shared by real contextual events and the macOS geometry regression check.
     func selectContextRow(at point: NSPoint) -> Int? {
@@ -198,6 +262,12 @@ private final class FileDisplayCell: NSTableCellView {
 }
 private final class FileSelectionRowView: NSTableRowView {
     var tint = NSColor.clear
+    var dropTint = NSColor.controlAccentColor
+    override func drawDraggingDestinationFeedback(in dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),xRadius:4,yRadius:4)
+        dropTint.withAlphaComponent(0.12).setFill(); path.fill()
+        dropTint.setStroke(); path.lineWidth=1;path.stroke()
+    }
     override func drawSelection(in dirtyRect: NSRect) {
         guard isSelected else { return }
         tint.setFill(); NSBezierPath(rect:bounds).fill()

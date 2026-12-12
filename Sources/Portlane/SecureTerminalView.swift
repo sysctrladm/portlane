@@ -4,6 +4,7 @@ import PortlaneCore
 
 final class SecureTerminalView: LocalProcessTerminalView {
     private var selectionTimer: Timer?
+    private var mouseMonitor: Any?
     private var localDrag = false
     private var localContextClick = false
     private var localSecondaryClick = false
@@ -12,18 +13,53 @@ final class SecureTerminalView: LocalProcessTerminalView {
     // Leave mouse-aware programs in control of their own mouse events.
     private var reportsMouse: Bool { allowMouseReporting && getTerminal().mouseMode != .off }
 
-    override func mouseDown(with event: NSEvent) {
-        stopSelectionScroll()
-        localDrag = false
-        localContextClick = false
-        guard LocalVault.shared.unlocked else { return }
-        if event.modifierFlags.contains(.control), !reportsMouse {
-            localContextClick = true
-            showTerminalMenu(event)
-            return
+    // SwiftTerm 1.10.1 exposes these three left-button methods as public,
+    // not open. Let AppKit dispatch ordinary events to the inherited methods.
+    // Observe only this terminal's own drag; never intercept another pane.
+    private func handleLocalMouse(_ event: NSEvent) -> NSEvent? {
+        guard let window, event.window === window else {
+            if event.type == .leftMouseUp { stopSelectionScroll(); localDrag = false; localContextClick = false }
+            return event
         }
-        localDrag = !reportsMouse
-        super.mouseDown(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        switch event.type {
+        case .leftMouseDown:
+            stopSelectionScroll(); localDrag = false; localContextClick = false
+            guard !isHiddenOrHasHiddenAncestor, bounds.contains(point),
+                  let content = window.contentView,
+                  let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow),
+                  hit === self || hit.isDescendant(of: self) else { return event }
+            guard LocalVault.shared.unlocked else { return nil }
+            if event.modifierFlags.contains(.control), !reportsMouse {
+                localContextClick = true; showTerminalMenu(event); return nil
+            }
+            localDrag = !reportsMouse
+            return event
+        case .leftMouseDragged:
+            if localContextClick { return nil }
+            guard localDrag else { return event }
+            guard LocalVault.shared.unlocked else { stopSelectionScroll(); localDrag = false; return nil }
+            guard !reportsMouse, window.firstResponder === self else { stopSelectionScroll(); return event }
+            guard TerminalSelectionScroll.direction(at: point, in: bounds, flipped: isFlipped) != nil else {
+                stopSelectionScroll(); return event
+            }
+            beginSelectionScroll(point, event: event)
+            return nil
+        case .leftMouseUp:
+            stopSelectionScroll()
+            let wasLocal = localDrag; localDrag = false
+            if localContextClick { localContextClick = false; return nil }
+            guard wasLocal else { return event }
+            guard LocalVault.shared.unlocked else { return nil }
+            if !reportsMouse, !bounds.contains(point) {
+                return NSEvent.mouseEvent(with: .leftMouseUp,
+                    location: convert(TerminalSelectionScroll.clamped(point, in: bounds), to: nil),
+                    modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
+                    context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) ?? event
+            }
+            return event
+        default: return event
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -78,19 +114,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
         selectAll()
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard LocalVault.shared.unlocked, !localContextClick else { stopSelectionScroll(); return }
-        guard localDrag, !reportsMouse else {
-            stopSelectionScroll()
-            super.mouseDragged(with: event)
-            return
-        }
-        let point = convert(event.locationInWindow, from: nil)
-        guard TerminalSelectionScroll.direction(at: point, in: bounds, flipped: isFlipped) != nil else {
-            stopSelectionScroll()
-            super.mouseDragged(with: event)
-            return
-        }
+    private func beginSelectionScroll(_ point: NSPoint, event: NSEvent) {
         lastDrag = event
         extendSelection(at: point, event: event)
         guard selectionActive, selectionTimer == nil else { return }
@@ -135,26 +159,16 @@ final class SecureTerminalView: LocalProcessTerminalView {
         lastDrag = nil
     }
 
-    override func mouseUp(with event: NSEvent) {
-        stopSelectionScroll()
-        let wasLocal = localDrag
-        localDrag = false
-        if localContextClick { localContextClick = false; return }
-        guard LocalVault.shared.unlocked else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        if wasLocal, !reportsMouse, !bounds.contains(point),
-           let release = NSEvent.mouseEvent(with: .leftMouseUp,
-            location: convert(TerminalSelectionScroll.clamped(point, in: bounds), to: nil),
-            modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
-            context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure) {
-            super.mouseUp(with: release)
-        } else { super.mouseUp(with: event) }
-    }
-
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        stopSelectionScroll()
-        localDrag = false
+        stopSelectionScroll(); localDrag = false; localContextClick = false
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor); self.mouseMonitor = nil }
         super.viewWillMove(toWindow: newWindow)
+        if newWindow != nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+                guard let self else { return event }
+                return self.handleLocalMouse(event)
+            }
+        }
     }
 
     override func paste(_ sender:Any) {
