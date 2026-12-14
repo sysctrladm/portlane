@@ -320,3 +320,8 @@ Based on v0.2.69. The shared terminal appearance path now requests a foreground-
 ## v0.2.7 — Requested UI reversion (build 83; based on v0.2.70)
 
 Restored original host icon status coloring and removed trailing host dots. Restored the static 6-point footer dot with original color mapping and spacing. Removed the Composer identity/line-count/encoding strip; editor, actions and execution confirmation remain unchanged. Version intentionally set to 0.2.7 for manual release management.
+
+
+## v0.2.8 — Compact DMG layout (build 84)
+
+Installer-only change: initial Finder bounds 640 × 360 points, 100-point icons, 12-point labels and proportionally scaled 1x/2x artwork based on the Mailane screenshot. No app UI, behavior, dependency or release workflow changes. Finder owns resizing and zoom; a conventional DMG cannot enforce a fixed window or disable those controls. Native macOS acceptance remains required.

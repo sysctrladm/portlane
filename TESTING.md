@@ -618,3 +618,9 @@ Native acceptance checklist:
 ## v0.2.7 — UI reversion (build 83)
 
 Native acceptance: compare host icon colors and footer dot geometry to v0.2.66 in both interface themes. Verify no host dots, no footer pulse or extra slot, and no Composer information strip. Confirm Composer actions and target confirmation are unchanged.
+
+
+## v0.2.8 — Compact DMG layout
+
+- Run `python3 Scripts/dmg-layout.py check-assets Resources/DMG`. Verify 640 × 360 and 1280 × 720 pixel artwork and 100-point icons with 12-point labels.
+- On macOS run the existing packaging workflow, open the compressed image in Finder and compare to Mailane: confirm both icons and the footer are visible, aligned with the arrow, and the heading is centered. Check Retina/non-Retina. Finder resize/zoom controls remain OS-owned.

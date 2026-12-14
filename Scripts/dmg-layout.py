@@ -4,14 +4,15 @@ import argparse
 from pathlib import Path
 import struct
 
-WINDOW_WIDTH, WINDOW_HEIGHT = 740, 432
+WINDOW_WIDTH, WINDOW_HEIGHT = 640, 360
 # Finder window bounds include its title bar. Reserve 32 pt for chrome
-# and at least 12 pt below the unchanged footer artwork.
+# and at least 12 pt below the scaled footer artwork.
+# Finder owns resize/zoom controls; these bounds only set the initial layout.
 WINDOW_CHROME_ALLOWANCE = 32
-ARTWORK_BOTTOM = 386
+ARTWORK_BOTTOM = 316
 MIN_BOTTOM_MARGIN = 12
-ICON_SIZE, LABEL_SIZE = 128.0, 14.0
-POSITIONS = {'Portlane.app': (185, 198), 'Applications': (555, 198)}
+ICON_SIZE, LABEL_SIZE = 100.0, 12.0
+POSITIONS = {'Portlane.app': (160, 163), 'Applications': (480, 163)}
 BOUNDS = '{{100, 100}, {%d, %d}}' % (WINDOW_WIDTH, WINDOW_HEIGHT)
 BACKGROUND = '.background.tiff'
 
@@ -85,7 +86,7 @@ def verify_assets(root):
     folder_x, folder_y = POSITIONS['Applications']
     require(app_y == folder_y and app_x + folder_x == WINDOW_WIDTH, 'Unbalanced Finder icon positions')
     require(app_x - ICON_SIZE / 2 >= 0 and folder_x + ICON_SIZE / 2 <= WINDOW_WIDTH, 'Icon exceeds window bounds')
-    require(app_y - ICON_SIZE / 2 > 100 and app_y + ICON_SIZE / 2 + LABEL_SIZE * 2 < 330, 'Icon or label overlaps header/footer')
+    require(app_y - ICON_SIZE / 2 > 84 and app_y + ICON_SIZE / 2 + LABEL_SIZE * 2 < 272, 'Icon or label overlaps header/footer')
     print('Standard and Retina DMG background dimensions and icon spacing verified.')
 
 
