@@ -329,3 +329,7 @@ Installer-only change: initial Finder bounds 640 × 360 points, 100-point icons,
 ## v0.2.9 — Paginated session tabs (build 85)
 
 Whole-tab pages with native All Open Tabs menu and conditional navigation arrows, calculated independently for each pane. Long titles shorten only if wider than the available page. Existing close controls, tab shortcuts, tab visuals and toolbar actions retained. At extremely narrow widths, the dropdown remains available even when a full tab or arrows cannot fit. Native macOS acceptance required.
+
+## v0.2.73 — Historical version correction (build 85)
+
+Reissue of v0.2.9 (build 85). Only the application version metadata and this historical note changed. The original release remains available; its behavior is unchanged. v0.3.0 is the successor release.
