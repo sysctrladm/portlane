@@ -586,6 +586,7 @@ struct SessionTab: View {
                     PortlaneIcon(glyph: symbol, color: symbolColor)
                     Text(session.title).font(.system(size: 12, weight: selected ? .medium : .regular))
                         .foregroundStyle(selected ? c.text : c.muted).lineLimit(1).truncationMode(.tail)
+                        .layoutPriority(-1)
                 }
                 .padding(.leading, WorkspaceToolbarLayout.contentInset)
                 .frame(height: CGFloat(WorkspaceToolbarLayout.headerHeight))
@@ -601,6 +602,7 @@ struct SessionTab: View {
             // Selection and closing are sibling buttons, not a nested gesture.
             ToolButton(symbol: .close, title: "Close Tab: \(session.title)", color: c.muted, action: close)
                 .fixedSize(horizontal: true, vertical: true)
+                .layoutPriority(1)
                 .zIndex(1)
         }
         .padding(.trailing, WorkspaceToolbarLayout.actionGap)

@@ -10,13 +10,13 @@ final class TabPageLayoutTests: XCTestCase {
     func testWholePagesAndSelection() {
         let layout = TabPageLayout(width: 420, naturalWidths: [110, 120, 105, 160, 100, 105])
         XCTAssertTrue(layout.showsMenu); XCTAssertTrue(layout.showsArrows)
-        XCTAssertEqual(layout.pages.map { $0.map(\.index) }, [[0, 1, 2], [3, 4], [5]])
-        XCTAssertEqual(layout.page(containing: 4), 1)
+        XCTAssertEqual(layout.pages.map { $0.map(\.index) }, [[0, 1, 2], [3, 4], [4, 5]])
+        XCTAssertEqual(layout.page(containing: 4, preferred: 1), 1)
         XCTAssertEqual(layout.page(containing: 5), 2)
     }
-    func testOversizedTabUsesWholePage() {
+    func testOversizedTabLeavesSpaceForAnother() {
         let layout = TabPageLayout(width: 300, naturalWidths: [800, 100, 100])
-        XCTAssertEqual(layout.pages[0], [.init(index: 0, width: 216)])
+        XCTAssertEqual(layout.pages[0], [.init(index: 0, width: 128), .init(index: 1, width: 88)])
         XCTAssertEqual(layout.pages[1].map(\.index), [1, 2])
     }
     func testNarrowPanePrioritizesMenu() {
@@ -32,15 +32,49 @@ final class TabPageLayoutTests: XCTestCase {
         XCTAssertEqual(TabPageLayout(width: .nan, naturalWidths: [100]).pages, [])
         XCTAssertEqual(TabPageLayout(width: 500, naturalWidths: [.nan]).pages.first?.first?.width, 88)
     }
-    func testWidthsNeverExceedBudgetAndEveryTabAppearsExactlyOnce() {
+    func testWidthsNeverExceedBudgetAndEveryTabAppears() {
         let widths: [CGFloat] = [120, 333, 88, 900, 144, 99, 190, 125]
         for width in stride(from: 116, through: 1200, by: 3) {
             let layout = TabPageLayout(width: CGFloat(width), naturalWidths: widths)
             let controls = (layout.showsArrows ? 2 : 0) + (layout.showsMenu ? 1 : 0)
-            XCTAssertEqual(layout.pages.flatMap { $0.map(\.index) }, Array(widths.indices))
+            XCTAssertEqual(Set(layout.pages.flatMap { $0.map(\.index) }), Set(widths.indices))
             for page in layout.pages {
                 XCTAssertLessThanOrEqual(page.reduce(0) { $0 + $1.width } + CGFloat(controls) * TabPageLayout.controlWidth, CGFloat(width))
                 XCTAssertTrue(page.allSatisfy { $0.width >= TabPageLayout.minimumTabWidth })
+            }
+        }
+    }
+    func testLastPageBackfillsScreenshotScenario() {
+        let layout = TabPageLayout(width: 450, naturalWidths: [175, 215, 175])
+        XCTAssertEqual(layout.pages.map { $0.map(\.index) }, [[0, 1], [1, 2]])
+        XCTAssertEqual(layout.page(containing: 2), 1)
+        XCTAssertEqual(layout.page(startingAt: 1), 1)
+        XCTAssertEqual(layout.page(containing: 1, preferred: 0), 0)
+        XCTAssertEqual(layout.page(containing: 1, preferred: 1), 1)
+    }
+    func testStableAnchorAndDuplicateNames() {
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        XCTAssertEqual(TabPageLayout.survivingAnchor(b, old: [a,b,c], new: [a,b,c,d]), b)
+        XCTAssertEqual(TabPageLayout.survivingAnchor(b, old: [a,b,c], new: [a,c]), c)
+        XCTAssertEqual(TabPageLayout.survivingAnchor(c, old: [a,b,c], new: [a,b]), b)
+        XCTAssertEqual(TabPageLayout.menuTitles(["SSH", "SFTP", "SSH", "SSH (1)"]), ["SSH (2)", "SFTP", "SSH (3)", "SSH (1)"])
+    }
+    func testManyTabsAndChangingPaneWidths() {
+        for count in [2, 3, 10, 100] {
+            let widths = (0..<count).map { CGFloat(88 + ($0 * 73) % 800) }
+            for width in stride(from: 116, through: 1500, by: 7) {
+                let layout = TabPageLayout(width: CGFloat(width), naturalWidths: widths)
+                let controls = CGFloat((layout.showsArrows ? 2 : 0) + (layout.showsMenu ? 1 : 0)) * TabPageLayout.controlWidth
+                XCTAssertEqual(Set(layout.pages.flatMap { $0.map(\.index) }), Set(widths.indices))
+                var previousStart = -1
+                for page in layout.pages {
+                    XCTAssertGreaterThan(page.first!.index, previousStart)
+                    previousStart = page.first!.index
+                    XCTAssertEqual(page.map(\.index), Array(page.first!.index...page.last!.index))
+                    XCTAssertLessThanOrEqual(page.reduce(controls) { $0 + $1.width }, CGFloat(width))
+                    XCTAssertTrue(page.allSatisfy { $0.width >= TabPageLayout.minimumTabWidth })
+                }
+                for i in widths.indices { XCTAssertTrue(layout.pages[layout.page(containing: i)].contains { $0.index == i }) }
             }
         }
     }

@@ -9,6 +9,7 @@ struct SFTPFileTable: NSViewRepresentable {
     let disabled: Bool
     let c: Chrome
     let activate: () -> Void
+    let registerFocusTable: (FileTableView) -> Void
     let select: (Set<String>) -> Void
     let open: (FileRow) -> Void
     let menu: (FileRow) -> [(String, Bool, () -> Void)]
@@ -46,6 +47,7 @@ struct SFTPFileTable: NSViewRepresentable {
         }
         table.onActivate = { [weak coordinator = context.coordinator] in coordinator?.parent.activate() }
         scroll.documentView = table
+        registerFocusTable(table)
         table.autoresizingMask = [.width]
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -56,6 +58,7 @@ struct SFTPFileTable: NSViewRepresentable {
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? FileTableView else { return }
+        registerFocusTable(table)
         context.coordinator.update(self, table: table)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {

@@ -497,15 +497,35 @@ final class AppState: ObservableObject {
     }
     func select(_ session:Session,in pane:UUID) {
         guard LocalVault.shared.unlocked, let i = panes.firstIndex(where:{$0.id == pane}), panes[i].sessions.contains(where: { $0 === session }) else {return}
+        let revision = UUID(), epoch = LocalVault.shared.epoch
+        // Do not leave keyboard input directed at another pane while switching.
+        if let window = NSApp.keyWindow, window.attachedSheet == nil,
+           let previous = selectedSession, previous !== session,
+           ownsFocus(previous, in: window) { window.makeFirstResponder(nil) }
         var updated = panes
-        updated[i].selected = session.id; updated[i].tabRevealRevision = UUID()
+        updated[i].selected = session.id; updated[i].tabRevealRevision = revision
         panes = updated; activePane = pane
-        DispatchQueue.main.async { [weak self, weak session] in
-            guard LocalVault.shared.unlocked, let self, let session, self.selectedSession === session,
-                  let terminal=session.terminalIfLoaded, let window=terminal.window, window.attachedSheet == nil,
-                  !terminal.isHiddenOrHasHiddenAncestor else { return }
-            window.makeFirstResponder(terminal)
+        func restoreFocus(_ retries: Int) {
+            guard LocalVault.shared.unlocked, LocalVault.shared.epoch == epoch,
+                  self.activePane == pane, self.selectedSession === session,
+                  self.panes.first(where: { $0.id == pane })?.tabRevealRevision == revision,
+                  NSApp.modalWindow == nil, let window = NSApp.keyWindow,
+                  window.sheetParent == nil, window.attachedSheet == nil else { return }
+            let candidates: [NSView]
+            if let files = session.files { candidates = files.focusTables.filter { $0.isEnabled }.map { $0 as NSView } }
+            else { candidates = session.terminalIfLoaded.map { [$0 as NSView] } ?? [] }
+            if let target = candidates.first(where: { $0.window === window && !$0.isHiddenOrHasHiddenAncestor }) {
+                window.makeFirstResponder(target)
+            } else if retries > 0, window.firstResponder == nil || window.firstResponder === window {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { restoreFocus(retries - 1) }
+            }
         }
+        DispatchQueue.main.async { restoreFocus(3) }
+    }
+    private func ownsFocus(_ session: Session, in window: NSWindow) -> Bool {
+        guard let responder = window.firstResponder else { return false }
+        if let terminal = session.terminalIfLoaded, terminal === responder { return true }
+        return session.files?.focusTables.contains(where: { $0 === responder }) == true
     }
     func navigateTab(number: Int? = nil, forward: Bool = true) {
         guard LocalVault.shared.unlocked, NSApp.modalWindow == nil, let window = NSApp.keyWindow,
@@ -576,7 +596,10 @@ final class AppState: ObservableObject {
         Diagnostics.shared.record(.workspaceTabClosed, sessionID: id)
         stopSession(session)
     }
-    func trackFocus(_ window:NSWindow) { if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.terminalIfLoaded != nil && $0.terminalIfLoaded === window.firstResponder }) }), activePane != pane.id { activePane = pane.id } }
+    func trackFocus(_ window:NSWindow) {
+        guard window.isKeyWindow, window.attachedSheet == nil else { return }
+        if let pane = panes.first(where: { p in p.sessions.contains(where: { $0.id == p.selected && ownsFocus($0, in: window) }) }), activePane != pane.id { activePane = pane.id }
+    }
     func closeSelected() { if let s = selectedSession,let p = activePane { requestClose(s,in:p) } }
     func split(sideBySide:Bool) {
         Diagnostics.shared.record(.workspaceSplit)

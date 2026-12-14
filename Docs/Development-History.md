@@ -329,3 +329,7 @@ Installer-only change: initial Finder bounds 640 × 360 points, 100-point icons,
 ## v0.2.9 — Paginated session tabs (build 85)
 
 Whole-tab pages with native All Open Tabs menu and conditional navigation arrows, calculated independently for each pane. Long titles shorten only if wider than the available page. Existing close controls, tab shortcuts, tab visuals and toolbar actions retained. At extremely narrow widths, the dropdown remains available even when a full tab or arrows cannot fit. Native macOS acceptance required.
+
+## v0.2.10 — Tab layout corrections (build 86)
+
+Whole-tab pages use remaining width before moving to the next page, with a backfilled final window. Only titles may truncate; the 28-point close and navigation hit areas remain unchanged. The native menu and navigation controls stay together, with duplicate menu titles numbered only when necessary. Session UUIDs anchor browsing; title measurements are cached per pane. Selection changes and width changes preserve or reveal the selected session as appropriate. Horizontal gestures advance once per gesture; discrete wheel events are throttled. SFTP focus restoration prefers the most recently used file table, with selection, window and vault checks. Native macOS acceptance is required. No changes to connection protocols, appearance preferences, Composer or installer.

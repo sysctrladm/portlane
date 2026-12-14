@@ -633,3 +633,12 @@ Native acceptance: compare host icon colors and footer dot geometry to v0.2.66 i
 - Select each hidden tab through the native menu and existing keyboard shortcuts (including reselecting the active tab); verify its page is shown and session focus is preserved.
 - Close tabs, reconnect, switch panes and lock the vault while the menu is open. Verify no stale action selects an unintended session.
 - Check light and dark appearances, existing 32-point tab height, and unchanged 16-point icons and 28-point close targets.
+
+## v0.2.10 — Tab layout regression acceptance
+
+- Repeat the v0.2.9 acceptance checks with three uneven tabs in a split pane. The last page must backfill earlier whole tabs when possible, and navigation controls must sit directly beside visible tabs.
+- Check 2–100 open tabs, very long names, widths near control thresholds, both split orientations, resizing while browsing, and switching SSH/SFTP. Verify close targets remain intact.
+- Open duplicate session names, including names that already end in a number. Verify the menu identifies duplicates, selects the exact session UUID and keeps native checkmarks and icons.
+- Close visible/hidden tabs, reconnect, reselect through shortcuts, and switch split panes. Confirm manual browsing is preserved when practical and the selected tab is revealed on explicit selection.
+- Check SFTP tab selection restores the last-used enabled file table when available; test slow loading, rapid switching, dialogs, and vault locking. Native focus behavior is not covered by the Linux core suite.
+- In both themes verify arrows are conditional, trackpad momentum does not cause multiple page jumps, and icons, tab height and toolbar actions remain unchanged.

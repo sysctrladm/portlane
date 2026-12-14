@@ -29,6 +29,12 @@ struct FileBrowserPreferences {
 final class FileWorkspace: ObservableObject {
     let reconnecting:Bool
     let host:PortlaneCore.Host; let id=UUID(); let sessionID:UUID
+    weak var localFocusTable: FileTableView?
+    weak var remoteFocusTable: FileTableView?
+    var prefersRemoteFocus = false
+    var focusTables: [FileTableView] {
+        (prefersRemoteFocus ? [remoteFocusTable, localFocusTable] : [localFocusTable, remoteFocusTable]).compactMap { $0 }
+    }
     private func record(_ event:DiagnosticEvent,_ level:LogLevel = .info,code:Int?=nil){Diagnostics.shared.record(event,level,code:code,sessionID:sessionID)}
     @Published private(set) var localLoading=false
     private let localQueue=DispatchQueue(label:"\(ApplicationIdentity.bundleIdentifier).sftp.local",qos:.userInitiated)
@@ -557,7 +563,10 @@ struct SFTPWorkspaceView:View {
             TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(.horizontal,WorkspaceToolbarLayout.contentInset).padding(.vertical,6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack(spacing:WorkspaceToolbarLayout.actionGap){Text("Name");Spacer(minLength:0);Text("Size").frame(width:WorkspaceToolbarLayout.fileSizeColumnWidth,alignment:.trailing);Text("Modified").frame(width:WorkspaceToolbarLayout.fileModifiedColumnWidth,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.fileColumnHeaderHeight).background(c.panel)
             SFTPFileTable(entries: entries, selection: selection.wrappedValue, disabled: disabled, c: c,
-                activate: activatePane, select: { selection.wrappedValue = $0 },
+                activate: { model.prefersRemoteFocus = remote; activatePane() },
+                registerFocusTable: { table in
+                    if remote { model.remoteFocusTable = table } else { model.localFocusTable = table }
+                }, select: { selection.wrappedValue = $0 },
                 open: { if stillCurrent($0) { model.enter($0,remote:remote) } },
                 menu: { item in
                     [ ("Open", !disabled && selection.wrappedValue.count == 1 && (item.directory || item.symlink), { guard stillCurrent(item) else{return};model.enter(item,remote:remote) }),
