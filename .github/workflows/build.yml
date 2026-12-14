@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Expected a numeric MAJOR.MINOR.PATCH application version."
             exit 1
           fi
@@ -119,7 +119,7 @@ jobs:
           DMG_SHA256: ${{ needs.build.outputs.dmg_sha256 }}
         run: |
           set -euo pipefail
-          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           tag="v$APP_VERSION"
 
           # Never publish an obsolete main build or overwrite an existing release.
@@ -137,6 +137,23 @@ jobs:
             echo "::error::A draft for $tag already exists. Review or remove it in GitHub Releases before retrying."
             exit 1
           fi
+
+          # Compare numeric components against all published stable releases,
+          # not just the release GitHub currently labels Latest.
+          stable_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          printf '%s\n' "$stable_tags" | python3 -c '
+          import re, sys
+          candidate = tuple(map(int, sys.argv[1].split(".")))
+          versions = []
+          for tag in sys.stdin.read().splitlines():
+              match = re.fullmatch(r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag)
+              if match:
+                  versions.append(tuple(map(int, match.groups())))
+          if versions and candidate <= max(versions):
+              newest = ".".join(map(str, max(versions)))
+              sys.exit(f"Release {sys.argv[1]} must be newer than published stable version {newest}.")
+          ' "$APP_VERSION"
 
           # If a tag already exists, only publish assets built from its exact commit.
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \

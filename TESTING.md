@@ -642,3 +642,9 @@ Native acceptance: compare host icon colors and footer dot geometry to v0.2.66 i
 - Close visible/hidden tabs, reconnect, reselect through shortcuts, and switch split panes. Confirm manual browsing is preserved when practical and the selected tab is revealed on explicit selection.
 - Check SFTP tab selection restores the last-used enabled file table when available; test slow loading, rapid switching, dialogs, and vault locking. Native focus behavior is not covered by the Linux core suite.
 - In both themes verify arrows are conditional, trackpad momentum does not cause multiple page jumps, and icons, tab height and toolbar actions remain unchanged.
+
+## v0.3.0 — Release numbering acceptance
+
+- Verify Info.plist reports 0.3.0 / build 87. Confirm the GitHub release tag is v0.3.0, the release is marked Latest, and the unchanged Portlane-Universal.dmg asset passes the existing digest check.
+- With published stable releases v0.2.70 and v0.2.10, verify the release gate accepts 0.3.0 and rejects a new 0.2.11. Ignore drafts, prereleases and nonnumeric tags in the comparison. Existing releases must remain unchanged.
+- Native macOS CI and actual GitHub publishing remain required.
