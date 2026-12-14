@@ -276,7 +276,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.metrics.stop(); self?.sshMonitorSocket?.close(); self?.sshMonitorSocket=nil; self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
         if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; self.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
-struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID? }
+struct Pane: Identifiable { var id = UUID(); var sessions: [Session] = []; var selected: UUID?; var tabRevealRevision = UUID() }
 struct Snippet: Codable, Identifiable, Equatable { var id = UUID(); var name: String; var text: String }
 final class AppState: ObservableObject {
     @Published var workspace = Workspace() {didSet {Credentials.synchronize(workspace)}}
@@ -497,7 +497,9 @@ final class AppState: ObservableObject {
     }
     func select(_ session:Session,in pane:UUID) {
         guard LocalVault.shared.unlocked, let i = panes.firstIndex(where:{$0.id == pane}), panes[i].sessions.contains(where: { $0 === session }) else {return}
-        panes[i].selected = session.id; activePane = pane
+        var updated = panes
+        updated[i].selected = session.id; updated[i].tabRevealRevision = UUID()
+        panes = updated; activePane = pane
         DispatchQueue.main.async { [weak self, weak session] in
             guard LocalVault.shared.unlocked, let self, let session, self.selectedSession === session,
                   let terminal=session.terminalIfLoaded, let window=terminal.window, window.attachedSheet == nil,

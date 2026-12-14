@@ -624,3 +624,12 @@ Native acceptance: compare host icon colors and footer dot geometry to v0.2.66 i
 
 - Run `python3 Scripts/dmg-layout.py check-assets Resources/DMG`. Verify 640 × 360 and 1280 × 720 pixel artwork and 100-point icons with 12-point labels.
 - On macOS run the existing packaging workflow, open the compressed image in Finder and compare to Mailane: confirm both icons and the footer are visible, aligned with the arrow, and the heading is centered. Check Retina/non-Retina. Finder resize/zoom controls remain OS-owned.
+
+## v0.2.9 — Tab overflow acceptance
+
+- Open many local, SSH, serial and SFTP tabs; verify whole tabs and complete close buttons on every page.
+- Resize the window and both split panes. Check the conditional arrows and All Open Tabs menu, including very narrow panes.
+- Page using arrows and horizontal trackpad gestures; verify terminal/SFTP scrolling outside the strip is unchanged.
+- Select each hidden tab through the native menu and existing keyboard shortcuts (including reselecting the active tab); verify its page is shown and session focus is preserved.
+- Close tabs, reconnect, switch panes and lock the vault while the menu is open. Verify no stale action selects an unintended session.
+- Check light and dark appearances, existing 32-point tab height, and unchanged 16-point icons and 28-point close targets.

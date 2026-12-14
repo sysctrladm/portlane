@@ -325,3 +325,7 @@ Restored original host icon status coloring and removed trailing host dots. Rest
 ## v0.2.8 — Compact DMG layout (build 84)
 
 Installer-only change: initial Finder bounds 640 × 360 points, 100-point icons, 12-point labels and proportionally scaled 1x/2x artwork based on the Mailane screenshot. No app UI, behavior, dependency or release workflow changes. Finder owns resizing and zoom; a conventional DMG cannot enforce a fixed window or disable those controls. Native macOS acceptance remains required.
+
+## v0.2.9 — Paginated session tabs (build 85)
+
+Whole-tab pages with native All Open Tabs menu and conditional navigation arrows, calculated independently for each pane. Long titles shorten only if wider than the available page. Existing close controls, tab shortcuts, tab visuals and toolbar actions retained. At extremely narrow widths, the dropdown remains available even when a full tab or arrows cannot fit. Native macOS acceptance required.

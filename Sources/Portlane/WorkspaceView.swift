@@ -445,16 +445,8 @@ struct WorkspaceView: View {
     }
     func tabBar(_ p: Pane) -> some View {
         HStack(spacing:0) {
-            ScrollViewReader { proxy in
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:0) {
-                    ForEach(p.sessions) { s in
-                        SessionTab(session:s,selected:p.selected==s.id,c:c,select:{state.select(s,in:p.id)},close:{state.requestClose(s,in:p.id)})
-                            .fixedSize(horizontal:true,vertical:false).id(s.id)
-                    }
-                }.fixedSize(horizontal:true,vertical:false)
-            }.onChange(of: p.selected) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
-            }.frame(maxWidth:.infinity)
+            PagedSessionTabs(pane: p, state: state, c: c).id(p.id)
+                .frame(maxWidth: .infinity)
             HStack(spacing:WorkspaceToolbarLayout.actionGap) {
             if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host, host.serial == nil {
                 ToolButton(symbol:.folder,title:"Open SFTP File Manager",color:c.muted){state.open(host,sftp:true,in:p.id)}
@@ -465,7 +457,7 @@ struct WorkspaceView: View {
             ToolButton(symbol: .splitDown, title: "Split Top / Bottom", color: c.muted) {
                 state.activePane = p.id; state.split(sideBySide: false)
             }
-            }.padding(.horizontal,WorkspaceToolbarLayout.toolbarInset)
+            }.padding(.horizontal,WorkspaceToolbarLayout.toolbarInset).fixedSize(horizontal:true,vertical:false)
         }.frame(maxWidth:.infinity).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}.clipped()
     }
     func emptyTerminal(_ p: Pane) -> some View {
@@ -593,7 +585,7 @@ struct SessionTab: View {
                 HStack(spacing: WorkspaceToolbarLayout.labelGap) {
                     PortlaneIcon(glyph: symbol, color: symbolColor)
                     Text(session.title).font(.system(size: 12, weight: selected ? .medium : .regular))
-                        .foregroundStyle(selected ? c.text : c.muted).lineLimit(1)
+                        .foregroundStyle(selected ? c.text : c.muted).lineLimit(1).truncationMode(.tail)
                 }
                 .padding(.leading, WorkspaceToolbarLayout.contentInset)
                 .frame(height: CGFloat(WorkspaceToolbarLayout.headerHeight))
@@ -601,6 +593,7 @@ struct SessionTab: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(session.title)
+            .help(session.title)
             .accessibilityValue(session.phase.title)
             .accessibilityAddTraits(selected ? .isSelected : [])
 
