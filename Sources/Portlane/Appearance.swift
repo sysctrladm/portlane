@@ -86,6 +86,8 @@ struct PortlaneSurfaceDivider: View {
     }
 }
 enum AppAppearance {
+    // Keep the cell visible beneath the block cursor in every terminal palette.
+    static let terminalCaretOpacity: CGFloat = 0.28
     static let accents=[("Portlane Mint","54DFBB"),("Emerald","34C759"),("Ocean Blue","64A8F5"),("Lavender","B4A0E5"),("Amber","E5B567"),("Silver","C0C0C0")]
     static func registerFonts() {guard let root=Bundle.main.resourceURL?.appendingPathComponent("Fonts"),let files=try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil) else{return};for file in files where file.pathExtension.lowercased()=="ttf" {_ = CTFontManagerRegisterFontsForURL(file as CFURL,.process,nil)}}
     static var fonts:[String]{let installed=NSFontManager.shared.availableFonts.filter{NSFont(name:$0,size:14)?.isFixedPitch == true};return Array(Set(["Menlo","Monaco","System Monospaced"]+installed)).sorted()}
@@ -95,7 +97,7 @@ enum AppAppearance {
         return TerminalPalette.all.first{$0.name==name} ?? TerminalPalette.all[InterfaceThemePreference.isLight(defaults:d) ? 1:0]
     }
     static func font(host:PortlaneCore.Host?=nil)->NSFont {let d=UserDefaults.standard;let size=CGFloat(host?.terminalFontSize ?? (d.object(forKey:"fontSize") as? Double) ?? 14);let name=host?.terminalFont ?? d.string(forKey:"terminalFont") ?? "Menlo";return NSFont(name:name,size:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)}
-    static func apply(to terminal:LocalProcessTerminalView,host:PortlaneCore.Host?){let palette=palette(host:host);terminal.font=font(host:host);terminal.nativeBackgroundColor=nativeColor(palette.background);terminal.nativeForegroundColor=nativeColor(palette.foreground);terminal.caretColor=nativeColor(palette.foreground);terminal.layer?.backgroundColor=terminal.nativeBackgroundColor.cgColor
+    static func apply(to terminal:LocalProcessTerminalView,host:PortlaneCore.Host?){let palette=palette(host:host);terminal.font=font(host:host);terminal.nativeBackgroundColor=nativeColor(palette.background);terminal.nativeForegroundColor=nativeColor(palette.foreground);terminal.caretColor=terminal.nativeForegroundColor.withAlphaComponent(terminalCaretOpacity);terminal.caretTextColor=terminal.nativeForegroundColor;terminal.layer?.backgroundColor=terminal.nativeBackgroundColor.cgColor
         // SwiftTerm accepts xterm OSC 4 palette changes through its display input.
         for (i,color) in palette.ansi.enumerated(){terminal.feed(text:"\u{1B}]4;\(i);#\(color)\u{07}")};terminal.needsDisplay=true
     }
@@ -149,7 +151,11 @@ struct TerminalPreferences: View {
             Text("admin@core-01:~$ ls -lah").foregroundStyle(uiColor(p.ansi[2]))
             Text("drwxr-xr-x   configs/").foregroundStyle(uiColor(p.ansi[4]))
             Text("-rw-r--r--   backup.tar.gz").foregroundStyle(uiColor(p.foreground))
-            Text("admin@core-01:~$ ▋").foregroundStyle(uiColor(p.foreground))
+            HStack(spacing: 0) {
+                Text("admin@core-01:~$ l")
+                Text("s").background(uiColor(p.foreground).opacity(Double(AppAppearance.terminalCaretOpacity)))
+            }.foregroundStyle(uiColor(p.foreground))
+                .accessibilityLabel("Example terminal cursor over the letter s")
             HStack(spacing: 3) { ForEach(Array(p.ansi.enumerated()), id: \.offset) { entry in RoundedRectangle(cornerRadius: 2).fill(uiColor(entry.element)).frame(height: 13) } }
         }.font(Font.custom(AppAppearance.font().fontName, size: size)).padding(.horizontal, paddingX).padding(.vertical, paddingY).frame(maxWidth: .infinity, alignment: .leading).background(uiColor(p.background), in: RoundedRectangle(cornerRadius: 6))
     }

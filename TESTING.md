@@ -605,3 +605,12 @@ Native acceptance checklist before release:
 - Confirm Run All/Selection previews the original text and host, cancel by default, never sends to a changed/disconnected/unauthenticated target or after vault lock, and only runs from a clean shell prompt. Verify single-line Insert never adds Return; multiline insertion is disabled. Check keyboard shortcuts only activate inside the editor (except Composer visibility toggle), and a custom Command-S is preserved.
 - Lock the vault with an open Composer, a pending Run, a pending SFTP rename/delete, and an open paste confirmation. Verify cancellation and draft clearing. Verify keyboard Paste and native context menus remain functional.
 - Test SFTP duplicate/malformed listings, 0600 staging and final file permissions, download mutation detection, existing destination rename conflicts, and large directory scrolling/selection/cell reuse. Verify no incomplete file published after a failed transfer. Measure CPU/memory and throughput on real macOS before making performance claims.
+
+
+## v0.2.70 — Translucent terminal cursor
+
+Native acceptance checklist:
+- In local, SSH and serial terminals, place the block cursor over letters, digits, punctuation and syntax-colored text in Vim/Nano in Portlane Light and Portlane Dark. Verify the cursor is visible and the covered glyph remains legible. Check colored and inverse-video cells, wide characters, focus loss, blinking and remote cursor-style/color changes.
+- Switch interface theme while a Follow Interface terminal is open; verify explicit light/dark/custom and host-specific terminal palettes retain their own cursor tint. Compare the Settings preview.
+- Verify cursor bar and underline modes remain visible at the shared alpha; confirm no input, focus, selection or paste regression.
+- Native macOS compilation, visual verification and DMG generation are required before release.
