@@ -1,0 +1,166 @@
+name: Publish Portlane Historical Releases
+'on':
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-historical.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: portlane-historical-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Verify and publish historical builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib, re, shutil, subprocess, tempfile, urllib.parse, zipfile
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          base = 'repos/' + repo
+          versions = [('0.2.7','0.2.71','83'), ('0.2.8','0.2.72','84'),
+                      ('0.2.9','0.2.73','85'), ('0.2.10','0.2.74','86')]
+          def run(*args, **kw):
+              return subprocess.run(args, check=True, **kw)
+          def output(*args):
+              return subprocess.check_output(args, text=True).strip()
+          def api(path):
+              return json.loads(output('gh','api',path))
+          def pages(path, key=None):
+              data = json.loads(output('gh','api','--paginate','--slurp',path))
+              return [item for page in data for item in (page[key] if key else page)]
+          def require(ok, message):
+              if not ok:
+                  raise RuntimeError(message)
+          def digest(path):
+              h = hashlib.sha256()
+              with open(path,'rb') as f:
+                  for chunk in iter(lambda: f.read(1024*1024), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+          def commit(ref):
+              obj = api(base+'/git/ref/'+ref.removeprefix('refs/'))['object']
+              while obj['type']=='tag':
+                  obj = api(base+'/git/tags/'+obj['sha'])['object']
+              require(obj['type']=='commit', f'{ref} is not a commit')
+              return obj['sha']
+          def tag_commit(tag):
+              refs = api(base+'/git/matching-refs/tags/'+tag)
+              if any(x['ref']=='refs/tags/'+tag for x in refs):
+                  return commit('refs/tags/'+tag)
+              return None
+          def latest():
+              tag = api(base+'/releases/latest')['tag_name']
+              require(re.fullmatch(r'v\d+\.\d+\.\d+',tag) and tuple(map(int,tag[1:].split('.'))) >= (0,3,0),
+                      'Latest must already be v0.3.0 or newer; no historical release will be published.')
+              return tag
+          def verify_image(dmg, version, build, folder):
+              run('hdiutil','verify',str(dmg))
+              mount = folder/'mount'
+              mount.mkdir()
+              run('hdiutil','attach',str(dmg),'-readonly','-nobrowse','-noautoopen','-owners','off','-mountpoint',str(mount))
+              try:
+                  app = mount/'Portlane.app'
+                  with open(app/'Contents/Info.plist','rb') as f:
+                      p = plistlib.load(f)
+                  require(p['CFBundleIdentifier']=='ir.rootprompt.portlane' and p['CFBundleShortVersionString']==version and str(p['CFBundleVersion'])==build,
+                          f'Incorrect application identity/version/build for {version}')
+                  run('codesign','--verify','--strict','--verbose=2',str(app))
+                  run('lipo',str(app/'Contents/MacOS/Portlane'),'-verify_arch','arm64','x86_64')
+              finally:
+                  run('hdiutil','detach',str(mount))
+          latest_before = latest()
+          releases = {r['tag_name']:r for r in pages(base+'/releases?per_page=100')}
+          plans = []
+          with tempfile.TemporaryDirectory(prefix='portlane-historical-') as temp:
+              root = pathlib.Path(temp)
+              # Verify all four builds before creating any release or tag.
+              for old,new,build in versions:
+                  tag, oldtag, branch = 'v'+new, 'v'+old, 'historical/v'+new
+                  sha = commit('refs/heads/'+branch)
+                  original = tag_commit(oldtag)
+                  require(original is not None, f'Original tag missing: {oldtag}')
+                  require(original in [p['sha'] for p in api(base+'/commits/'+sha)['parents']],
+                          f'{branch} is not rooted directly at {oldtag}')
+                  require(oldtag in releases and not releases[oldtag]['draft'], f'Original release missing: {oldtag}')
+                  existing_tag = tag_commit(tag)
+                  require(existing_tag in (None,sha), f'{tag} points to a different commit; refusing to overwrite')
+                  existing = releases.get(tag)
+                  if existing:
+                      require(not existing['draft'] and not existing['prerelease'] and existing_tag==sha,
+                              f'Existing release {tag} is not the expected published stable release')
+                      assets = {a['name']:a for a in existing['assets']}
+                      require(all(n in assets and assets[n]['size']>0 for n in ('Portlane-Universal.dmg','SHA256SUMS.txt')),
+                              f'Existing release {tag} has incomplete assets; refusing to overwrite')
+                      print(f'{tag} already published with expected tag and both assets; leaving unchanged.',flush=True)
+                      continue
+                  q = urllib.parse.urlencode({'branch':branch,'status':'success','event':'workflow_dispatch','head_sha':sha,'per_page':100})
+                  runs = pages(base+'/actions/workflows/build.yml/runs?'+q,'workflow_runs')
+                  candidates = sorted((r for r in runs if r['conclusion']=='success' and r['status']=='completed' and r['head_sha']==sha and r['head_branch']==branch and r['head_repository']['full_name']==repo), key=lambda r:r['id'], reverse=True)
+                  selected = None
+                  for r in candidates:
+                      artifacts = pages(base+f"/actions/runs/{r['id']}/artifacts?per_page=100",'artifacts')
+                      matches = [a for a in artifacts if a['name']=='Portlane-macOS' and not a['expired']]
+                      require(len(matches)<=1, f"Ambiguous artifact for run {r['id']}")
+                      if matches:
+                          selected = (r,matches[0]); break
+                  require(selected is not None, f'No retained successful build artifact for {branch} at {sha}; rerun Build Portlane on that branch')
+                  r,a = selected
+                  folder = root/new
+                  folder.mkdir()
+                  archive = folder/'artifact.zip'
+                  # curl does not forward Authorization to another host on redirects.
+                  run('curl','--fail','--silent','--show-error','--location','--retry','3',
+                      '--header','Authorization: Bearer '+os.environ['GH_TOKEN'],
+                      '--header','Accept: application/vnd.github+json',
+                      '--output',str(archive),os.environ['GITHUB_API_URL']+'/'+base+f"/actions/artifacts/{a['id']}/zip")
+                  expected = a.get('digest') or ''
+                  require(re.fullmatch(r'sha256:[0-9a-f]{64}',expected) and 'sha256:'+digest(archive)==expected,
+                          f'Artifact archive checksum missing or mismatched for {tag}')
+                  dmg = folder/'Portlane-Universal.dmg'
+                  with zipfile.ZipFile(archive) as z:
+                      files = [i for i in z.infolist() if not i.is_dir()]
+                      require(len(files)==1 and files[0].filename=='Portlane-Universal.dmg', f'Unexpected artifact contents for {tag}')
+                      with z.open(files[0]) as src, dmg.open('wb') as dest:
+                          shutil.copyfileobj(src,dest)
+                  archive.unlink()
+                  require(dmg.stat().st_size>0, f'Empty DMG for {tag}')
+                  verify_image(dmg,new,build,folder)
+                  sums = folder/'SHA256SUMS.txt'
+                  sums.write_text(digest(dmg)+'  Portlane-Universal.dmg\n')
+                  notes = folder/'notes.md'
+                  notes.write_text((releases[oldtag].get('body') or '').rstrip()+f'\n\nHistorical version correction of {oldtag} (build {build}). Application behavior unchanged. Use v0.3.0 or later for current releases.\n\nVerified build: {r["html_url"]}\n',encoding='utf-8')
+                  plans.append((tag,sha,existing_tag,dmg,sums,notes))
+                  print(f'Validated {tag}: run {r["id"]}, commit {sha}',flush=True)
+              # All preflight checks have passed. Publish in ascending version order.
+              for tag,sha,existing_tag,dmg,sums,notes in plans:
+                  latest()
+                  require(tag_commit(tag)==existing_tag, f'{tag} changed during preflight; refusing publication')
+                  # --latest=false explicitly leaves the current latest release alone.
+                  args = ['gh','release','create',tag,str(dmg),str(sums),'--repo',repo,'--target',sha,
+                          '--title','Portlane '+tag,'--notes-file',str(notes),'--latest=false']
+                  if existing_tag:
+                      args.append('--verify-tag')
+                  run(*args)
+                  require(tag_commit(tag)==sha, f'Unexpected published tag target: {tag}')
+                  published = api(base+'/releases/tags/'+tag)
+                  require(not published['draft'] and not published['prerelease'], f'{tag} did not publish as stable')
+                  latest()
+                  print(f'Published {tag}: {published["html_url"]}',flush=True)
+              final_latest = latest()
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                  f.write('## Historical release publication complete\n\n')
+                  for _,new,_ in versions:
+                      f.write(f'- [Portlane v{new}]({os.environ["GITHUB_SERVER_URL"]}/{repo}/releases/tag/v{new})\n')
+                  f.write(f'\nLatest: **{final_latest}** (before: {latest_before}). Original releases and tags retained.\n')
+          PY
