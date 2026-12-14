@@ -325,3 +325,7 @@ Restored original host icon status coloring and removed trailing host dots. Rest
 ## v0.2.8 — Compact DMG layout (build 84)
 
 Installer-only change: initial Finder bounds 640 × 360 points, 100-point icons, 12-point labels and proportionally scaled 1x/2x artwork based on the Mailane screenshot. No app UI, behavior, dependency or release workflow changes. Finder owns resizing and zoom; a conventional DMG cannot enforce a fixed window or disable those controls. Native macOS acceptance remains required.
+
+## v0.2.72 — Historical version correction (build 84)
+
+Reissue of v0.2.8 (build 84). Only the application version metadata and this historical note changed. The original release remains available; its behavior is unchanged. v0.3.0 is the successor release.
