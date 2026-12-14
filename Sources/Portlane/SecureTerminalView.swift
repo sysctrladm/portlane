@@ -197,6 +197,11 @@ final class SecureTerminalView: LocalProcessTerminalView {
         let board = NSPasteboard.general
         let stamp = board.changeCount
         guard let text = board.string(forType: .string), !text.isEmpty else { return }
+        guard text.utf8.count <= ComposerPolicy.maximumBytes, !ComposerPolicy.hasUnsafeControls(text, allowTab: true) else {
+            MainActor.assumeIsolated { PortlaneModal.notice(title: "Paste Blocked", message: "Clipboard contains unsafe terminal control characters or exceeds the paste limit. Review it in a text editor first.") }
+            return
+        }
+        let epoch = LocalVault.shared.epoch
         let confirm = UserDefaults.standard.object(forKey: "confirmMultilinePaste") as? Bool ?? true
         if confirm, text.contains(where: { $0.isNewline }) {
             let accepted = MainActor.assumeIsolated { PortlaneModal.confirm(title: "Paste Multiple Lines?",
@@ -204,11 +209,12 @@ final class SecureTerminalView: LocalProcessTerminalView {
                 action: "Paste", destructive: true, returnConfirmsFocusedAction: true) }
             // Revalidate the original terminal and clipboard after the nested
             // modal loop. Never restore focus or paste after a vault lock.
-            guard LocalVault.shared.unlocked, window === originalWindow,
+            guard LocalVault.shared.unlocked, LocalVault.shared.epoch == epoch, window === originalWindow,
                   !isHiddenOrHasHiddenAncestor else { return }
             if originalWindow.isKeyWindow { originalWindow.makeFirstResponder(self) }
             guard accepted, board.changeCount == stamp, process.running else { return }
         }
+        guard LocalVault.shared.unlocked, LocalVault.shared.epoch == epoch, board.changeCount == stamp, board.string(forType: .string) == text else {return}
         super.paste(sender)
     }
 }

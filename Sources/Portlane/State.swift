@@ -43,6 +43,8 @@ final class SessionMetrics: ObservableObject {
     deinit { task?.cancel() }
 }
 
+final class ComposerDraft: ObservableObject { @Published var text = "" }
+
 final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let id: UUID
     let host: PortlaneCore.Host?
@@ -162,6 +164,9 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     @Published private(set) var started = false
     @Published private(set) var processLaunched = false
     @Published private(set) var cancelled = false
+    let draftStore = ComposerDraft()
+    var composerDraft: String { get { draftStore.text } set { draftStore.text = newValue } }
+    var composerReady: Bool { canSend && (host == nil || isSerial || connectionDuration.startedAt != nil) }
     var canSend: Bool { !isSFTP && processLaunched && !ended && (!isSerial || serialReady) }
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") + (isSerial ? " — Serial" : "") }
     init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true, fileBrowserPreferences:FileBrowserPreferences?=nil, reconnecting:Bool=false) {
@@ -304,7 +309,6 @@ final class AppState: ObservableObject {
     @Published var editing: PortlaneCore.Host?
     @Published var newFolder = false
     @Published var newSnippet = false
-    @Published var composer = ""
     @Published var composerOpen = false
     private let directory = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Portlane",isDirectory:true)
     private var loadFailed = false
@@ -326,7 +330,7 @@ final class AppState: ObservableObject {
         } catch { Diagnostics.shared.record(.workspaceLoadFailed,.error); loadFailed = true; self.error = "Could not load saved hosts. Original file will not be overwritten. \(error.localizedDescription)" }
         if !loadFailed {Credentials.synchronize(workspace)}
         if !loadFailed {recordAddedOrder(workspace)}
-        do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { Diagnostics.shared.record(.workspaceScriptFailed,.error); snippetsLoadFailed = true; self.error = "Could not load scripts; original file will not be overwritten." }
+        do { let url = directory.appendingPathComponent("snippets.json"); if FileManager.default.fileExists(atPath:url.path) { snippets = try JSONDecoder().decode([Snippet].self,from:Data(contentsOf:url)) } } catch { Diagnostics.shared.record(.workspaceScriptFailed,.error); snippetsLoadFailed = true; self.error = "Could not load snippets; original file will not be overwritten." }
     }
     var canResetConfiguration: Bool { storageLock != nil }
     /// A snapshot of local workspace invariants only. Never accesses remote servers or exports IDs.
@@ -424,7 +428,7 @@ final class AppState: ObservableObject {
         UserDefaults.standard.set(lastOpened, forKey: "lastOpened")
     }
     func saveSnippetsChecked(_ list:[Snippet]) throws {
-        guard storageLock != nil, !snippetsLoadFailed else { throw HostError.invalid("Script storage is unavailable; restore snippets.json before saving.") }
+        guard storageLock != nil, !snippetsLoadFailed else { throw HostError.invalid("Snippet storage is unavailable; restore snippets.json before saving.") }
         let url = directory.appendingPathComponent("snippets.json")
         if FileManager.default.fileExists(atPath:url.path) {
             let old = try Data(contentsOf:url); _ = try JSONDecoder().decode([Snippet].self,from:old)
@@ -491,7 +495,29 @@ final class AppState: ObservableObject {
         var updated = panes; updated[i].sessions[j] = replacement; updated[i].selected = replacement.id
         session.stop(); panes = updated; activePane = pane
     }
-    func select(_ session:Session,in pane:UUID) { guard let i = panes.firstIndex(where:{$0.id == pane}) else {return}; panes[i].selected = session.id; activePane = pane; DispatchQueue.main.async { if let terminal=session.terminalIfLoaded {terminal.window?.makeFirstResponder(terminal)} } }
+    func select(_ session:Session,in pane:UUID) {
+        guard LocalVault.shared.unlocked, let i = panes.firstIndex(where:{$0.id == pane}), panes[i].sessions.contains(where: { $0 === session }) else {return}
+        panes[i].selected = session.id; activePane = pane
+        DispatchQueue.main.async { [weak self, weak session] in
+            guard LocalVault.shared.unlocked, let self, let session, self.selectedSession === session,
+                  let terminal=session.terminalIfLoaded, let window=terminal.window, window.attachedSheet == nil,
+                  !terminal.isHiddenOrHasHiddenAncestor else { return }
+            window.makeFirstResponder(terminal)
+        }
+    }
+    func navigateTab(number: Int? = nil, forward: Bool = true) {
+        guard LocalVault.shared.unlocked, NSApp.modalWindow == nil, let window = NSApp.keyWindow,
+              window.sheetParent == nil, window.attachedSheet == nil,
+              let pane = panes.first(where: { $0.id == activePane }) else { return }
+        let selected = pane.sessions.firstIndex { $0.id == pane.selected }
+        let index: Int?
+        if let number { index = TabNavigation.index(count: pane.sessions.count, selected: selected, number: number) }
+        else { index = TabNavigation.adjacent(count: pane.sessions.count, selected: selected, forward: forward) }
+        if let index { select(pane.sessions[index], in: pane.id) }
+    }
+    var activeTabCount: Int { panes.first(where: { $0.id == activePane })?.sessions.count ?? 0 }
+    func clearComposerDrafts() { for session in panes.flatMap(\.sessions) { session.composerDraft = "" } }
+
     func requestClose(_ session: Session, in pane: UUID) {
         guard pendingCloseRequest == nil,
               panes.contains(where: { $0.id == pane && $0.sessions.contains(where: { $0.id == session.id }) }) else { return }

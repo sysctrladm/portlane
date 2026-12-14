@@ -60,6 +60,10 @@ struct WorkspaceView: View {
     @State private var confirmSnippet:Snippet?
     @State private var pendingCommand: String?
     @State private var pendingSession: Session?
+    @State private var pendingEpoch: UUID?
+    @State private var pendingSource: String?
+    @AppStorage("composerHeight") private var composerHeight = 150.0
+    @GestureState private var composerDrag: Double = 0
     @State private var dialogGate = DialogRouteGate<WorkspaceDialogRoute>()
     @State private var dialogRoute: WorkspaceDialogRoute?
     private var c:Chrome { Chrome(light:light,accent:accent) }
@@ -68,7 +72,7 @@ struct WorkspaceView: View {
             .sheet(item:$dialogRoute,onDismiss:finishDialog){ route in dialogContent(route).portlaneSheetSurface() }
             .onAppear { reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:LocalVault.didLock)) { _ in
-                state.quickConnect=false;state.editing=nil;state.newFolder=false;state.newSnippet=false
+                state.clearComposerDrafts();snippetName="";snippetText="";state.quickConnect=false;state.editing=nil;state.newFolder=false;state.newSnippet=false
                 confirmHost=nil;confirmFolder=nil;confirmSnippet=nil;clearPendingCommand();state.cancelCloseRequest();state.error=nil;dialogRoute=nil
             }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
@@ -138,7 +142,7 @@ struct WorkspaceView: View {
             if !pendingDialogs.contains(active) {dialogRoute=nil}
         } else if let next=dialogGate.next(pendingDialogs) {dialogRoute=next}
     }
-    private func clearPendingCommand() { pendingCommand = nil; pendingSession = nil }
+    private func clearPendingCommand() { pendingCommand = nil; pendingSession = nil; pendingEpoch=nil;pendingSource=nil }
     private func finishDialog() {
         // Clear only the dismissed request; a new notice must not dismiss an editor.
         if let route=dialogGate.active {
@@ -165,13 +169,13 @@ struct WorkspaceView: View {
             if let host=state.editing {HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)})}
         case .newFolder: PortlaneNewFolderDialog {try state.addFolder($0)}
         case .newScript:
-            VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("New Script"); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Script Commands"); Text("Scripts are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneSurfaceDivider(); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(PortlanePopupDesign.padding).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
+            VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("New Snippet"); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Snippet Commands"); Text("Snippets are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneSurfaceDivider(); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(PortlanePopupDesign.padding).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
         case .deleteHost:
             if let h=confirmHost {PortlaneDeleteHostDialog(host:h,cancel:{confirmHost=nil},confirm:{remove in confirmHost=nil;state.delete(h,deleteCredentials:remove)})}
         case .deleteFolder:
             if let f=confirmFolder {PortlaneDeleteFolderDialog(path:f,workspace:state.workspace,cancel:{confirmFolder=nil},confirm:{mode,remove in confirmFolder=nil;state.deleteFolder(f,mode:mode,deleteCredentials:remove)})}
         case .deleteScript:
-            if let snippet=confirmSnippet {PortlaneConfirmationDialog(title:"Delete Script?",message:snippet.name,confirmTitle:"Delete",destructive:true,cancel:{confirmSnippet=nil},confirm:{confirmSnippet=nil;state.saveSnippets(state.snippets.filter{$0.id != snippet.id})})}
+            if let snippet=confirmSnippet {PortlaneConfirmationDialog(title:"Delete Snippet?",message:snippet.name,confirmTitle:"Delete",destructive:true,cancel:{confirmSnippet=nil},confirm:{confirmSnippet=nil;state.saveSnippets(state.snippets.filter{$0.id != snippet.id})})}
         case .closeSession:
             if let request = state.pendingCloseRequest {
                 PortlaneConfirmationDialog(title: request.title, message: request.message, confirmTitle: request.confirmTitle,
@@ -180,7 +184,18 @@ struct WorkspaceView: View {
             }
         case .notice: PortlaneNoticeDialog(title:"Portlane",message:state.error ?? "",close:{state.error=nil})
         case .sendCommands:
-            PortlaneConfirmationDialog(title:"Send Commands To Terminal?",message:"Target: \(pendingSession?.title ?? "terminal"). Confirm that the target is at a shell prompt. Commands will execute immediately.",confirmTitle:"Send",destructive:true,cancel:clearPendingCommand,confirm:{if let command=pendingCommand,let session=pendingSession,session.canSend {session.stage(command)};clearPendingCommand()})
+            VStack(alignment: .leading, spacing: PortlanePopupDesign.spacing) {
+                PortlanePopupHeader("Run Commands?")
+                Text("Target: \(pendingSession?.title ?? "Terminal") · \(pendingSession?.footerIdentity ?? "")").font(.headline)
+                Text("Confirm that the target is at a shell prompt with no pending input. Commands will execute immediately.").font(.caption)
+                ScrollView { Text(pendingSource ?? "").font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 140)
+                PortlaneSurfaceDivider()
+                PortlaneDialogActions(confirmTitle: "Run", destructive: true, defaultAction: false, cancelIsDefault: true, cancel: clearPendingCommand, confirm: {
+                    if let command=pendingCommand, let session=pendingSession, LocalVault.shared.unlocked,
+                       pendingEpoch == LocalVault.shared.epoch, state.selectedSession === session, session.composerReady { session.stage(command) }
+                    clearPendingCommand()
+                })
+            }.padding(PortlanePopupDesign.padding).frame(width: 480).portlaneSheetSurface().onExitCommand(perform: clearPendingCommand)
         }
     }
     var sidebarView: some View {
@@ -278,11 +293,11 @@ struct WorkspaceView: View {
     }
 
     private var scriptsHeader: some View {
-        let title = scriptsExpanded ? "Collapse Scripts" : "Expand Scripts"
+        let title = scriptsExpanded ? "Collapse Snippets" : "Expand Snippets"
         return HStack(spacing: WorkspaceToolbarLayout.actionGap) {
             Button(action: toggleScripts) {
                 HStack(spacing: 0) {
-                    Text("Scripts").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
+                    Text("Snippets").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, WorkspaceToolbarLayout.contentInset)
@@ -292,7 +307,7 @@ struct WorkspaceView: View {
             .buttonStyle(.plain)
             .help(title)
             .accessibilityLabel(title)
-            ToolButton(symbol: .plus, title: "New Script", color: c.muted) { state.newSnippet = true }
+            ToolButton(symbol: .plus, title: "New Snippet", color: c.muted) { state.newSnippet = true }
             ToolButton(symbol: scriptsExpanded ? .chevronDown : .chevronUp, title: title, color: c.muted, action: toggleScripts)
         }
         .padding(.trailing, WorkspaceToolbarLayout.toolbarInset)
@@ -323,8 +338,8 @@ struct WorkspaceView: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             withAnimation(.easeInOut(duration: 0.15)) { scriptsFraction = ScriptsPanelLayout.defaultFraction }
         })
-        .help("Drag to Resize Scripts; Double-Click to Reset")
-        .accessibilityLabel("Scripts Panel Height")
+        .help("Drag to Resize Snippets; Double-Click to Reset")
+        .accessibilityLabel("Snippets Panel Height")
         .accessibilityValue("\(Int((ScriptsPanelLayout.normalizedFraction(scriptsFraction) * 100).rounded())) Percent")
         .accessibilityAdjustableAction { direction in
             switch direction {
@@ -340,7 +355,7 @@ struct WorkspaceView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if state.snippets.isEmpty {
-                    Text("Reusable Commands and Scripts").font(.system(size: 11)).foregroundStyle(c.muted).padding(WorkspaceToolbarLayout.contentInset)
+                    Text("Reusable Commands and Snippets").font(.system(size: 11)).foregroundStyle(c.muted).padding(WorkspaceToolbarLayout.contentInset)
                 }
                 ForEach(state.snippets) { s in
                     HStack(spacing: WorkspaceToolbarLayout.labelGap) {
@@ -348,10 +363,13 @@ struct WorkspaceView: View {
                         Text(s.name).lineLimit(1)
                         Spacer()
                         HStack(spacing: WorkspaceToolbarLayout.actionGap) {
-                            ToolButton(symbol: .fileUp, title: "Open In Composer", color: c.muted) {
-                                state.composer = s.text; state.composerOpen = true
-                            }
-                            ToolButton(symbol: .trash, title: "Delete Script", color: c.red) {
+                            ToolButton(symbol: .fileUp, title: "Add to Composer", color: c.muted) {
+                                guard LocalVault.shared.unlocked, let session=state.selectedSession, !session.isSFTP else {return}
+                                let combined = session.composerDraft.isEmpty ? s.text : session.composerDraft + "\n" + s.text
+                                guard combined.utf8.count <= ComposerPolicy.maximumBytes else { state.error="Composer draft exceeds the size limit.";return }
+                                session.composerDraft=combined;state.composerOpen=true
+                            }.disabled(state.selectedSession == nil || state.selectedSession?.isSFTP == true)
+                            ToolButton(symbol: .trash, title: "Delete Snippet", color: c.red) {
                                 confirmSnippet = s
                             }
                         }
@@ -427,13 +445,15 @@ struct WorkspaceView: View {
     }
     func tabBar(_ p: Pane) -> some View {
         HStack(spacing:0) {
+            ScrollViewReader { proxy in
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:0) {
                     ForEach(p.sessions) { s in
                         SessionTab(session:s,selected:p.selected==s.id,c:c,select:{state.select(s,in:p.id)},close:{state.requestClose(s,in:p.id)})
-                            .fixedSize(horizontal:true,vertical:false)
+                            .fixedSize(horizontal:true,vertical:false).id(s.id)
                     }
                 }.fixedSize(horizontal:true,vertical:false)
+            }.onChange(of: p.selected) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
             }.frame(maxWidth:.infinity)
             HStack(spacing:WorkspaceToolbarLayout.actionGap) {
             if let selected = p.sessions.first(where:{$0.id==p.selected}), !selected.isSFTP, let host = selected.host, host.serial == nil {
@@ -460,7 +480,7 @@ struct WorkspaceView: View {
         Button { state.composerOpen.toggle() } label: {
             HStack(spacing: InterfaceGlyph.labelSpacing) {
                 PortlaneIcon(glyph: state.composerOpen ? .chevronDown : .chevronUp, color: c.muted)
-                Text("Command Composer").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
+                Text("Composer").font(.system(size: 12, weight: .medium)).foregroundStyle(c.text)
                 Spacer(minLength: 0)
                 if state.composerOpen {
                     Text("Review Before Sending").font(.system(size: 10)).foregroundStyle(c.muted)
@@ -472,34 +492,41 @@ struct WorkspaceView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(state.composerOpen ? "Collapse Command Composer" : "Expand Command Composer")
+        .help(state.composerOpen ? "Collapse Composer" : "Expand Composer")
         .accessibilityValue(state.composerOpen ? "Expanded" : "Collapsed")
         .overlay(alignment: .bottom) {
             if state.composerOpen { c.border.frame(height: 1).allowsHitTesting(false) }
         }
     }
 
+    private func requestRun(_ source: String, session: Session) {
+        guard LocalVault.shared.unlocked, state.selectedSession === session, session.composerReady, pendingCommand == nil else {return}
+        guard let payload = ComposerPolicy.payload(source, execute: true) else {state.error="Composer input contains unsupported control characters or exceeds the size limit.";return}
+        pendingSession=session;pendingEpoch=LocalVault.shared.epoch;pendingSource=source;pendingCommand=payload
+    }
+    private func insert(_ source: String, session: Session) {
+        guard LocalVault.shared.unlocked, state.selectedSession === session, session.composerReady,
+              let payload=ComposerPolicy.payload(source, execute: false) else {return}
+        session.stage(payload)
+        if let terminal=session.terminalIfLoaded, let window=terminal.window, window.attachedSheet == nil {window.makeFirstResponder(terminal)}
+    }
+    private var effectiveComposerHeight: Double { min(300,max(85,(composerHeight.isFinite ? composerHeight : 150) - composerDrag)) }
     var composerView: some View {
         VStack(spacing: 0) {
-            composerHeader
             if state.composerOpen {
-                TextEditor(text: $state.composer)
-                    .font(.system(size: 13, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .frame(height: 100).padding(.horizontal, WorkspaceToolbarLayout.toolbarInset).padding(.vertical, 6).background(c.terminal)
-                HStack(spacing:WorkspaceToolbarLayout.labelGap) {
-                    Spacer()
-                    Button("Clear") { state.composer = "" }
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(state.composer, forType: .string)
+                Rectangle().fill(c.border).frame(height: 4).contentShape(Rectangle())
+                    .gesture(DragGesture(coordinateSpace: .global).updating($composerDrag) { value, translation, _ in translation=Double(value.translation.height) }.onEnded { value in composerHeight=min(300,max(85,composerHeight-Double(value.translation.height))) })
+                    .onTapGesture(count: 2) { composerHeight=150 }
+                    .accessibilityLabel("Composer Height").accessibilityAdjustableAction { direction in
+                        switch direction {case .increment: composerHeight=min(300,composerHeight+20);case .decrement: composerHeight=max(85,composerHeight-20);@unknown default:break}
                     }
-                    Button("Send To Terminal") {
-                        pendingSession = state.selectedSession
-                        pendingCommand = state.composer.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r") + "\r"
-                    }
-                    .disabled(state.selectedSession?.canSend != true || state.composer.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                }.controlSize(.small).padding(WorkspaceToolbarLayout.toolbarInset)
+            }
+            composerHeader
+            if state.composerOpen, let session=state.selectedSession, !session.isSFTP {
+                SessionComposer(session: session, draftStore: session.draftStore, c: c, height: effectiveComposerHeight,
+                    run: { requestRun($0, session: session) }, insert: { insert($0, session: session) },
+                    save: { guard LocalVault.shared.unlocked, state.selectedSession === session, !session.composerDraft.isEmpty else {return};snippetName="";snippetText=session.composerDraft;snippetError=nil;state.newSnippet=true })
+                    .id(session.id)
             }
         }
         .frame(maxWidth: .infinity)

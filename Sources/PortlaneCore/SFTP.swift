@@ -35,7 +35,7 @@ public struct SFTPBuffer {
     public mutating func readBlob() throws -> Data { try take(Int(read32())) }
     public mutating func readString() throws -> String { guard let s=String(data:try readBlob(),encoding:.utf8) else { throw SFTPError.protocolError("Server returned a non-UTF-8 filename or message.") }; return s }
     public mutating func attrs(_ name:String) throws -> SFTPEntry {
-        let flags=try read32(); var size:UInt64?; var mode:UInt32?; var date:Date?
+        let flags=try read32(); guard flags & ~UInt32(0x8000000f) == 0 else { throw SFTPError.protocolError("Unsupported SFTP attribute flags.") }; var size:UInt64?; var mode:UInt32?; var date:Date?
         if flags & 1 != 0 { size=try read64() }
         if flags & 2 != 0 { _=try read32(); _=try read32() }
         if flags & 4 != 0 { mode=try read32() }
@@ -113,7 +113,7 @@ public final class SFTPClient {
     }
     public func initialize() throws {var b=SFTPBuffer();b.byte(1);b.u32(3);try send(b);var p=try packet();guard try p.readByte()==2,try p.read32()==3 else {throw SFTPError.protocolError("Server does not support SFTP v3.")}}
     private func request(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws -> (UInt8,SFTPBuffer) {sequence &+= 1;var b=SFTPBuffer();b.byte(kind);b.u32(sequence);encode(&b);try send(b);var p=try packet();let type=try p.readByte();guard try p.read32()==sequence else {invalidate();throw SFTPError.protocolError("Mismatched SFTP response.")};return(type,p)}
-    private func check(_ type:UInt8,_ buffer:inout SFTPBuffer,_ expected:UInt8) throws {if type==101 {let code=try buffer.read32();if code==0 && expected==101 {return};let message=(try? buffer.readString()) ?? "Server returned an error";throw SFTPError.status(code,message)};guard type==expected else {throw SFTPError.protocolError("Unexpected SFTP response \(type).")}}
+    private func check(_ type:UInt8,_ buffer:inout SFTPBuffer,_ expected:UInt8) throws {if type==101 {let code=try buffer.read32();if code==0 {if expected==101{return};throw SFTPError.protocolError("Unexpected success status instead of response data.")};let message=(try? buffer.readString()) ?? "Server returned an error";throw SFTPError.status(code,message)};guard type==expected else {throw SFTPError.protocolError("Unexpected SFTP response \(type).")}}
     private func status(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws {var (type,b)=try request(kind,encode);try check(type,&b,101)}
     private func handle(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws -> Data {var (type,b)=try request(kind,encode);try check(type,&b,102);return try b.readBlob()}
     private func close(_ h:Data) throws {try status(4){$0.blob(h)}}
@@ -121,8 +121,8 @@ public final class SFTPClient {
     public func realpath(_ path:String) throws -> String {var (type,b)=try request(16){$0.string(path)};try check(type,&b,104);guard try b.read32()>0 else {throw SFTPError.protocolError("Empty realpath response.")};return try b.readString()}
     public func stat(_ path:String) throws -> SFTPEntry {var (type,b)=try request(7){$0.string(path)};try check(type,&b,105);return try b.attrs((path as NSString).lastPathComponent)}
     public func list(_ path:String) throws -> [SFTPEntry] {
-        let h=try handle(11){$0.string(path)};defer{try? close(h)};var result:[SFTPEntry]=[]
-        while true {var (type,b)=try request(12){$0.blob(h)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Directory read failed")};try check(type,&b,104);let n=try b.read32();guard n>0,n<=100000,result.count+Int(n)<=200000 else {throw SFTPError.protocolError("Directory listing exceeds supported limits.")};for _ in 0..<n {let name=try b.readString();_=try b.readBlob();let entry=try b.attrs(name);if name != "." && name != ".." { _=try Self.child(path,name);result.append(entry)}}};return result
+        let h=try handle(11){$0.string(path)};defer{try? close(h)};var result:[SFTPEntry]=[];var names=Set<String>();var nameBytes=0;var totalEntries=0
+        while true {var (type,b)=try request(12){$0.blob(h)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Directory read failed")};try check(type,&b,104);let n=try b.read32();guard n>0,n<=100000,totalEntries+Int(n)<=200000 else {throw SFTPError.protocolError("Directory listing exceeds supported limits.")};totalEntries += Int(n);for _ in 0..<n {let name=try b.readString();_=try b.readBlob();let entry=try b.attrs(name);if name != "." && name != ".." { _=try Self.child(path,name);nameBytes += name.utf8.count;guard name.utf8.count<=4096,nameBytes<=32*1024*1024,names.insert(name).inserted else {throw SFTPError.protocolError("Invalid or excessive directory names.")};result.append(entry)}}};return result
     }
     public func mkdir(_ path:String) throws {try status(14){$0.string(path);$0.u32(0)}}
     public func remove(_ path:String,directory:Bool) throws {try status(directory ? 15 : 13){$0.string(path)}}
@@ -147,7 +147,7 @@ public final class SFTPClient {
         catch SFTPError.status(let code,_) where code==2 { /* absent */ }
         if cancel(){throw SFTPError.cancelled}
         let temporary=try Self.child(root,".portlane-\(UUID().uuidString).part")
-        let h=try handle(3){$0.string(temporary);$0.u32(0x2|0x8|0x20);$0.u32(0)}
+        let h=try handle(3){$0.string(temporary);$0.u32(0x2|0x8|0x20);$0.u32(4);$0.u32(0o600)}
         var closed=false
         defer{if !closed {try? close(h)}}
         do {
@@ -162,11 +162,11 @@ public final class SFTPClient {
             guard local==initial,offset==initial.size else{throw SFTPError.protocolError("Local source changed during upload.")}
             var (type,attributes)=try request(8){$0.blob(h)};try check(type,&attributes,105)
             let written=try attributes.attrs(destination)
-            guard written.regular,written.size==offset else{throw SFTPError.protocolError("Remote upload size or type could not be verified.")}
+            guard written.regular,written.size==offset,let mode=written.mode,mode & 0o077 == 0 else{throw SFTPError.protocolError("Remote upload size or type could not be verified.")}
             try close(h);closed=true
             if cancel(){throw SFTPError.cancelled}
             let staged=try stat(temporary)
-            guard staged.regular,staged.size==written.size,staged.modified==written.modified else{throw SFTPError.protocolError("Remote staging file changed before publication.")}
+            guard staged.regular,staged.size==written.size,staged.modified==written.modified,staged.mode==written.mode else{throw SFTPError.protocolError("Remote staging file changed before publication.")}
             guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed before publication.")}
             if cancel(){throw SFTPError.cancelled}
             try rename(temporary,to:remote)
@@ -229,6 +229,10 @@ public final class SFTPClient {
             while true {if cancel(){throw SFTPError.cancelled};var (type,b)=try request(5){$0.blob(h);$0.u64(offset);$0.u32(32768)};if type==101 {let code=try b.read32();if code==1 {break};throw SFTPError.status(code,(try? b.readString()) ?? "Read failed")};try check(type,&b,103);let chunk=try b.readBlob();guard !chunk.isEmpty,chunk.count<=32768 else {throw SFTPError.protocolError("Invalid SFTP data length.")};guard offset<=maxBytes,UInt64(chunk.count)<=maxBytes-offset else {throw SFTPError.protocolError("Download exceeds configured batch limit.")};try file.write(contentsOf:chunk);offset += UInt64(chunk.count);progress(offset)}
             guard opened.size.map({$0==offset}) ?? true else {throw SFTPError.protocolError("Remote file size changed during download.")}
             if cancel(){throw SFTPError.cancelled}
+            var (finalKind,finalAttributes)=try request(8){$0.blob(h)}
+            try check(finalKind,&finalAttributes,105)
+            let final=try finalAttributes.attrs(name)
+            guard final.regular,final.size==opened.size,final.modified==opened.modified else {throw SFTPError.protocolError("Remote source changed during download.")}
             try closeTransfer()
             if cancel(){throw SFTPError.cancelled}
             try file.close();try directory.publish(temp,to:name)

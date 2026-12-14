@@ -64,6 +64,7 @@ struct SFTPFileTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var parent: SFTPFileTable
         private var updating = false
+        private var indexesByID: [String:Int] = [:]
         private weak var activeMenu: NSMenu?
         init(_ parent: SFTPFileTable) { self.parent = parent }
         func update(_ next: SFTPFileTable, table: FileTableView, initial: Bool = false) {
@@ -74,8 +75,11 @@ struct SFTPFileTable: NSViewRepresentable {
             defer { updating = false }
             table.isEnabled = !next.disabled
             table.backgroundColor = NSColor(next.c.terminal)
-            if reload { table.reloadData() }
-            let indexes = IndexSet(next.entries.indices.filter { next.selection.contains(next.entries[$0].id) })
+            if reload {
+                indexesByID = Dictionary(next.entries.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+                table.reloadData()
+            }
+            let indexes = IndexSet(next.selection.compactMap { indexesByID[$0] })
             if table.selectedRowIndexes != indexes { table.selectRowIndexes(indexes, byExtendingSelection: false) }
         }
         func numberOfRows(in tableView: NSTableView) -> Int { parent.entries.count }
@@ -86,8 +90,10 @@ struct SFTPFileTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard parent.entries.indices.contains(row) else { return nil }
             let item = parent.entries[row]
-            let cell = FileDisplayCell()
-            let host = NSHostingView(rootView: HStack(spacing:WorkspaceToolbarLayout.actionGap) {
+            let identifier = NSUserInterfaceItemIdentifier("portlane.file.cell")
+            let cell = (tableView.makeView(withIdentifier: identifier, owner: nil) as? FileDisplayCell) ?? FileDisplayCell()
+            cell.identifier = identifier
+            let content = AnyView(HStack(spacing:WorkspaceToolbarLayout.actionGap) {
                 HStack(spacing:WorkspaceToolbarLayout.labelGap) {
                     PortlaneIcon(glyph:item.symbol,color:item.directory ? parent.c.sage:parent.c.muted)
                     Text(item.name).foregroundStyle(parent.c.text).lineLimit(1)
@@ -96,9 +102,7 @@ struct SFTPFileTable: NSViewRepresentable {
                 Text(item.sizeText).foregroundStyle(parent.c.muted).frame(width:WorkspaceToolbarLayout.fileSizeColumnWidth,alignment:.trailing)
                 Text(item.modified?.formatted(date:.abbreviated,time:.omitted) ?? "—").foregroundStyle(parent.c.muted).lineLimit(1).frame(width:WorkspaceToolbarLayout.fileModifiedColumnWidth,alignment:.trailing)
             }.font(.system(size:11)).padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.fileRowHeight))
-            host.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(host)
-            NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo:cell.leadingAnchor),host.trailingAnchor.constraint(equalTo:cell.trailingAnchor),host.topAnchor.constraint(equalTo:cell.topAnchor),host.bottomAnchor.constraint(equalTo:cell.bottomAnchor)])
+            cell.setContent(content)
             cell.toolTip = "Permissions: \(item.permissionText) · \(item.sizeText) · \(item.modified?.formatted() ?? "Unknown date")"
             cell.setAccessibilityLabel(item.name)
             return cell
@@ -269,6 +273,13 @@ final class FileTableView: NSTableView {
 
 }
 private final class FileDisplayCell: NSTableCellView {
+    private var host: NSHostingView<AnyView>?
+    func setContent(_ content: AnyView) {
+        if let host {host.rootView=content;return}
+        let view=NSHostingView(rootView:content);host=view
+        view.translatesAutoresizingMaskIntoConstraints=false;addSubview(view)
+        NSLayoutConstraint.activate([view.leadingAnchor.constraint(equalTo:leadingAnchor),view.trailingAnchor.constraint(equalTo:trailingAnchor),view.topAnchor.constraint(equalTo:topAnchor),view.bottomAnchor.constraint(equalTo:bottomAnchor)])
+    }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 private final class FileSelectionRowView: NSTableRowView {

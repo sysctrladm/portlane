@@ -2,6 +2,7 @@ import Foundation
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case quickConnect, upload, download, hiddenFiles, sidebar, localTerminal, newConnection, closeTab, splitHorizontal, splitVertical, settings, lockVault
+    case nextTab, previousTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, composer
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -17,6 +18,11 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .splitVertical: return "Split Top / Bottom"
         case .settings: return "Settings"
         case .lockVault: return "Lock Credential Vault"
+        case .nextTab: return "Next Tab"
+        case .previousTab: return "Previous Tab"
+        case .lastTab: return "Last Tab"
+        case .composer: return "Show / Hide Composer"
+        default: return "Select Tab \(rawValue.dropFirst(3))"
         }
     }
     public var defaultBinding: ShortcutBinding {
@@ -33,6 +39,11 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .splitVertical: return .init(key: "d", shift: true)
         case .settings: return .init(key: ",")
         case .lockVault: return .init(key: "l", shift: true)
+        case .nextTab: return .init(key: "]", shift: true)
+        case .previousTab: return .init(key: "[", shift: true)
+        case .lastTab: return .init(key: "9")
+        case .composer: return .init(key: "j")
+        default: return .init(key: String(rawValue.dropFirst(3)))
         }
     }
 }
@@ -107,6 +118,9 @@ public struct ShortcutPreferences: Equatable {
         if values[ShortcutAction.lockVault.rawValue] == nil,
            candidate.conflict(for: ShortcutAction.lockVault.defaultBinding, excluding: .lockVault) != nil {
             candidate.overrides[ShortcutAction.lockVault.rawValue] = .unassigned
+        }
+        for action in ShortcutAction.allCases where values[action.rawValue] == nil && candidate.conflict(for: action.defaultBinding, excluding: action) != nil {
+            if [.nextTab, .previousTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab, .composer].contains(action) { candidate.overrides[action.rawValue] = .unassigned }
         }
         let assigned = ShortcutAction.allCases.map { candidate.binding(for: $0) }.filter { !$0.isUnassigned }
         guard Set(assigned).count == assigned.count else { return }

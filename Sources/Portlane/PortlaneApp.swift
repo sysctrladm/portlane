@@ -9,8 +9,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     private var exitConfirmation = ExitConfirmationGate()
     private var lockObserver: NSObjectProtocol?
     func applicationDidFinishLaunching(_ notification: Notification) {
-        lockObserver = NotificationCenter.default.addObserver(forName: LocalVault.didLock, object: nil, queue: nil) { _ in
+        lockObserver = NotificationCenter.default.addObserver(forName: LocalVault.didLock, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.state?.clearComposerDrafts()
                 if let modal = NSApp.modalWindow { NSApp.abortModal(); modal.orderOut(nil) }
                 for window in NSApp.windows where window.isVisible {
                     if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel); sheet.orderOut(nil) }
@@ -82,6 +83,30 @@ private struct SFTPCommands: Commands {
         }
     }
 }
+private struct TabCommands: Commands {
+    @ObservedObject var state: AppState
+    @ObservedObject private var vault = LocalVault.shared
+    @AppStorage(ShortcutPreferences.storageKey) private var stored = "{}"
+    @FocusedValue(\.portlaneWorkspace) private var workspaceFocused
+    private var enabled: Bool { vault.unlocked && workspaceFocused == true }
+    private func shortcut(_ action: ShortcutAction) -> KeyboardShortcut? { ShortcutPreferences(stored: stored).binding(for: action).keyboardShortcut }
+    var body: some Commands {
+        CommandMenu("Tabs") {
+            Button("Next Tab") { state.navigateTab() }.keyboardShortcut(shortcut(.nextTab)).disabled(!enabled || state.activeTabCount < 2)
+            Button("Previous Tab") { state.navigateTab(forward: false) }.keyboardShortcut(shortcut(.previousTab)).disabled(!enabled || state.activeTabCount < 2)
+            Divider()
+            ForEach([ShortcutAction.tab1,.tab2,.tab3,.tab4,.tab5,.tab6,.tab7,.tab8]) { action in
+                let number = Int(action.rawValue.dropFirst(3)) ?? 1
+                Button(action.title) { state.navigateTab(number: number) }
+                    .keyboardShortcut(shortcut(action)).disabled(!enabled || state.activeTabCount < number)
+            }
+            Button("Last Tab") { state.navigateTab(number: 9) }.keyboardShortcut(shortcut(.lastTab)).disabled(!enabled || state.activeTabCount == 0)
+            Divider()
+            Button(state.composerOpen ? "Hide Composer" : "Show Composer") { state.composerOpen.toggle() }
+                .keyboardShortcut(shortcut(.composer)).disabled(!enabled || state.selectedSession == nil || state.selectedSession?.isSFTP == true)
+        }
+    }
+}
 struct PortlaneApp:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state=AppState()
@@ -107,6 +132,7 @@ struct PortlaneApp:App {
                 CommandGroup(replacing:.newItem){Button("New Local Terminal"){state.open()}.keyboardShortcut(shortcut(.localTerminal)).disabled(!vault.unlocked);Button("New Connection"){state.editing=PortlaneCore.Host()}.keyboardShortcut(shortcut(.newConnection)).disabled(!vault.unlocked);Button("New Folder"){state.newFolder=true}.disabled(!vault.unlocked)}
                 CommandMenu("Workspace") {Button("Quick Connect"){state.quickConnect=true}.keyboardShortcut(shortcut(.quickConnect)).disabled(!vault.unlocked);Button(sidebar ? "Hide Sidebar":"Show Sidebar"){sidebar.toggle()}.keyboardShortcut(shortcut(.sidebar)).disabled(!vault.unlocked);Divider();Button("Split Left / Right"){state.split(sideBySide:true)}.keyboardShortcut(shortcut(.splitHorizontal)).disabled(!vault.unlocked);Button("Split Top / Bottom"){state.split(sideBySide:false)}.keyboardShortcut(shortcut(.splitVertical)).disabled(!vault.unlocked);Button("Close Tab"){state.closeSelected()}.keyboardShortcut(shortcut(.closeTab)).disabled(!vault.unlocked || state.selectedSession == nil || state.pendingCloseRequest != nil)}
                 CommandMenu("Serial") { Button("Send Break"){state.selectedSession?.sendBreak()}.disabled(!vault.unlocked || state.selectedSession?.serialReady != true || state.selectedSession?.ended == true) }
+                TabCommands(state: state)
                 SFTPCommands(state: state)
             }
     }

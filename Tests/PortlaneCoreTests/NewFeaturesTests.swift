@@ -45,6 +45,27 @@ final class NewFeaturesTests:XCTestCase {
         responses += status(4,1);responses += status(5,0)
         try withClient(responses){client,_ in try client.initialize();XCTAssertEqual(try client.realpath("."),"/home/admin");let entries=try client.list("/home/admin");XCTAssertEqual(entries.count,1);XCTAssertEqual(entries[0].name,"data file");XCTAssertEqual(entries[0].size,999);XCTAssertTrue(entries[0].regular)}
     }
+    func testSFTPRejectsDuplicateNamesAndUnknownAttributes() throws {
+        var responses=frame{$0.byte(102);$0.u32(1);$0.blob(Data([1]))}
+        responses += frame { b in
+            b.byte(104);b.u32(2);b.u32(2)
+            for _ in 0..<2 { b.string("duplicate");b.string("");b.u32(0) }
+        }
+        responses += status(3,0)
+        try withClient(responses) {client,_ in XCTAssertThrowsError(try client.list("/"))}
+        var invalid=SFTPBuffer();invalid.u32(16)
+        XCTAssertThrowsError(try invalid.attrs("file"))
+    }
+    func testSFTPRejectsChangedDownloadBeforePublishing() throws {
+        func attrs(_ id:UInt32,_ modified:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(13);$0.u64(1);$0.u32(0o100600);$0.u32(0);$0.u32(modified)}}
+        var responses=attrs(1,1)+frame{$0.byte(102);$0.u32(2);$0.blob(Data([7]))}+attrs(3,1)
+        responses += frame{$0.byte(103);$0.u32(4);$0.blob(Data([42]))}+status(5,1)+attrs(6,2)+status(7,0)
+        try withClient(responses) {client,folder in
+            let target=folder.appendingPathComponent("target")
+            XCTAssertThrowsError(try client.download("/remote",to:target,cancel:{false},progress:{_ in}))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:target.path))
+        }
+    }
     func testSFTPRejectsMalformedResponse() throws {
         try withClient(Data([0,0,0,5,2,0])){c,_ in XCTAssertThrowsError(try c.initialize())}
         try withClient(frame{$0.byte(104);$0.u32(999);$0.u32(0)}){c,_ in XCTAssertThrowsError(try c.realpath("."))}
@@ -52,9 +73,9 @@ final class NewFeaturesTests:XCTestCase {
     func testSFTPDownloadAndNoOverwrite() throws {
         let payload=Data("binary\0data".utf8)
         func attrs(_ id:UInt32)->Data {frame{$0.byte(105);$0.u32(id);$0.u32(5);$0.u64(UInt64(payload.count));$0.u32(0o100600)}}
-        var responses=attrs(1);responses += frame{$0.byte(102);$0.u32(2);$0.blob(Data([7]))};responses += attrs(3);responses += frame{$0.byte(103);$0.u32(4);$0.blob(payload)};responses += status(5,1);responses += status(6,0)
+        var responses=attrs(1);responses += frame{$0.byte(102);$0.u32(2);$0.blob(Data([7]))};responses += attrs(3);responses += frame{$0.byte(103);$0.u32(4);$0.blob(payload)};responses += status(5,1);responses += attrs(6);responses += status(7,0)
         try withClient(responses){client,folder in let output=folder.appendingPathComponent("download");try client.download("/remote",to:output,cancel:{false},progress:{_ in});XCTAssertEqual(try Data(contentsOf:output),payload)}
-        try withClient(responses+attrs(7)){client,folder in let output=folder.appendingPathComponent("download");let previous=Data("existing".utf8);try previous.write(to:output);XCTAssertThrowsError(try client.download("/remote",to:output,cancel:{false},progress:{_ in})) { error in
+        try withClient(responses+attrs(8)){client,folder in let output=folder.appendingPathComponent("download");let previous=Data("existing".utf8);try previous.write(to:output);XCTAssertThrowsError(try client.download("/remote",to:output,cancel:{false},progress:{_ in})) { error in
             guard case SFTPError.destinationExists = error else { return XCTFail("Expected a destination conflict, got \(error)") }
         };XCTAssertEqual(try Data(contentsOf:output),previous);XCTAssertTrue(try client.stat("/another").regular)}
     }

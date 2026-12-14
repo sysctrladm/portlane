@@ -9,7 +9,7 @@ import Glibc
 /// Reset and restore only application preferences, never the entire defaults domain.
 public enum ConfigurationReset {
     public static let keys = [
-        "sidebarVisible", "sidebarWidth", "workspaceSort", "scriptsPanelExpanded", "scriptsPanelFraction",
+        "sidebarVisible", "sidebarWidth", "workspaceSort", "scriptsPanelExpanded", "scriptsPanelFraction", "composerHeight",
         "lightTheme", "accentColor", "fontSize", "terminalFont", "terminalTheme",
         "customTerminalBackground", "customTerminalForeground", "customTerminalANSI",
         "terminalPaddingX", "terminalPaddingY", ScrollbackPreference.storageKey,
@@ -131,6 +131,7 @@ public enum ConfigurationReset {
         case "sidebarVisible", "scriptsPanelExpanded", "lightTheme", "sftpHidden", ConfirmationPreferences.quitKey, ConfirmationPreferences.closeKey, "confirmMultilinePaste", "allowAgentForwarding", "allowX11Forwarding", "allowConfiguredForwarding", "diagnosticEnabled", DiagnosticPreferences.performanceKey, DiagnosticPreferences.terminationKey:
             guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { throw invalid }; return n.boolValue
         case "sidebarWidth": return try bounded(175...420)
+        case "composerHeight": return try bounded(85...300)
         case "scriptsPanelFraction": return try bounded(ScriptsPanelLayout.minimumFraction...ScriptsPanelLayout.maximumFraction)
         case "fontSize": return try bounded(10...24)
         case "terminalPaddingX", "terminalPaddingY": return try bounded(0...24)

@@ -457,7 +457,7 @@ struct SettingsView: View {
             Text("Local Recovery").font(.headline)
             Text("Portlane keeps one previous validated snapshot of saved hosts and scripts. Backups do not include vault passwords.").foregroundStyle(.secondary)
             Button("Restore Workspace Backup"){restoreTarget="hosts"}.disabled(!state.hasWorkspaceBackup)
-            Button("Restore Script Backup"){restoreTarget="scripts"}.disabled(!state.hasScriptBackup)
+            Button("Restore Snippet Backup"){restoreTarget="scripts"}.disabled(!state.hasScriptBackup)
         case "Vault":
             VaultPreferences()
         case "SFTP":

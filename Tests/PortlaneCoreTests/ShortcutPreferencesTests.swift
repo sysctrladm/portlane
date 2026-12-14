@@ -4,7 +4,7 @@ import XCTest
 final class ShortcutPreferencesTests: XCTestCase {
     func testDefaultsAreValidUniqueAndPreserveExistingAssignments() {
         let prefs = ShortcutPreferences()
-        XCTAssertEqual(ShortcutAction.allCases.count, 12)
+        XCTAssertEqual(ShortcutAction.allCases.count, 24)
         let bindings = ShortcutAction.allCases.map { prefs.binding(for: $0) }
         XCTAssertEqual(Set(bindings).count, bindings.count)
         XCTAssertTrue(bindings.allSatisfy { $0.validationError == nil })
