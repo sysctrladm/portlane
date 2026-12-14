@@ -320,3 +320,7 @@ Based on v0.2.69. The shared terminal appearance path now requests a foreground-
 ## v0.2.7 — Requested UI reversion (build 83; based on v0.2.70)
 
 Restored original host icon status coloring and removed trailing host dots. Restored the static 6-point footer dot with original color mapping and spacing. Removed the Composer identity/line-count/encoding strip; editor, actions and execution confirmation remain unchanged. Version intentionally set to 0.2.7 for manual release management.
+
+## v0.2.71 — Historical version correction (build 83)
+
+Reissue of v0.2.7 (build 83). Only the application version metadata and this historical note changed. The original release remains available; its behavior is unchanged. v0.3.0 is the successor release.
