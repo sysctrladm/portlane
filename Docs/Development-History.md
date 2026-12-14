@@ -316,3 +316,7 @@ Deferred: SFTP packet pipelining, broader transfer error classification and forc
 ## v0.2.70 — Translucent terminal cursor (build 82)
 
 Based on v0.2.69. The shared terminal appearance path now requests a foreground-tinted caret at 28% opacity and explicitly supplies the terminal foreground as the block-cursor glyph color. This applies to local, SSH and serial terminals, including live theme updates, host-specific and custom palettes. The existing cursor shape, focus and blink behavior remain controlled by SwiftTerm; the shared caret color also affects bar/underline styles. The terminal preferences preview illustrates the translucent block over a character. No dependencies, security policies, connection behavior or unrelated UI changed. Native SwiftTerm rendering (including syntax-colored glyphs and applications that override cursor colors) still requires macOS acceptance.
+
+## v0.2.7 — Requested UI reversion (build 83; based on v0.2.70)
+
+Restored original host icon status coloring and removed trailing host dots. Restored the static 6-point footer dot with original color mapping and spacing. Removed the Composer identity/line-count/encoding strip; editor, actions and execution confirmation remain unchanged. Version intentionally set to 0.2.7 for manual release management.

@@ -31,13 +31,5 @@ public enum ConnectionIndicator: Equatable {
         case .disconnected: return "Disconnected"
         }
     }
-    public var pulsePeriod: Double? {
-        switch self {
-        case .connected: return 2.8
-        case .connecting, .reconnecting: return 1.4
-        default: return nil
-        }
-    }
-    public static let diameter: CGFloat = 8
-    public static let slot: CGFloat = 24
+    public static let diameter: CGFloat = InterfaceGlyph.connectionStatusDiameter
 }

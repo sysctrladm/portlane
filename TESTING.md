@@ -614,3 +614,7 @@ Native acceptance checklist:
 - Switch interface theme while a Follow Interface terminal is open; verify explicit light/dark/custom and host-specific terminal palettes retain their own cursor tint. Compare the Settings preview.
 - Verify cursor bar and underline modes remain visible at the shared alpha; confirm no input, focus, selection or paste regression.
 - Native macOS compilation, visual verification and DMG generation are required before release.
+
+## v0.2.7 — UI reversion (build 83)
+
+Native acceptance: compare host icon colors and footer dot geometry to v0.2.66 in both interface themes. Verify no host dots, no footer pulse or extra slot, and no Composer information strip. Confirm Composer actions and target confirmation are unchanged.

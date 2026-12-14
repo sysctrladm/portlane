@@ -18,12 +18,8 @@ final class ConnectionIndicatorTests: XCTestCase {
         XCTAssertEqual(ConnectionIndicator.aggregate([.failed, .running]), .running)
         XCTAssertEqual(ConnectionIndicator.aggregate([.failed, .disconnected]), .failed)
     }
-    func testPulsePolicyAndGeometry() {
-        XCTAssertEqual(ConnectionIndicator.connected.pulsePeriod, 2.8)
-        XCTAssertEqual(ConnectionIndicator.connecting.pulsePeriod, 1.4)
-        XCTAssertEqual(ConnectionIndicator.reconnecting.pulsePeriod, 1.4)
-        for status: ConnectionIndicator in [.failed, .disconnected, .running] { XCTAssertNil(status.pulsePeriod) }
-        XCTAssertLessThanOrEqual(ConnectionIndicator.diameter * 2.8, ConnectionIndicator.slot)
-        XCTAssertLessThanOrEqual(ConnectionIndicator.slot, WorkspaceToolbarLayout.rowHeight)
+    func testOriginalCompactGeometry() {
+        XCTAssertEqual(ConnectionIndicator.diameter, 6)
+        XCTAssertEqual(ConnectionIndicator.diameter, InterfaceGlyph.connectionStatusDiameter)
     }
 }

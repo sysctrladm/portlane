@@ -18,11 +18,6 @@ struct SessionComposer: View {
             ComposerTextEditor(text: $draftStore.text, selection: $selection, light: c.light,
                 run: run, runSelection: run, insert: insert, save: save)
                 .frame(height: height).padding(.horizontal, WorkspaceToolbarLayout.toolbarInset).background(c.terminal)
-            HStack {
-                Text(session.footerIdentity).lineLimit(1)
-                Spacer()
-                Text("\(draft.isEmpty ? 0 : draft.components(separatedBy: .newlines).count) lines · UTF-8")
-            }.font(.caption).foregroundStyle(c.muted).padding(.horizontal, WorkspaceToolbarLayout.contentInset).padding(.vertical, 4)
             HStack(spacing: WorkspaceToolbarLayout.labelGap) {
                 Button("Save as Snippet", action: save).disabled(draft.isEmpty)
                 Button("Clear") { session.composerDraft = ""; selection = "" }.disabled(draft.isEmpty)
