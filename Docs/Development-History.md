@@ -333,3 +333,7 @@ Whole-tab pages with native All Open Tabs menu and conditional navigation arrows
 ## v0.2.10 — Tab layout corrections (build 86)
 
 Whole-tab pages use remaining width before moving to the next page, with a backfilled final window. Only titles may truncate; the 28-point close and navigation hit areas remain unchanged. The native menu and navigation controls stay together, with duplicate menu titles numbered only when necessary. Session UUIDs anchor browsing; title measurements are cached per pane. Selection changes and width changes preserve or reveal the selected session as appropriate. Horizontal gestures advance once per gesture; discrete wheel events are throttled. SFTP focus restoration prefers the most recently used file table, with selection, window and vault checks. Native macOS acceptance is required. No changes to connection protocols, appearance preferences, Composer or installer.
+
+## v0.2.74 — Historical version correction (build 86)
+
+Reissue of v0.2.10 (build 86). Only the application version metadata and this historical note changed. The original release remains available; its behavior is unchanged. v0.3.0 is the successor release.
