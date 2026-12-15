@@ -18,7 +18,7 @@ class StabilityTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        for name in ('Package.swift', 'Package.resolved', 'Resources/Info.plist', '.github/workflows/build.yml', 'Scripts/build.sh', 'Scripts/package.sh', 'Scripts/prepare-lucide.sh', 'Scripts/generate-lucide-artwork.py', 'Scripts/lucide-vendor.py', 'Scripts/bundle-fonts.sh', *stability.REQUIREMENTS):
+        for name in ('Package.swift', 'Package.resolved', 'Resources/Info.plist', '.github/workflows/build.yml', '.github/workflows/publish-historical.yml', 'Scripts/build.sh', 'Scripts/package.sh', 'Scripts/prepare-lucide.sh', 'Scripts/generate-lucide-artwork.py', 'Scripts/lucide-vendor.py', 'Scripts/bundle-fonts.sh', *stability.REQUIREMENTS):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(stability.ROOT / name, target)
@@ -82,6 +82,14 @@ class StabilityTests(unittest.TestCase):
 
     def test_unreviewed_workflow(self):
         (self.root / '.github/workflows/other.yml').write_text('name: unreviewed\n')
+        self.reject()
+
+    def test_modified_historical_workflow(self):
+        self.edit('.github/workflows/publish-historical.yml', 'actions: write', 'actions: read')
+        self.reject()
+
+    def test_missing_historical_workflow(self):
+        (self.root / '.github/workflows/publish-historical.yml').unlink()
         self.reject()
 
     def test_missing_toolchain_check(self):

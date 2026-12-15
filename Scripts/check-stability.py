@@ -5,6 +5,7 @@ This is a repository policy check, not a vulnerability scanner or API audit.
 Changing a dependency/toolchain requires a reviewed update to this allowlist.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import plistlib
@@ -66,7 +67,12 @@ def validate(root):
     # The current workflow uses a deliberately simple, line-oriented YAML subset.
     # Reject unreviewed workflows rather than attempting to parse arbitrary YAML.
     workflows = sorted(p.name for p in (root / '.github/workflows').iterdir() if p.suffix in ('.yml', '.yaml'))
-    require(workflows == ['build.yml'], 'New workflow requires stability review.')
+    require(workflows == ['build.yml', 'publish-historical.yml'], 'New workflow requires stability review.')
+    # The one additional, reviewed historical publisher is pinned in full.
+    # Any modification requires a fresh review; no general workflow bypass.
+    historical = read('.github/workflows/publish-historical.yml')
+    require(hashlib.sha256(historical.encode('utf-8')).hexdigest() == 'db93cb9646d49add048fa441890631eed706d850b8511083aa072a9c8c4207fc',
+            'Historical publishing workflow differs from the reviewed version.')
     workflow = read('.github/workflows/build.yml')
     runners = re.findall(r'^\s*runs-on:\s*([^\s#]+)', workflow, re.M)
     require(runners == ['macos-15', 'ubuntu-24.04'], 'Runner labels must be the reviewed fixed OS versions.')
