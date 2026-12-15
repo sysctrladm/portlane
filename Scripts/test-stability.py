@@ -85,7 +85,7 @@ class StabilityTests(unittest.TestCase):
         self.reject()
 
     def test_modified_historical_workflow(self):
-        self.edit('.github/workflows/publish-historical.yml', 'actions: write', 'actions: read')
+        self.edit('.github/workflows/publish-historical.yml', 'contents: write', 'contents: read')
         self.reject()
 
     def test_missing_historical_workflow(self):

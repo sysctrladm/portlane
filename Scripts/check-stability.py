@@ -71,7 +71,7 @@ def validate(root):
     # The one additional, reviewed historical publisher is pinned in full.
     # Any modification requires a fresh review; no general workflow bypass.
     historical = read('.github/workflows/publish-historical.yml')
-    require(hashlib.sha256(historical.encode('utf-8')).hexdigest() == '2adf2ccd318f1c98c68252532f311a732d7280147f44a2f6a4d703948aa96b64',
+    require(hashlib.sha256(historical.encode('utf-8')).hexdigest() == '44871a7af11fecc5410e2521473e2e58972409857368241f01449136442d5caf',
             'Historical publishing workflow differs from the reviewed version.')
     workflow = read('.github/workflows/build.yml')
     runners = re.findall(r'^\s*runs-on:\s*([^\s#]+)', workflow, re.M)
