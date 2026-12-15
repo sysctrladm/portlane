@@ -342,3 +342,7 @@ Whole-tab pages use remaining width before moving to the next page, with a backf
 ## v0.3.1 — Tab strip alignment and balanced compression (build 88)
 
 The tab's fixed width now belongs to SessionTab itself, before its background, underline and single trailing separator are applied. Adjacent tabs have zero external spacing. The width allocator preserves natural widths when possible, otherwise uses a shared width cap with whole-point remainder allocation. Longer titles retain a 64-point title budget (140-point total tab target) when multiple tabs are visible; if that cannot fit, tabs move to another page. Extremely narrow panes may show a single more-compressed tab or the native dropdown alone. Existing icon artwork, controls, typography, colors, selection, tooltips and release safeguards are unchanged. Native macOS visual acceptance remains required.
+
+## v0.3.2 — Compact SFTP workspace (build 89)
+
+Removed the redundant SFTP host-name and folder-icon header. Local and Remote panes now start directly below the session tab bar. The existing mini Connecting spinner moves to the Remote toolbar during pending/opening phases; the local loading spinner, footer status, reconnect notices, file operations and transfer controls retain their existing behavior. No changes to other UI, dependencies or release workflows. Native macOS visual acceptance is required.

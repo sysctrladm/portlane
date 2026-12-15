@@ -1,3 +1,11 @@
+# Portlane v0.3.2 acceptance (build 89)
+
+- Open an SFTP tab in both themes and split orientations. Local and Remote toolbars start directly below the tab strip, without an intervening host-name/folder-icon header. Verify the active tab still identifies the host, and file-list space increases by the old header height. No changes to toolbar dimensions, icons, path fields or file-list alignment.
+- Connect to an SFTP host with delayed authentication. Verify the mini Connecting spinner appears next to Remote during pending/opening only, and disappears on connected, failed or disconnected. The local directory loading indicator remains independent. Verify connection failure details, Reconnect, footer status, transfers, cancellation, keyboard focus and file operations are unchanged. Test minimum supported pane width and VoiceOver.
+- Native macOS build and visual acceptance required; Linux syntax and core checks do not validate SwiftUI rendering.
+
+---
+
 # Portlane v0.2.64 acceptance (build 76)
 
 - On a fresh installation, create and unlock the vault. In Settings → Credential Vault, verify the section is titled Auto Lock and Enable Auto Lock is unchecked. Both dependent controls must be disabled, with their saved values visible. Relaunch and confirm the master checkbox stays unchecked. Manual lock and authentication at launch still work.

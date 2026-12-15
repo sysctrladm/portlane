@@ -380,15 +380,6 @@ struct SFTPWorkspaceView:View {
     private func updateNoticePause(){model.pauseNotice(noticeHovered || showNoticeDetails)}
     var body:some View {
         VStack(spacing:0){
-            HStack(spacing:WorkspaceToolbarLayout.labelGap){
-                PortlaneIcon(glyph:.folder,color:model.connected ? c.green:c.muted)
-                Text(model.host.name).font(.system(size:12,weight:.medium)).lineLimit(1)
-                if model.lifecycle.phase == .pending || model.lifecycle.phase == .opening {
-                    ProgressView().controlSize(.mini).accessibilityLabel("Connecting")
-                }
-                Spacer(minLength:4)
-            }.padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel)
-                .overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}
             HSplitView{filePane(false).frame(minWidth:220);filePane(true).frame(minWidth:220)}
                 .overlay(alignment: .bottomTrailing) {
                     transferArea
@@ -559,7 +550,7 @@ struct SFTPWorkspaceView:View {
                 && (remote ? model.remote : model.local).contains(item)
         }
         return VStack(alignment:.leading,spacing:0){
-            HStack(spacing:WorkspaceToolbarLayout.actionGap){Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();hiddenFilesToggle(remote:remote);c.border.frame(width:1,height:14).padding(.horizontal, WorkspaceToolbarLayout.actionGap).allowsHitTesting(false);ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.leading,WorkspaceToolbarLayout.contentInset).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
+            HStack(spacing:WorkspaceToolbarLayout.actionGap){Text(remote ? "Remote":"Local").font(.system(size:12,weight:.semibold));if remote && (model.lifecycle.phase == .pending || model.lifecycle.phase == .opening) {ProgressView().controlSize(.mini).accessibilityLabel("Connecting")} else if !remote && model.localLoading {ProgressView().controlSize(.mini).accessibilityLabel("Reading Local Directory")};Spacer();hiddenFilesToggle(remote:remote);c.border.frame(width:1,height:14).padding(.horizontal, WorkspaceToolbarLayout.actionGap).allowsHitTesting(false);ToolButton(symbol:.arrowUp,title:"Parent Folder",color:c.muted){model.parent(remote:remote)}.disabled(disabled);ToolButton(symbol:.refresh,title:"Refresh",color:c.muted){if remote{model.loadRemote(model.remotePath)}else{model.loadLocal(model.localPath)}}.disabled(disabled);ToolButton(symbol:.folderPlus,title:"New Folder",color:c.muted){request(remote,"mkdir")}.disabled(disabled)}.padding(.leading,WorkspaceToolbarLayout.contentInset).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:CGFloat(ScriptsPanelLayout.headerHeight)).background(c.panel)
             TextField("Directory",text:remote ? $remoteDraft:$localDraft).portlaneField().font(.system(size:11,design:.monospaced)).padding(.horizontal,WorkspaceToolbarLayout.contentInset).padding(.vertical,6).onSubmit{if remote{model.loadRemote(remoteDraft)}else{model.loadLocal(localDraft)}}.disabled(disabled)
             HStack(spacing:WorkspaceToolbarLayout.actionGap){Text("Name");Spacer(minLength:0);Text("Size").frame(width:WorkspaceToolbarLayout.fileSizeColumnWidth,alignment:.trailing);Text("Modified").frame(width:WorkspaceToolbarLayout.fileModifiedColumnWidth,alignment:.trailing)}.font(.system(size:10,weight:.medium)).foregroundStyle(c.muted).padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.fileColumnHeaderHeight).background(c.panel)
             SFTPFileTable(entries: entries, selection: selection.wrappedValue, disabled: disabled, c: c,
