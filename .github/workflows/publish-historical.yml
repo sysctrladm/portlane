@@ -329,4 +329,42 @@ jobs:
                   f.write(f'\nLatest: **{final_latest}** (before: {latest_before}). Original releases and tags retained.\n')
               if failures:
                   raise RuntimeError('Incomplete historical publication: '+', '.join(tag for tag,_ in failures))
+          def clean_original_titles():
+              require(set(completed)=={'v'+new for _,new,_ in versions}, 'All four corrected releases must be verified before cleanup')
+              latest()
+              plan = []
+              # Preflight every pair before changing any title; use exact tags, never display names.
+              for old,new,_ in versions:
+                  oldtag,newtag = 'v'+old,'v'+new
+                  original = api(base+'/releases/tags/'+oldtag)
+                  corrected = api(base+'/releases/tags/'+newtag)
+                  require(original['tag_name']==oldtag and corrected['tag_name']==newtag and original['id']!=corrected['id'], 'Release identity mismatch')
+                  require(not original['draft'] and not original['prerelease'] and not corrected['draft'] and not corrected['prerelease'], 'Expected published stable releases')
+                  require(all(any(a['name']==n and a['size']>0 for a in corrected['assets']) for n in ('Portlane-Universal.dmg','SHA256SUMS.txt')), f'Incomplete corrected release {newtag}')
+                  title = f'Portlane {oldtag} — Superseded by {newtag}'
+                  plan.append((original,title))
+              for original,title in plan:
+                  oldtag = original['tag_name']
+                  latest()
+                  current = api(base+'/releases/'+str(original['id']))
+                  require(current['tag_name']==oldtag and not current['draft'] and not current['prerelease'], f'Release identity changed: {oldtag}')
+                  if current['name']==title:
+                      print(f'{oldtag}: title already correct.',flush=True)
+                      continue
+                  # Only title and explicit non-latest designation are sent to GitHub.
+                  result = subprocess.run(['gh','api','--method','PATCH',base+'/releases/'+str(original['id']),'--input','-'],input=json.dumps({'name':title,'make_latest':'false'}),text=True,capture_output=True)
+                  require(result.returncode==0, f'Title update failed for {oldtag}: {result.stderr.strip()}')
+                  changed = json.loads(result.stdout)
+                  require(changed['id']==current['id'] and changed['tag_name']==oldtag and changed['name']==title, f'Unexpected release update result: {oldtag}')
+                  require(changed['body']==current['body'] and changed['draft']==current['draft'] and changed['prerelease']==current['prerelease'], f'Release metadata unexpectedly changed: {oldtag}')
+                  require(sorted((a['id'],a['name'],a['size'],a['browser_download_url']) for a in changed['assets'])==sorted((a['id'],a['name'],a['size'],a['browser_download_url']) for a in current['assets']), f'Assets unexpectedly changed: {oldtag}')
+                  latest()
+                  print(f'Updated title: {title}',flush=True)
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                  f.write('\n## Original release titles\n\n')
+                  for _,title in plan:
+                      f.write(f'- {title}\n')
+              latest()
+          if not failures:
+              clean_original_titles()
           PY

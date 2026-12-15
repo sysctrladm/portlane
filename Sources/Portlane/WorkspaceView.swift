@@ -564,6 +564,7 @@ struct HostRow:View {
 }
 struct SessionTab: View {
     @ObservedObject var session: Session
+    let width: CGFloat
     let selected: Bool
     let c: Chrome
     let select: () -> Void
@@ -589,6 +590,7 @@ struct SessionTab: View {
                         .layoutPriority(-1)
                 }
                 .padding(.leading, WorkspaceToolbarLayout.contentInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: CGFloat(WorkspaceToolbarLayout.headerHeight))
                 .contentShape(Rectangle())
             }
@@ -606,7 +608,8 @@ struct SessionTab: View {
                 .zIndex(1)
         }
         .padding(.trailing, WorkspaceToolbarLayout.actionGap)
-        .frame(height: CGFloat(WorkspaceToolbarLayout.headerHeight))
+        // The same fixed frame defines the content, background, underline and separator.
+        .frame(width: width, height: CGFloat(WorkspaceToolbarLayout.headerHeight), alignment: .leading)
         .background(selected ? c.terminal : hover ? c.selection : c.panel)
         .overlay(alignment: .bottom) {
             if selected { c.green.frame(height: 2).allowsHitTesting(false) }

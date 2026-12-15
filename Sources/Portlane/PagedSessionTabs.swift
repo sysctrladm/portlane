@@ -31,10 +31,9 @@ struct PagedSessionTabs: View {
                     ForEach(layout.pages[page].map { item in
                         VisibleTab(session: pane.sessions[item.index], width: item.width)
                     }) { item in
-                        SessionTab(session: item.session, selected: pane.selected == item.id, c: c,
+                        SessionTab(session: item.session, width: item.width, selected: pane.selected == item.id, c: c,
                                    select: { state.select(item.session, in: pane.id) },
                                    close: { state.requestClose(item.session, in: pane.id) })
-                            .frame(width: item.width)
                     }
                 }
                 if layout.showsArrows {

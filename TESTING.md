@@ -648,3 +648,10 @@ Native acceptance: compare host icon colors and footer dot geometry to v0.2.66 i
 - Verify Info.plist reports 0.3.0 / build 87. Confirm the GitHub release tag is v0.3.0, the release is marked Latest, and the unchanged Portlane-Universal.dmg asset passes the existing digest check.
 - With published stable releases v0.2.70 and v0.2.10, verify the release gate accepts 0.3.0 and rejects a new 0.2.11. Ignore drafts, prereleases and nonnumeric tags in the comparison. Existing releases must remain unchanged.
 - Native macOS CI and actual GitHub publishing remain required.
+
+## v0.3.1 — Tab strip alignment and balanced compression acceptance
+
+- Open adjacent SSH tabs, select and hover either tab, then repeat with an SFTP tab. Inspect at Retina scale in both themes: exactly one 1-point separator, no exposed strip between neighboring backgrounds, and the selected underline spans the full tab width.
+- Open two equal SSH names and a longer SFTP name in a split pane. With sufficient room all titles remain full; when compressed, long titles share a width cap, short titles stay natural, and no multi-tab page shows a long title below the readable floor. Resize just below the floor and confirm a page change instead of a nearly unreadable trailing label.
+- Confirm 16-point artwork, 28-point hit targets, 32-point header height, native dropdown, full-title tooltips and navigation are unchanged. Repeat keyboard selection, trackpad paging, closing tabs and switching between split panes.
+- Native macOS rendering must be checked; core allocation tests cannot verify SwiftUI painting.

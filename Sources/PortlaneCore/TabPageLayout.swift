@@ -11,62 +11,77 @@ public struct TabPageLayout: Equatable {
     public let showsMenu: Bool
     public let showsArrows: Bool
     public static let minimumTabWidth: CGFloat = 88
-    public static let maximumOverflowTabWidth: CGFloat = 240
     public static let controlWidth = InterfaceGlyph.toolbarHitWidth
     public static let tabChromeWidth = WorkspaceToolbarLayout.contentInset + InterfaceGlyph.actionCanvas + 2 * WorkspaceToolbarLayout.labelGap + InterfaceGlyph.toolbarHitWidth + WorkspaceToolbarLayout.actionGap
+    // Leave approximately 64 points for a meaningful title, not just an ellipsis.
+    // Short titles retain their natural width. Extremely narrow panes may show
+    // a single compressed tab; the native menu still exposes every full title.
+    public static let readableTabWidth = tabChromeWidth + 64
 
     public init(width: CGFloat, naturalWidths: [CGFloat]) {
         let available = width.isFinite ? max(0, floor(width)) : 0
         let natural = naturalWidths.map { $0.isFinite ? max(Self.minimumTabWidth, ceil($0)) : Self.minimumTabWidth }
         guard !natural.isEmpty else { pages = []; showsMenu = false; showsArrows = false; return }
-        // Never shorten a title if all natural widths fit. For overflow only,
-        // bound unusually long titles so they cannot monopolize a wide pane.
-        let widths = natural.reduce(0, +) <= available ? natural : natural.map { min($0, Self.maximumOverflowTabWidth) }
-        if available >= Self.minimumTabWidth && (widths.count == 1 || widths.reduce(0, +) <= available) {
-            pages = [widths.enumerated().map { Item(index: $0.offset, width: min($0.element, available)) }]
+        let minimums = natural.map { min($0, Self.readableTabWidth) }
+        // First try all tabs without spending space on overflow controls.
+        // Compress fairly only if each title can retain its readable minimum.
+        if available >= Self.minimumTabWidth && (natural.count == 1 || minimums.reduce(0, +) <= available) {
+            pages = [Self.fit(0..<natural.count, natural: natural, capacity: available)]
             showsMenu = false; showsArrows = false; return
         }
         let menu = available >= Self.controlWidth
-        let arrows = widths.count > 1 && available >= Self.minimumTabWidth + 3 * Self.controlWidth
+        let arrows = natural.count > 1 && available >= Self.readableTabWidth + 3 * Self.controlWidth
         let capacity = available - (arrows ? 3 * Self.controlWidth : menu ? Self.controlWidth : 0)
         guard capacity >= Self.minimumTabWidth else { pages = []; showsMenu = menu; showsArrows = false; return }
-        // Bound an exceptionally long title so two complete tabs can fit
-        // when space permits. Spend any residual space on another whole tab,
-        // truncating its title instead of clipping the close control.
-        let limit = widths.count > 1 && capacity >= 2 * Self.minimumTabWidth
-            ? capacity - Self.minimumTabWidth : capacity
-        let items = widths.enumerated().map { Item(index: $0.offset, width: min($0.element, limit)) }
-        var result: [[Item]] = []; var current: [Item] = []; var used: CGFloat = 0
-        for item in items {
-            if !current.isEmpty && capacity - used < Self.minimumTabWidth {
-                result.append(current); current = []; used = 0
+        // Pack windows by readable minima, not by the order in which titles
+        // consume their natural widths. A long title cannot starve its neighbor.
+        let floors = minimums.map { min($0, capacity) }
+        var ranges: [Range<Int>] = []
+        var start = 0
+        var used: CGFloat = 0
+        for i in natural.indices {
+            if i > start && used + floors[i] > capacity {
+                ranges.append(start..<i); start = i; used = 0
             }
-            let fitted = Item(index: item.index, width: min(item.width, capacity - used))
-            current.append(fitted); used += fitted.width
+            used += floors[i]
         }
-        // Backfill the final page with preceding tabs, even when the preceding
-        // title needs truncating. The new page must reveal at least one new tab.
-        if let previous = result.last, let first = current.first {
-            var start = first.index
-            while start > (previous.first?.index ?? 0) + 1, capacity - used >= Self.minimumTabWidth {
-                start -= 1
-                let fitted = Item(index: start, width: min(items[start].width, capacity - used))
-                current.insert(fitted, at: 0); used += fitted.width
+        // The final window overlaps its predecessor when there is room, but
+        // must advance by at least one tab to make navigation meaningful.
+        if let previous = ranges.last {
+            while start > previous.lowerBound + 1 && used + floors[start - 1] <= capacity {
+                start -= 1; used += floors[start]
             }
         }
-        if !current.isEmpty { result.append(current) }
-        if result.count == 1 {
-            // All tabs are visible: give the control slots back to titles.
-            var expanded = result[0]
-            var spare = available - expanded.reduce(0) { $0 + $1.width }
-            for i in expanded.indices {
-                let extra = min(spare, max(0, natural[expanded[i].index] - expanded[i].width))
-                expanded[i] = Item(index: expanded[i].index, width: expanded[i].width + extra)
-                spare -= extra
+        ranges.append(start..<natural.count)
+        pages = ranges.map { Self.fit($0, natural: natural, capacity: capacity) }
+        showsMenu = menu; showsArrows = arrows
+    }
+
+    /// Water-fill the available width: short titles remain whole, while long
+    /// titles share a common cap. Whole-point widths keep adjacent frames aligned.
+    /// Distribute rounding remainder across compressed titles, never as inter-tab gaps.
+    private static func fit(_ range: Range<Int>, natural: [CGFloat], capacity: CGFloat) -> [Item] {
+        let widths = range.map { natural[$0] }
+        guard !widths.isEmpty else { return [] }
+        guard widths.reduce(0, +) > capacity else {
+            return range.map { Item(index: $0, width: natural[$0]) }
+        }
+        var remaining = capacity
+        var count = widths.count
+        var cap = floor(capacity / CGFloat(count))
+        for width in widths.sorted() {
+            cap = floor(remaining / CGFloat(count))
+            if width > cap { break }
+            remaining -= width; count -= 1
+            if count == 0 { break }
+        }
+        var remainder = capacity - widths.reduce(CGFloat.zero) { $0 + min($1, cap) }
+        return range.map { index in
+            var width = min(natural[index], cap)
+            if remainder >= 1 && natural[index] > width {
+                width += 1; remainder -= 1
             }
-            pages = [expanded]; showsMenu = false; showsArrows = false
-        } else {
-            pages = result; showsMenu = menu; showsArrows = arrows
+            return Item(index: index, width: width)
         }
     }
 

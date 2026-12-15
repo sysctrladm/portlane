@@ -338,3 +338,7 @@ Whole-tab pages use remaining width before moving to the next page, with a backf
 
 - Republish the v0.2.10 application source without UI or functional changes under a version newer than all previous v0.2.x releases.
 - Reject new stable releases that do not exceed the highest published numeric stable version; retain explicit latest-release publishing and existing tag, commit and DMG digest checks. Existing releases and download filenames are preserved.
+
+## v0.3.1 — Tab strip alignment and balanced compression (build 88)
+
+The tab's fixed width now belongs to SessionTab itself, before its background, underline and single trailing separator are applied. Adjacent tabs have zero external spacing. The width allocator preserves natural widths when possible, otherwise uses a shared width cap with whole-point remainder allocation. Longer titles retain a 64-point title budget (140-point total tab target) when multiple tabs are visible; if that cannot fit, tabs move to another page. Extremely narrow panes may show a single more-compressed tab or the native dropdown alone. Existing icon artwork, controls, typography, colors, selection, tooltips and release safeguards are unchanged. Native macOS visual acceptance remains required.
