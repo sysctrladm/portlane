@@ -2,10 +2,10 @@ name: Publish Portlane Historical Releases
 'on':
   push:
     branches: [main]
-    paths: ['.github/workflows/publish-historical.yml']
+    paths: ['.github/workflows/publish-historical.yml', 'Scripts/check-stability.py', 'Scripts/test-stability.py']
   workflow_dispatch:
 permissions:
-  actions: read
+  actions: write
   contents: write
 concurrency:
   group: portlane-historical-publication
@@ -14,17 +14,24 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
       GH_PROMPT_DISABLED: '1'
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate reviewed workflow policy
+        run: |
+          python3 Scripts/check-stability.py
+          python3 Scripts/test-stability.py
       - name: Verify and publish historical builds
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, plistlib, re, shutil, subprocess, tempfile, urllib.parse, zipfile
+          import base64, hashlib, json, os, pathlib, plistlib, re, shutil, subprocess, tempfile, time, urllib.parse, zipfile
 
           repo = os.environ['GITHUB_REPOSITORY']
           base = 'repos/' + repo
@@ -54,11 +61,128 @@ jobs:
                   obj = api(base+'/git/tags/'+obj['sha'])['object']
               require(obj['type']=='commit', f'{ref} is not a commit')
               return obj['sha']
-          def tag_commit(tag):
-              refs = api(base+'/git/matching-refs/tags/'+tag)
-              if any(x['ref']=='refs/tags/'+tag for x in refs):
-                  return commit('refs/tags/'+tag)
+          def exact_ref(kind, name):
+              refs = api(base+'/git/matching-refs/'+kind+'/'+name)
+              if any(x['ref']==f'refs/{kind}/{name}' for x in refs):
+                  return commit(f'refs/{kind}/{name}')
               return None
+          def tag_commit(tag):
+              return exact_ref('tags', tag)
+          def post(path, data):
+              result = subprocess.run(['gh','api','--method','POST',path,'--input','-'],
+                                      input=json.dumps(data),text=True,capture_output=True)
+              require(result.returncode==0, f'POST {path} failed: {result.stderr.strip()}')
+              return json.loads(result.stdout) if result.stdout.strip() else None
+          def file_at(sha, name):
+              obj = api(base+'/contents/'+name+'?'+urllib.parse.urlencode({'ref':sha}))
+              require(obj['type']=='file' and obj['encoding']=='base64', f'Cannot read {name} at {sha}')
+              return base64.b64decode(obj['content'])
+          def corrected_plist(original, old, new, build):
+              data = file_at(original,'Resources/Info.plist')
+              info = plistlib.loads(data)
+              require(info['CFBundleIdentifier']=='ir.rootprompt.portlane' and info['CFBundleShortVersionString']==old and str(info['CFBundleVersion'])==build,
+                      f'Original tag v{old} has unexpected metadata')
+              before = f'<key>CFBundleShortVersionString</key><string>{old}</string>'.encode()
+              after = f'<key>CFBundleShortVersionString</key><string>{new}</string>'.encode()
+              require(data.count(before)==1, f'Unexpected original version format: v{old}')
+              corrected = data.replace(before,after,1)
+              info['CFBundleShortVersionString'] = new
+              require(plistlib.loads(corrected)==info, 'Unexpected plist change')
+              return corrected
+          def verify_source(sha, original, expected):
+              obj = api(base+'/commits/'+sha)
+              require([p['sha'] for p in obj['parents']]==[original], f'{sha} is not a single-parent correction of {original}')
+              changed = {f['filename'] for f in obj['files']}
+              require('Resources/Info.plist' in changed and changed <= {'Resources/Info.plist','Docs/Development-History.md'} and all(f['status']=='modified' for f in obj['files']),
+                      f'{sha} contains unapproved historical source changes: {sorted(changed)}')
+              require(plistlib.loads(file_at(sha,'Resources/Info.plist'))==plistlib.loads(expected), f'{sha} has incorrect historical version metadata')
+          def workflow_runs(branch=None, sha=None, status=None, recent=False):
+              q = {'event':'workflow_dispatch','per_page':100}
+              if branch: q['branch']=branch
+              if sha: q['head_sha']=sha
+              if status: q['status']=status
+              path = base+'/actions/workflows/build.yml/runs?'+urllib.parse.urlencode(q)
+              runs = api(path)['workflow_runs'] if recent else pages(path,'workflow_runs')
+              return sorted((r for r in runs if (r.get('head_repository') or {}).get('full_name')==repo and r.get('event')=='workflow_dispatch' and (not sha or r['head_sha']==sha) and (not branch or r['head_branch']==branch)),key=lambda r:r['id'],reverse=True)
+          def retained(runs):
+              for r in runs:
+                  if r['conclusion']!='success' or r['status']!='completed':
+                      continue
+                  artifacts = pages(base+f"/actions/runs/{r['id']}/artifacts?per_page=100",'artifacts')
+                  matches = [a for a in artifacts if a['name']=='Portlane-macOS' and not a['expired']]
+                  require(len(matches)<=1, f"Ambiguous artifact for run {r['id']}")
+                  if matches:
+                      return r,matches[0]
+              return None
+          def restore_or_create_branch(branch, original, old, new, build, expected, existing_tag):
+              # A deleted/renamed branch may still have a successful build. Recover
+              # only a commit with the exact original parent and approved metadata.
+              candidates = workflow_runs(branch=branch,status='success') + workflow_runs(status='success',recent=True)
+              seen = set()
+              for r in candidates:
+                  sha = r['head_sha']
+                  if sha in seen or (existing_tag and sha!=existing_tag):
+                      continue
+                  seen.add(sha)
+                  try:
+                      verify_source(sha,original,expected)
+                  except (RuntimeError, subprocess.CalledProcessError, ValueError, KeyError):
+                      continue
+                  if retained(workflow_runs(sha=sha,status='success')):
+                      print(f'Recovered {new} from existing build commit {sha}; no branch recreation needed.',flush=True)
+                      return sha
+              if existing_tag:
+                  verify_source(existing_tag,original,expected)
+                  sha=existing_tag
+              else:
+                  latest()
+                  original_tree = api(base+'/git/commits/'+original)['tree']['sha']
+                  history = file_at(original,'Docs/Development-History.md').decode('utf-8').rstrip() + f'\n\n## v{new} — Historical version correction (build {build})\n\nReissue of v{old} (build {build}). Only the application version metadata and this historical note changed. The original release remains available; its behavior is unchanged. v0.3.0 is the successor release.\n'
+                  tree = post(base+'/git/trees',{'base_tree':original_tree,'tree':[
+                      {'path':'Resources/Info.plist','mode':'100644','type':'blob','content':expected.decode('utf-8')},
+                      {'path':'Docs/Development-History.md','mode':'100644','type':'blob','content':history}]})['sha']
+                  sha = post(base+'/git/commits',{'message':f'Historical version correction v{old} to v{new}','tree':tree,'parents':[original]})['sha']
+                  verify_source(sha,original,expected)
+              require(exact_ref('heads',branch) is None, f'{branch} appeared during recovery; rerun instead of overwriting it')
+              post(base+'/git/refs',{'ref':'refs/heads/'+branch,'sha':sha})
+              require(exact_ref('heads',branch)==sha, f'Unexpected recovery branch target for {branch}')
+              print(f'Restored {branch} at {sha}',flush=True)
+              return sha
+          def build_artifact(branch, sha):
+              selected = retained(workflow_runs(sha=sha,status='success'))
+              if selected:
+                  return selected
+              require(exact_ref('heads',branch)==sha, f'No retained artifact and no matching branch for {sha}; rerun the publisher')
+              latest()
+              active = [r for r in workflow_runs(branch=branch,sha=sha) if r['status']!='completed']
+              require(len(active)<=1, f'Multiple active builds for {branch}; rerun after they finish')
+              if active:
+                  run_id = active[0]['id']
+              else:
+                  known_ids = {r['id'] for r in workflow_runs(branch=branch,sha=sha)}
+                  response = post(base+'/actions/workflows/build.yml/dispatches',{'ref':branch})
+                  run_id = response.get('workflow_run_id') if isinstance(response,dict) else None
+                  # Older API versions return 204 without the new workflow run ID.
+                  if not run_id:
+                      for _ in range(24):
+                          new_runs = [r for r in workflow_runs(branch=branch,sha=sha) if r['id'] not in known_ids]
+                          require(len(new_runs)<=1, f'Multiple new builds for {branch}; rerun after they finish')
+                          if new_runs:
+                              run_id=new_runs[0]['id']; break
+                          time.sleep(5)
+                  require(run_id is not None, f'Could not locate dispatched build for {branch}; rerun the publisher')
+              print(f'Waiting for verified historical build {run_id} ({branch})',flush=True)
+              deadline = time.monotonic()+55*60
+              while time.monotonic()<deadline:
+                  r = api(base+f'/actions/runs/{run_id}')
+                  require(r['head_sha']==sha and r['head_branch']==branch and r['event']=='workflow_dispatch' and (r.get('head_repository') or {}).get('full_name')==repo, f'Unexpected dispatched build identity: {run_id}')
+                  if r['status']=='completed':
+                      require(r['conclusion']=='success',f'Historical build {run_id} failed: {r["html_url"]}')
+                      selected=retained([r])
+                      require(selected is not None, f'Build {run_id} succeeded without a retained DMG artifact')
+                      return selected
+                  time.sleep(20)
+              raise RuntimeError(f'Historical build {run_id} still pending; rerun this publisher after it completes')
           def latest():
               tag = api(base+'/releases/latest')['tag_name']
               require(re.fullmatch(r'v\d+\.\d+\.\d+',tag) and tuple(map(int,tag[1:].split('.'))) >= (0,3,0),
@@ -87,13 +211,17 @@ jobs:
               # Verify all four builds before creating any release or tag.
               for old,new,build in versions:
                   tag, oldtag, branch = 'v'+new, 'v'+old, 'historical/v'+new
-                  sha = commit('refs/heads/'+branch)
                   original = tag_commit(oldtag)
                   require(original is not None, f'Original tag missing: {oldtag}')
-                  require(original in [p['sha'] for p in api(base+'/commits/'+sha)['parents']],
-                          f'{branch} is not rooted directly at {oldtag}')
                   require(oldtag in releases and not releases[oldtag]['draft'], f'Original release missing: {oldtag}')
+                  expected = corrected_plist(original,old,new,build)
                   existing_tag = tag_commit(tag)
+                  sha = exact_ref('heads',branch)
+                  if sha is None and releases.get(tag) and existing_tag:
+                      sha=existing_tag
+                  if sha is None:
+                      sha=restore_or_create_branch(branch,original,old,new,build,expected,existing_tag)
+                  verify_source(sha,original,expected)
                   require(existing_tag in (None,sha), f'{tag} points to a different commit; refusing to overwrite')
                   existing = releases.get(tag)
                   if existing:
@@ -104,18 +232,7 @@ jobs:
                               f'Existing release {tag} has incomplete assets; refusing to overwrite')
                       print(f'{tag} already published with expected tag and both assets; leaving unchanged.',flush=True)
                       continue
-                  q = urllib.parse.urlencode({'branch':branch,'status':'success','event':'workflow_dispatch','head_sha':sha,'per_page':100})
-                  runs = pages(base+'/actions/workflows/build.yml/runs?'+q,'workflow_runs')
-                  candidates = sorted((r for r in runs if r['conclusion']=='success' and r['status']=='completed' and r['head_sha']==sha and r['head_branch']==branch and r['head_repository']['full_name']==repo), key=lambda r:r['id'], reverse=True)
-                  selected = None
-                  for r in candidates:
-                      artifacts = pages(base+f"/actions/runs/{r['id']}/artifacts?per_page=100",'artifacts')
-                      matches = [a for a in artifacts if a['name']=='Portlane-macOS' and not a['expired']]
-                      require(len(matches)<=1, f"Ambiguous artifact for run {r['id']}")
-                      if matches:
-                          selected = (r,matches[0]); break
-                  require(selected is not None, f'No retained successful build artifact for {branch} at {sha}; rerun Build Portlane on that branch')
-                  r,a = selected
+                  r,a = build_artifact(branch,sha)
                   folder = root/new
                   folder.mkdir()
                   archive = folder/'artifact.zip'
