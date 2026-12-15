@@ -346,3 +346,7 @@ The tab's fixed width now belongs to SessionTab itself, before its background, u
 ## v0.3.2 — Compact SFTP workspace (build 89)
 
 Removed the redundant SFTP host-name and folder-icon header. Local and Remote panes now start directly below the session tab bar. The existing mini Connecting spinner moves to the Remote toolbar during pending/opening phases; the local loading spinner, footer status, reconnect notices, file operations and transfer controls retain their existing behavior. No changes to other UI, dependencies or release workflows. Native macOS visual acceptance is required.
+
+## v0.3.3 — Lock screen password visibility polish (build 90)
+
+The full-window vault password visibility button uses the same plain, background-free button style as Touch ID. Its eye glyph, reveal accent, hit area, tooltip, accessibility label and field focus restoration remain unchanged. Retains the v0.3.2 SFTP header cleanup. No release workflow or other application changes. Native macOS visual acceptance is required.

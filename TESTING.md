@@ -1,3 +1,11 @@
+# Portlane v0.3.3 acceptance (build 90)
+
+- Lock the workspace vault in both themes, with Touch ID enabled and disabled. Hover the Show Password eye and compare with Touch ID: neither should draw a gray background. Toggle reveal twice and verify the original accent/muted eye colors, unchanged icon and hit area, Show/Hide Password tooltip and VoiceOver label, restored text-field focus, Return submission and disabled state while busy. Repeat on both fields of a new vault on a disposable account; other toolbar hover effects and native modal controls must remain unchanged.
+- Confirm v0.3.2 SFTP header removal remains intact.
+- Native macOS build and visual acceptance required.
+
+---
+
 # Portlane v0.3.2 acceptance (build 89)
 
 - Open an SFTP tab in both themes and split orientations. Local and Remote toolbars start directly below the tab strip, without an intervening host-name/folder-icon header. Verify the active tab still identifies the host, and file-list space increases by the old header height. No changes to toolbar dimensions, icons, path fields or file-list alignment.

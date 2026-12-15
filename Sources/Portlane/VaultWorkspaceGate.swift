@@ -58,7 +58,13 @@ import PortlaneCore
                     if revealed.wrappedValue { TextField("", text: value) }
                     else { SecureField("", text: value) }
                 }.textFieldStyle(.plain).font(.system(size: 13)).focused($focus, equals: index).accessibilityLabel(title).onSubmit { if creating && index == 0 {focus=1} else {submit()} }
-                ToolButton(symbol: .eye, title: revealed.wrappedValue ? "Hide Password" : "Show Password", color: revealed.wrappedValue ? c.green : c.muted) { revealed.wrappedValue.toggle();focus=index }
+                // Match the adjacent Touch ID accessory: no toolbar hover fill.
+                Button(action: { revealed.wrappedValue.toggle(); focus = index }) {
+                    PortlaneIcon(glyph: .eye, color: revealed.wrappedValue ? c.green : c.muted)
+                        .portlaneIconControlFrame().contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help(revealed.wrappedValue ? "Hide Password" : "Show Password")
+                    .accessibilityLabel(revealed.wrappedValue ? "Hide Password" : "Show Password")
                 if biometric {
                     Rectangle().fill(c.border).frame(width: 1, height: VaultFieldAccessoryLayout.separatorHeight)
                     Button(action: touchID) { Image(systemName: "touchid").resizable().scaledToFit().frame(width: InterfaceGlyph.actionCanvas, height: InterfaceGlyph.actionCanvas).foregroundStyle(c.muted).portlaneIconControlFrame().contentShape(Rectangle()) }.buttonStyle(.plain).help("Unlock With Touch ID").accessibilityLabel("Unlock With Touch ID")
