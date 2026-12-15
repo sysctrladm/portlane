@@ -644,7 +644,15 @@ final class TerminalContainer: NSView {
     private weak var attachedTerminal: LocalProcessTerminalView?
     private var paddingX = TerminalViewport.defaultHorizontal
     private var paddingY = TerminalViewport.defaultVertical
-    private var viewport: NSRect { TerminalViewport.content(in: bounds, horizontal: paddingX, vertical: paddingY) }
+    private func viewport(for terminal: LocalProcessTerminalView) -> NSRect {
+        let available = TerminalViewport.content(in: bounds, horizontal: paddingX, vertical: paddingY)
+        // Use SwiftTerm's optimal grid height rather than nominal font size.
+        // Calculate before resizing to avoid intermediate PTY resizes.
+        let rows = terminal.getTerminal().rows
+        guard rows > 0 else { return available }
+        let rowHeight = terminal.getOptimalFrameSize().height / CGFloat(rows)
+        return TerminalViewport.centeredRows(in: available, rowHeight: rowHeight)
+    }
     func setPadding(x: Double, y: Double) { paddingX = x; paddingY = y }
     override var intrinsicContentSize: NSSize { NSSize(width:NSView.noIntrinsicMetric,height:NSView.noIntrinsicMetric) }
     override init(frame: NSRect) {
@@ -738,7 +746,8 @@ final class TerminalContainer: NSView {
             edgeScroller?.isHidden = true
             return
         }
-        if session.terminal.frame != viewport { session.terminal.frame = viewport }
+        let frame = viewport(for: session.terminal)
+        if session.terminal.frame != frame { session.terminal.frame = frame }
         layoutScroller(for: session.terminal)
         session.terminal.isHidden = false
         guard !session.started, !session.ended, !pendingStart else { return }
@@ -748,7 +757,8 @@ final class TerminalContainer: NSView {
             self.pendingStart = false
             guard LocalVault.shared.unlocked,session.terminal.superview === self,
                   self.window != nil, self.bounds.width >= 40, self.bounds.height >= 40 else { return }
-            if session.terminal.frame != self.viewport { session.terminal.frame = self.viewport }
+            let frame = self.viewport(for: session.terminal)
+            if session.terminal.frame != frame { session.terminal.frame = frame }
             self.layoutScroller(for: session.terminal)
             session.start(); self.window?.makeFirstResponder(session.terminal)
         }

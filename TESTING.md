@@ -1,3 +1,10 @@
+# Portlane v0.3.5 acceptance (build 92)
+
+- In SSH, Serial and Local Terminal, select a full screen of numbered lines. Check the top and bottom margins are equal (allow a backing-pixel rounding difference). Default padding is 10 points on both axes; explicit stored settings are retained, and Reset Terminal Appearance restores 10/10. Check custom padding, both themes, several fonts and sizes, Retina and non-Retina displays, resizing, both split orientations and Composer opening/closing.
+- Compare `stty size` at the same vertical pane size and font against v0.3.4; the row count must remain unchanged. Column count may differ with the new horizontal default. Confirm the scrollbar spans the entire pane, caret and mouse hit-testing align with text, selection extends correctly at both edges and v0.3.4 adaptive scrolling still works. Test full-screen applications, startup and live font changes, including extremely narrow/short panes. Native SwiftTerm compilation and GUI verification required.
+
+---
+
 # Portlane v0.3.4 acceptance (build 91)
 
 - In SSH, serial and local terminals with long scrollback, drag a selection just beyond either vertical edge and hold still. Verify gentle scrolling, then increase distance to about 25, 75 and 175 logical points where feasible; nominal speeds are 20, 40, 80 and 160 lines/s. Verify responsive deceleration and reversal, selection anchors, wrapped lines, scrollback bounds and copying. Narrow and asymmetric split panes must not scroll another terminal.

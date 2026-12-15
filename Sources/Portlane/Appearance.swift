@@ -137,7 +137,7 @@ struct TerminalPreferences: View {
                 Text("Enter six-digit hex values without #. Invalid values use the default palette.").font(.caption).foregroundStyle(.secondary)
             }
             preview
-            Button("Reset Terminal Appearance") { font = "Menlo"; size = 14; theme = "Follow Interface"; paddingX = 12; paddingY = 10 }
+            Button("Reset Terminal Appearance") { font = "Menlo"; size = 14; theme = "Follow Interface"; paddingX = TerminalViewport.defaultHorizontal; paddingY = TerminalViewport.defaultVertical }
             Text("Choose an installed or bundled fixed-pitch font. JetBrains Mono and Fira Code are bundled when the build can verify their upstream archives.").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
