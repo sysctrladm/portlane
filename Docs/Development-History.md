@@ -350,3 +350,7 @@ Removed the redundant SFTP host-name and folder-icon header. Local and Remote pa
 ## v0.3.3 — Lock screen password visibility polish (build 90)
 
 The full-window vault password visibility button uses the same plain, background-free button style as Touch ID. Its eye glyph, reveal accent, hit area, tooltip, accessibility label and field focus restoration remain unchanged. Retains the v0.3.2 SFTP header cleanup. No release workflow or other application changes. Native macOS visual acceptance is required.
+
+## v0.3.4 — Adaptive terminal selection scrolling (build 91)
+
+Replaced fixed 80 ms one-line selection autoscroll with a bounded 25 ms cadence. Speed varies continuously with vertical pointer distance outside the viewport, from nominal 20 lines/s at the edge to 160 lines/s at 175 points or farther. Fractional lines carry between ticks; reversal and stopped drags reset credit. Each tick scrolls at most four lines and extends the existing SwiftTerm selection after scrolling. No catch-up bursts after delayed timers. Existing vault, focus, mouse-reporting, mouse-release and window lifecycle guards remain; inactive apps and modal sheets also stop the timer. Ordinary wheel/trackpad scrolling, cursor rendering, appearance and both release workflows are unchanged. Native macOS compilation and interaction testing remain required.

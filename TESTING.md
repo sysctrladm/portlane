@@ -1,3 +1,10 @@
+# Portlane v0.3.4 acceptance (build 91)
+
+- In SSH, serial and local terminals with long scrollback, drag a selection just beyond either vertical edge and hold still. Verify gentle scrolling, then increase distance to about 25, 75 and 175 logical points where feasible; nominal speeds are 20, 40, 80 and 160 lines/s. Verify responsive deceleration and reversal, selection anchors, wrapped lines, scrollback bounds and copying. Narrow and asymmetric split panes must not scroll another terminal.
+- Verify scrolling stops on returning inside, releasing the mouse, changing focus or tabs, closing the pane, locking the vault, deactivating the app and opening a modal/sheet. Confirm ordinary wheel/trackpad scrolling and mouse-aware remote applications are unaffected. Test both themes without cursor or UI changes. Native macOS compilation and interaction testing required; Linux core tests validate only timing/geometry policy.
+
+---
+
 # Portlane v0.3.3 acceptance (build 90)
 
 - Lock the workspace vault in both themes, with Touch ID enabled and disabled. Hover the Show Password eye and compare with Touch ID: neither should draw a gray background. Toggle reveal twice and verify the original accent/muted eye colors, unchanged icon and hit area, Show/Hide Password tooltip and VoiceOver label, restored text-field focus, Return submission and disabled state while busy. Repeat on both fields of a new vault on a disposable account; other toolbar hover effects and native modal controls must remain unchanged.

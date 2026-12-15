@@ -4,6 +4,7 @@ import PortlaneCore
 
 final class SecureTerminalView: LocalProcessTerminalView {
     private var selectionTimer: Timer?
+    private var selectionPacer = TerminalSelectionScroll.Pacer()
     private var mouseMonitor: Any?
     private var localDrag = false
     private var localContextClick = false
@@ -138,7 +139,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
         lastDrag = event
         extendSelection(at: point, event: event)
         guard selectionActive, selectionTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] timer in
+        let timer = Timer(timeInterval: TerminalSelectionScroll.tickInterval, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
             MainActor.assumeIsolated { self.selectionScrollTick() }
         }
@@ -158,7 +159,8 @@ final class SecureTerminalView: LocalProcessTerminalView {
 
     private func selectionScrollTick() {
         guard LocalVault.shared.unlocked, localDrag, !reportsMouse, selectionActive,
-              NSEvent.pressedMouseButtons & 1 != 0, let window, window.isKeyWindow,
+              NSEvent.pressedMouseButtons & 1 != 0, NSApp.isActive, NSApp.modalWindow == nil,
+              let window, window.isKeyWindow, window.attachedSheet == nil,
               window.firstResponder === self, !isHiddenOrHasHiddenAncestor, let event = lastDrag else {
             stopSelectionScroll(); return
         }
@@ -166,9 +168,12 @@ final class SecureTerminalView: LocalProcessTerminalView {
         guard let direction = TerminalSelectionScroll.direction(at: point, in: bounds, flipped: isFlipped) else {
             stopSelectionScroll(); return
         }
+        let lines = selectionPacer.lines(direction: direction,
+            distance: TerminalSelectionScroll.distance(at: point, in: bounds))
+        guard lines > 0 else { return }
         switch direction {
-        case .up: scrollUp(lines: 1)
-        case .down: scrollDown(lines: 1)
+        case .up: scrollUp(lines: lines)
+        case .down: scrollDown(lines: lines)
         }
         extendSelection(at: point, event: event)
     }
@@ -176,6 +181,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
     private func stopSelectionScroll() {
         selectionTimer?.invalidate()
         selectionTimer = nil
+        selectionPacer.reset()
         lastDrag = nil
     }
 
