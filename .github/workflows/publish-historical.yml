@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import base64, hashlib, json, os, pathlib, plistlib, re, shutil, subprocess, tempfile, time, urllib.parse, zipfile
-
+          
           repo = os.environ['GITHUB_REPOSITORY']
           base = 'repos/' + repo
           versions = [('0.2.7','0.2.71','83'), ('0.2.8','0.2.72','84'),
@@ -81,7 +81,7 @@ jobs:
               data = file_at(original,'Resources/Info.plist')
               info = plistlib.loads(data)
               require(info['CFBundleIdentifier']=='ir.rootprompt.portlane' and info['CFBundleShortVersionString']==old and str(info['CFBundleVersion'])==build,
-                      f'Original tag v{old} has unexpected metadata')
+                      f'Original source for v{old} has unexpected metadata at {original}: identifier={info.get("CFBundleIdentifier")!r}, version={info.get("CFBundleShortVersionString")!r}, build={info.get("CFBundleVersion")!r}')
               before = f'<key>CFBundleShortVersionString</key><string>{old}</string>'.encode()
               after = f'<key>CFBundleShortVersionString</key><string>{new}</string>'.encode()
               require(data.count(before)==1, f'Unexpected original version format: v{old}')
@@ -89,6 +89,44 @@ jobs:
               info['CFBundleShortVersionString'] = new
               require(plistlib.loads(corrected)==info, 'Unexpected plist change')
               return corrected
+          # Fingerprint of the original v0.2.10 archive supplied for build 86.
+          # Only regular build inputs are accepted, with exact paths and blob identities.
+          RECOVERY_INPUT_COUNT = 164
+          RECOVERY_INPUT_SHA256 = 'a9f0aac02cf2bcd5cd16767b07693f55766cfc495cfe56b808682ecc06a0d8d1'
+          def recovery_input(path):
+              return path in ('Package.swift','Package.resolved','.gitignore') or path.startswith(('Sources/','Tests/','Scripts/','Resources/','.github/workflows/'))
+          def recovery_matches(tree):
+              require(not tree.get('truncated',True), 'Truncated Git tree; cannot verify historical source')
+              rows = []
+              for entry in tree['tree']:
+                  if not recovery_input(entry['path']) or entry['type']=='tree':
+                      continue
+                  if entry['type']!='blob' or entry['mode'] not in ('100644','100755'):
+                      return False
+                  rows.append(entry['path']+'\0'+entry['sha']+'\n')
+              return len(rows)==RECOVERY_INPUT_COUNT and hashlib.sha256(''.join(sorted(rows)).encode()).hexdigest()==RECOVERY_INPUT_SHA256
+          def locate_original(old, new, build, tagged):
+              try:
+                  expected=corrected_plist(tagged,old,new,build)
+                  return tagged,expected
+              except RuntimeError as error:
+                  if old!='0.2.10':
+                      raise
+                  print(f'{error}. Searching for the archived build-86 source without moving the old tag.',flush=True)
+              # A version-only match is insufficient. Compare the complete reviewed build-input fingerprint.
+              # Search the recent main history, including metadata-only and source-only commits.
+              candidates = api(base+'/commits?sha=main&path=Resources%2FInfo.plist&per_page=100') + api(base+'/commits?sha=main&per_page=100')
+              seen=set()
+              for item in candidates:
+                  sha=item['sha']
+                  if sha in seen: continue
+                  seen.add(sha)
+                  tree=api(base+'/git/trees/'+item['commit']['tree']['sha']+'?recursive=1')
+                  if not recovery_matches(tree): continue
+                  expected=corrected_plist(sha,old,new,build)
+                  print(f'Located reviewed build-86 source at {sha}; original tag remains at {tagged}.',flush=True)
+                  return sha,expected
+              raise RuntimeError('No exact build-86 source match in the searched main history. v0.2.74 remains unpublished; original tags are unchanged.')
           def verify_source(sha, original, expected):
               obj = api(base+'/commits/'+sha)
               require([p['sha'] for p in obj['parents']]==[original], f'{sha} is not a single-parent correction of {original}')
@@ -205,79 +243,90 @@ jobs:
                   run('hdiutil','detach',str(mount))
           latest_before = latest()
           releases = {r['tag_name']:r for r in pages(base+'/releases?per_page=100')}
-          plans = []
+          failures = []
+          completed = []
           with tempfile.TemporaryDirectory(prefix='portlane-historical-') as temp:
               root = pathlib.Path(temp)
-              # Verify all four builds before creating any release or tag.
+              # Each release is independently verified before publication. One missing source
+              # must not block other safe releases. Report any failure at the end.
               for old,new,build in versions:
-                  tag, oldtag, branch = 'v'+new, 'v'+old, 'historical/v'+new
-                  original = tag_commit(oldtag)
-                  require(original is not None, f'Original tag missing: {oldtag}')
-                  require(oldtag in releases and not releases[oldtag]['draft'], f'Original release missing: {oldtag}')
-                  expected = corrected_plist(original,old,new,build)
-                  existing_tag = tag_commit(tag)
-                  sha = exact_ref('heads',branch)
-                  if sha is None and releases.get(tag) and existing_tag:
-                      sha=existing_tag
-                  if sha is None:
-                      sha=restore_or_create_branch(branch,original,old,new,build,expected,existing_tag)
-                  verify_source(sha,original,expected)
-                  require(existing_tag in (None,sha), f'{tag} points to a different commit; refusing to overwrite')
-                  existing = releases.get(tag)
-                  if existing:
-                      require(not existing['draft'] and not existing['prerelease'] and existing_tag==sha,
-                              f'Existing release {tag} is not the expected published stable release')
-                      assets = {a['name']:a for a in existing['assets']}
-                      require(all(n in assets and assets[n]['size']>0 for n in ('Portlane-Universal.dmg','SHA256SUMS.txt')),
-                              f'Existing release {tag} has incomplete assets; refusing to overwrite')
-                      print(f'{tag} already published with expected tag and both assets; leaving unchanged.',flush=True)
-                      continue
-                  r,a = build_artifact(branch,sha)
-                  folder = root/new
-                  folder.mkdir()
-                  archive = folder/'artifact.zip'
-                  # curl does not forward Authorization to another host on redirects.
-                  run('curl','--fail','--silent','--show-error','--location','--retry','3',
-                      '--header','Authorization: Bearer '+os.environ['GH_TOKEN'],
-                      '--header','Accept: application/vnd.github+json',
-                      '--output',str(archive),os.environ['GITHUB_API_URL']+'/'+base+f"/actions/artifacts/{a['id']}/zip")
-                  expected = a.get('digest') or ''
-                  require(re.fullmatch(r'sha256:[0-9a-f]{64}',expected) and 'sha256:'+digest(archive)==expected,
-                          f'Artifact archive checksum missing or mismatched for {tag}')
-                  dmg = folder/'Portlane-Universal.dmg'
-                  with zipfile.ZipFile(archive) as z:
-                      files = [i for i in z.infolist() if not i.is_dir()]
-                      require(len(files)==1 and files[0].filename=='Portlane-Universal.dmg', f'Unexpected artifact contents for {tag}')
-                      with z.open(files[0]) as src, dmg.open('wb') as dest:
-                          shutil.copyfileobj(src,dest)
-                  archive.unlink()
-                  require(dmg.stat().st_size>0, f'Empty DMG for {tag}')
-                  verify_image(dmg,new,build,folder)
-                  sums = folder/'SHA256SUMS.txt'
-                  sums.write_text(digest(dmg)+'  Portlane-Universal.dmg\n')
-                  notes = folder/'notes.md'
-                  notes.write_text((releases[oldtag].get('body') or '').rstrip()+f'\n\nHistorical version correction of {oldtag} (build {build}). Application behavior unchanged. Use v0.3.0 or later for current releases.\n\nVerified build: {r["html_url"]}\n',encoding='utf-8')
-                  plans.append((tag,sha,existing_tag,dmg,sums,notes))
-                  print(f'Validated {tag}: run {r["id"]}, commit {sha}',flush=True)
-              # All preflight checks have passed. Publish in ascending version order.
-              for tag,sha,existing_tag,dmg,sums,notes in plans:
-                  latest()
-                  require(tag_commit(tag)==existing_tag, f'{tag} changed during preflight; refusing publication')
-                  # --latest=false explicitly leaves the current latest release alone.
-                  args = ['gh','release','create',tag,str(dmg),str(sums),'--repo',repo,'--target',sha,
-                          '--title','Portlane '+tag,'--notes-file',str(notes),'--latest=false']
-                  if existing_tag:
-                      args.append('--verify-tag')
-                  run(*args)
-                  require(tag_commit(tag)==sha, f'Unexpected published tag target: {tag}')
-                  published = api(base+'/releases/tags/'+tag)
-                  require(not published['draft'] and not published['prerelease'], f'{tag} did not publish as stable')
-                  latest()
-                  print(f'Published {tag}: {published["html_url"]}',flush=True)
+                  try:
+                      tag, oldtag, branch = 'v'+new, 'v'+old, 'historical/v'+new
+                      tagged = tag_commit(oldtag)
+                      require(tagged is not None, f'Original tag missing: {oldtag}')
+                      require(oldtag in releases and not releases[oldtag]['draft'], f'Original release missing: {oldtag}')
+                      original, expected = locate_original(old,new,build,tagged)
+                      existing_tag = tag_commit(tag)
+                      sha = exact_ref('heads',branch)
+                      if sha is None and releases.get(tag) and existing_tag:
+                          sha=existing_tag
+                      if sha is None:
+                          sha=restore_or_create_branch(branch,original,old,new,build,expected,existing_tag)
+                      verify_source(sha,original,expected)
+                      require(existing_tag in (None,sha), f'{tag} points to a different commit; refusing to overwrite')
+                      existing = releases.get(tag)
+                      if existing:
+                          require(not existing['draft'] and not existing['prerelease'] and existing_tag==sha,
+                                  f'Existing release {tag} is not the expected published stable release')
+                          assets = {a['name']:a for a in existing['assets']}
+                          require(all(n in assets and assets[n]['size']>0 for n in ('Portlane-Universal.dmg','SHA256SUMS.txt')),
+                                  f'Existing release {tag} has incomplete assets; refusing to overwrite')
+                          print(f'{tag} already published with expected tag and both assets; leaving unchanged.',flush=True)
+                          completed.append(tag)
+                          continue
+                      r,a = build_artifact(branch,sha)
+                      folder = root/new
+                      folder.mkdir()
+                      archive = folder/'artifact.zip'
+                      # curl does not forward Authorization to another host on redirects.
+                      run('curl','--fail','--silent','--show-error','--location','--retry','3',
+                          '--header','Authorization: Bearer '+os.environ['GH_TOKEN'],
+                          '--header','Accept: application/vnd.github+json',
+                          '--output',str(archive),os.environ['GITHUB_API_URL']+'/'+base+f"/actions/artifacts/{a['id']}/zip")
+                      expected = a.get('digest') or ''
+                      require(re.fullmatch(r'sha256:[0-9a-f]{64}',expected) and 'sha256:'+digest(archive)==expected,
+                              f'Artifact archive checksum missing or mismatched for {tag}')
+                      dmg = folder/'Portlane-Universal.dmg'
+                      with zipfile.ZipFile(archive) as z:
+                          files = [i for i in z.infolist() if not i.is_dir()]
+                          require(len(files)==1 and files[0].filename=='Portlane-Universal.dmg', f'Unexpected artifact contents for {tag}')
+                          with z.open(files[0]) as src, dmg.open('wb') as dest:
+                              shutil.copyfileobj(src,dest)
+                      archive.unlink()
+                      require(dmg.stat().st_size>0, f'Empty DMG for {tag}')
+                      verify_image(dmg,new,build,folder)
+                      sums = folder/'SHA256SUMS.txt'
+                      sums.write_text(digest(dmg)+'  Portlane-Universal.dmg\n')
+                      notes = folder/'notes.md'
+                      provenance = f'\n\nVerified original source: {original}. Existing {oldtag} tag retained at {tagged}.' if original!=tagged else ''
+                      notes.write_text((releases[oldtag].get('body') or '').rstrip()+f'\n\nHistorical version correction of {oldtag} (build {build}) from verified source. Use v0.3.0 or later for current releases.{provenance}\n\nVerified build: {r["html_url"]}\n',encoding='utf-8')
+                      print(f'Validated {tag}: run {r["id"]}, commit {sha}',flush=True)
+                      latest()
+                      require(tag_commit(tag)==existing_tag, f'{tag} changed during preflight; refusing publication')
+                      # --latest=false explicitly leaves the current latest release alone.
+                      args = ['gh','release','create',tag,str(dmg),str(sums),'--repo',repo,'--target',sha,
+                              '--title','Portlane '+tag,'--notes-file',str(notes),'--latest=false']
+                      if existing_tag:
+                          args.append('--verify-tag')
+                      run(*args)
+                      require(tag_commit(tag)==sha, f'Unexpected published tag target: {tag}')
+                      published = api(base+'/releases/tags/'+tag)
+                      require(not published['draft'] and not published['prerelease'], f'{tag} did not publish as stable')
+                      latest()
+                      print(f'Published {tag}: {published["html_url"]}',flush=True)
+                      completed.append(tag)
+                  except (RuntimeError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as error:
+                      message = f'Command failed (exit {error.returncode}); see preceding runner output.' if isinstance(error, subprocess.CalledProcessError) else str(error)
+                      failures.append(('v'+new,message))
+                      print(f'Historical v{new} not completed: {message}',flush=True)
               final_latest = latest()
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-                  f.write('## Historical release publication complete\n\n')
-                  for _,new,_ in versions:
-                      f.write(f'- [Portlane v{new}]({os.environ["GITHUB_SERVER_URL"]}/{repo}/releases/tag/v{new})\n')
+                  f.write('## Historical release publication results\n\n')
+                  for tag in completed:
+                      f.write(f'- [Portlane {tag}]({os.environ["GITHUB_SERVER_URL"]}/{repo}/releases/tag/{tag}) — published or already present\n')
+                  for tag,error in failures:
+                      f.write(f'- {tag} — not completed: {error}\n')
                   f.write(f'\nLatest: **{final_latest}** (before: {latest_before}). Original releases and tags retained.\n')
+              if failures:
+                  raise RuntimeError('Incomplete historical publication: '+', '.join(tag for tag,_ in failures))
           PY
