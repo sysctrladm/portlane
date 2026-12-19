@@ -33,7 +33,9 @@ struct PagedSessionTabs: View {
                     }) { item in
                         SessionTab(session: item.session, width: item.width, selected: pane.selected == item.id, c: c,
                                    select: { state.select(item.session, in: pane.id) },
-                                   close: { state.requestClose(item.session, in: pane.id) })
+                                   close: { state.requestClose(item.session, in: pane.id) },
+                                   duplicate: { state.duplicate(item.session, in: pane.id) },
+                                   duplicationEnabled: state.canDuplicate(item.session, in: pane.id))
                     }
                 }
                 if layout.showsArrows {

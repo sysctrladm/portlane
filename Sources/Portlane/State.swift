@@ -134,6 +134,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     private var diagnosticStart: TimeInterval?
     private var diagnosticElapsed: Int? {diagnosticStart.map {Int((ProcessInfo.processInfo.systemUptime-$0)*1000)}}
     private let allowSavedPassword: Bool
+    private let initialLocalDirectory: String
+    private var reportedLocalDirectory: String?
     private var broker: PasswordBroker?
     @Published var startupError: String?
     private(set) var terminalIfLoaded: LocalProcessTerminalView?
@@ -169,7 +171,8 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     var composerReady: Bool { canSend && (host == nil || isSerial || connectionDuration.startedAt != nil) }
     var canSend: Bool { !isSFTP && processLaunched && !ended && (!isSerial || serialReady) }
     var title: String { (isSFTP ? "SFTP — " : "") + (host?.name ?? "Local Terminal") + (isSerial ? " — Serial" : "") }
-    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true, fileBrowserPreferences:FileBrowserPreferences?=nil, reconnecting:Bool=false) {
+    init(host: PortlaneCore.Host? = nil, sftp: Bool = false, allowSavedPassword: Bool = true, fileBrowserPreferences:FileBrowserPreferences?=nil, reconnecting:Bool=false, localDirectory:String?=nil) {
+        initialLocalDirectory = localDirectory ?? NSHomeDirectory()
         let sessionID=UUID(); self.id=sessionID
         self.allowSavedPassword = allowSavedPassword
         self.host = host; self.isSFTP = sftp; self.reconnecting = reconnecting
@@ -219,7 +222,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
         } else {
             record(.localStarted,.debug)
             let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-            processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:NSHomeDirectory())
+            processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:Self.validLocalDirectory(initialLocalDirectory) ?? NSHomeDirectory())
         }
     }
     private func startSSH(_ host:PortlaneCore.Host,env initial:[String:String],standard:Bool) {
@@ -272,7 +275,20 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
     private var lastResizeLog: TimeInterval = -.infinity
     func sizeChanged(source: LocalProcessTerminalView,newCols:Int,newRows:Int) { let now=ProcessInfo.processInfo.systemUptime;guard now-lastResizeLog >= 0.25 else{return};lastResizeLog=now;record(.terminalResized,.trace) }
     func setTerminalTitle(source: LocalProcessTerminalView,title:String) {}
-    func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {}
+    private static func validLocalDirectory(_ path: String) -> String? {
+        var isDirectory: ObjCBool = false
+        guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        return path
+    }
+    var duplicationLocalDirectory: String { reportedLocalDirectory ?? initialLocalDirectory }
+    func hostCurrentDirectoryUpdate(source: TerminalView,directory:String?) {
+        guard host == nil, !isSFTP else { return }
+        let path: String?
+        if let directory, let url = URL(string: directory), url.isFileURL,
+           url.host == nil || url.host == "" || url.host == "localhost" || url.host == ProcessInfo.processInfo.hostName { path = url.path }
+        else { path = directory }
+        reportedLocalDirectory = path.flatMap(Self.validLocalDirectory)
+    }
     func processTerminated(source: TerminalView,exitCode:Int32?) { DispatchQueue.main.async { [weak self] in self?.metrics.stop(); self?.sshMonitorSocket?.close(); self?.sshMonitorSocket=nil; self?.cleanSSHMarker(); self?.connectionDuration.reset(); self?.broker?.stop(); self?.broker = nil; self?.exitCode = TrustedHosts.exitStatus(exitCode); self?.ended = true; self?.serialTerminationPending=false; self?.cleanSerial(); if let self {self.onSerialTerminated?(self.id);self.onSerialTerminated=nil}
         if let self { let event:DiagnosticEvent = self.isSerial ? .serialExited : self.host == nil ? .localExited : .sshExited; self.record(event,self.exitCode == 0 ? .info : .error,code:self.exitCode.map(Int.init)) } } }
 }
@@ -472,6 +488,38 @@ final class AppState: ObservableObject {
         updated[i].sessions.append(session); updated[i].selected = session.id
         panes = updated; activePane = updated[i].id
         Diagnostics.shared.record(.workspaceTabOpened, sessionID: session.id)
+    }
+    func canDuplicate(_ session: Session, in pane: UUID) -> Bool {
+        LocalVault.shared.unlocked && pendingCloseRequest == nil && !session.isSerial &&
+            panes.contains { $0.id == pane && $0.sessions.contains { $0 === session } }
+    }
+    var canDuplicateSelected: Bool {
+        guard let session = selectedSession, let pane = activePane else { return false }
+        return canDuplicate(session, in: pane)
+    }
+    func duplicateSelected() {
+        guard let session = selectedSession, let pane = activePane else { return }
+        duplicate(session, in: pane)
+    }
+    func duplicate(_ session: Session, in pane: UUID) {
+        guard canDuplicate(session, in: pane), let i = panes.firstIndex(where: { $0.id == pane }),
+              let j = panes[i].sessions.firstIndex(where: { $0 === session }) else { return }
+        let host: PortlaneCore.Host?
+        do {
+            host = try ReconnectPolicy.resolve(session.host, wasSaved: session.savedProfile, workspace: workspace)
+            try host?.validate()
+        } catch { self.error = error.localizedDescription; return }
+        guard host?.serial == nil, !session.isSFTP || host != nil else { return }
+        let copy = Session(host: host, sftp: session.isSFTP,
+                           fileBrowserPreferences: session.files?.duplicationPreferences,
+                           localDirectory: host == nil ? session.duplicationLocalDirectory : nil)
+        copy.savedProfile = session.savedProfile
+        observe(copy)
+        var updated = panes
+        updated[i].sessions.insert(copy, at: j + 1)
+        panes = updated
+        select(copy, in: pane)
+        Diagnostics.shared.record(.workspaceTabOpened, sessionID: copy.id)
     }
     func reconnect(_ session:Session,in pane:UUID) {
         guard LocalVault.shared.unlocked else {return}

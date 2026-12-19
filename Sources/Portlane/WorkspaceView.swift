@@ -569,6 +569,8 @@ struct SessionTab: View {
     let c: Chrome
     let select: () -> Void
     let close: () -> Void
+    let duplicate: () -> Void
+    let duplicationEnabled: Bool
     @State private var hover = false
 
     private var symbol: InterfaceGlyph { session.isSerial ? .serial : session.isSFTP ? .folder : .terminal }
@@ -618,6 +620,8 @@ struct SessionTab: View {
         .onHover { hover = $0 }
         .contextMenu {
             if session.isSerial { Button("Send Break") { session.sendBreak() }.disabled(!session.serialReady || session.ended) }
+            Button("Duplicate Tab", action: duplicate).disabled(!duplicationEnabled)
+            Divider()
             Button("Close Tab", action: close)
         }
     }

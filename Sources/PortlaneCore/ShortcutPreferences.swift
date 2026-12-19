@@ -2,7 +2,7 @@ import Foundation
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case quickConnect, upload, download, hiddenFiles, sidebar, localTerminal, newConnection, closeTab, splitHorizontal, splitVertical, settings, lockVault
-    case nextTab, previousTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, composer
+    case nextTab, previousTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, composer, duplicateTab
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -22,6 +22,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .previousTab: return "Previous Tab"
         case .lastTab: return "Last Tab"
         case .composer: return "Show / Hide Composer"
+        case .duplicateTab: return "Duplicate Tab"
         default: return "Select Tab \(rawValue.dropFirst(3))"
         }
     }
@@ -43,6 +44,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .previousTab: return .init(key: "[", shift: true)
         case .lastTab: return .init(key: "9")
         case .composer: return .init(key: "j")
+        case .duplicateTab: return .init(key: "d", shift: true, option: true)
         default: return .init(key: String(rawValue.dropFirst(3)))
         }
     }
@@ -120,7 +122,7 @@ public struct ShortcutPreferences: Equatable {
             candidate.overrides[ShortcutAction.lockVault.rawValue] = .unassigned
         }
         for action in ShortcutAction.allCases where values[action.rawValue] == nil && candidate.conflict(for: action.defaultBinding, excluding: action) != nil {
-            if [.nextTab, .previousTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab, .composer].contains(action) { candidate.overrides[action.rawValue] = .unassigned }
+            if [.nextTab, .previousTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab, .composer, .duplicateTab].contains(action) { candidate.overrides[action.rawValue] = .unassigned }
         }
         let assigned = ShortcutAction.allCases.map { candidate.binding(for: $0) }.filter { !$0.isUnassigned }
         guard Set(assigned).count == assigned.count else { return }

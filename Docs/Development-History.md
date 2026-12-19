@@ -358,3 +358,8 @@ Replaced fixed 80 ms one-line selection autoscroll with a bounded 25 ms cadence.
 ## v0.3.5 — Balanced terminal margins (build 92)
 
 The shared terminal container centers its whole-row viewport vertically using the renderer's optimal grid height and current row count. Unused height is distributed equally above and below the grid without reducing whole-row capacity. Default horizontal and vertical padding are 10 points; existing explicit padding preferences remain unchanged, and Reset Terminal Appearance restores both defaults. Extremely small panes and invalid metrics retain the existing safe viewport fallback. The full-height native scrollbar, font, cursor, selection autoscroll, SFTP, vault and release workflows are unchanged. Native macOS compilation and visual/interaction acceptance remain required.
+
+## v0.3.6 — Paste focus and duplicate tabs (build 94)
+
+- Initial Cancel focus for multiline paste only; existing explicit consent and clipboard checks retained.
+- Duplicate Tab creates an independent session beside the original; serial excluded. SFTP directory restoration and local shell-reported directory are best effort. Default shortcut Command-Option-Shift-D preserves split shortcuts. Future build numbers use even integers.

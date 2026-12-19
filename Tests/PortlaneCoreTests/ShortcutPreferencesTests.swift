@@ -4,7 +4,7 @@ import XCTest
 final class ShortcutPreferencesTests: XCTestCase {
     func testDefaultsAreValidUniqueAndPreserveExistingAssignments() {
         let prefs = ShortcutPreferences()
-        XCTAssertEqual(ShortcutAction.allCases.count, 24)
+        XCTAssertEqual(ShortcutAction.allCases.count, 25)
         let bindings = ShortcutAction.allCases.map { prefs.binding(for: $0) }
         XCTAssertEqual(Set(bindings).count, bindings.count)
         XCTAssertTrue(bindings.allSatisfy { $0.validationError == nil })
@@ -34,6 +34,14 @@ final class ShortcutPreferencesTests: XCTestCase {
         XCTAssertEqual(prefs.binding(for: .quickConnect), .init(key: "l", shift: true))
         XCTAssertTrue(prefs.binding(for: .lockVault).isUnassigned)
         XCTAssertEqual(ShortcutPreferences().binding(for: .lockVault), .init(key: "l", shift: true))
+    }
+    func testDuplicateTabShortcutPreservesExistingCustomAssignment() throws {
+        let binding = ShortcutAction.duplicateTab.defaultBinding
+        let previous = ["quickConnect": binding]
+        let prefs = ShortcutPreferences(stored: String(decoding: try JSONEncoder().encode(previous), as: UTF8.self))
+        XCTAssertEqual(prefs.binding(for: .quickConnect), binding)
+        XCTAssertTrue(prefs.binding(for: .duplicateTab).isUnassigned)
+        XCTAssertEqual(ShortcutPreferences(stored: prefs.stored), prefs)
     }
     func testPersistenceAndUnassign() {
         var prefs = ShortcutPreferences()

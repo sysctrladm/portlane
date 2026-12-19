@@ -375,7 +375,7 @@ private final class DialogSurface: NSView {
         panel.keyboardViews = { [weak self] in self?.orderedKeyboardViews() ?? [] }
         rebuildKeyViewLoop()
         // Avoid initial system focus ring while preserving keyboard traversal.
-        if destructive && inputs.isEmpty && cancel != nil {
+        if destructive && inputs.isEmpty && cancel != nil && !returnConfirmsFocusedAction {
             surface.acceptsDialogFocus = true
             surface.nextKeyView = cancel
             panel.initialFirstResponder = surface

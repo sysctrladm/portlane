@@ -1,3 +1,10 @@
+# Portlane v0.3.6 acceptance (build 94)
+
+- Multiline paste: Cancel initially focused; one Tab selects Paste; Shift-Tab reverses; Return on Cancel or Escape cancels; Return on Paste confirms once on release. Check held keys, clipboard changes, vault lock, and focus restoration. Other destructive dialogs retain previous behavior.
+- Duplicate Tab: right-click or Tabs menu, Command-Option-Shift-D by default (Command-Shift-D remains vertical split). Check adjacent insertion, pagination, independent SSH/SFTP/local sessions, SFTP directories and fallback to home, local shell-reported directory when available, serial disabled, locked vault and custom shortcuts. Native macOS acceptance required.
+
+---
+
 # Portlane v0.3.5 acceptance (build 92)
 
 - In SSH, Serial and Local Terminal, select a full screen of numbered lines. Check the top and bottom margins are equal (allow a backing-pixel rounding difference). Default padding is 10 points on both axes; explicit stored settings are retained, and Reset Terminal Appearance restores 10/10. Check custom padding, both themes, several fonts and sizes, Retina and non-Retina displays, resizing, both split orientations and Composer opening/closing.

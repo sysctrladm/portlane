@@ -25,6 +25,7 @@ struct FileRow: Identifiable, Equatable {
 struct FileBrowserPreferences {
     let localPath: String
     let visibility: SFTPFileVisibility
+    var remotePath: String? = nil
 }
 final class FileWorkspace: ObservableObject {
     let reconnecting:Bool
@@ -62,6 +63,8 @@ final class FileWorkspace: ObservableObject {
     var previousConnectionClosing: Bool { retiringProcess != nil || workerDraining }
     @Published private var workerDraining=false
     var browserPreferences: FileBrowserPreferences { .init(localPath:localPath,visibility:visibility) }
+    var duplicationPreferences: FileBrowserPreferences { .init(localPath:localPath,visibility:visibility,remotePath:connected ? remotePath : nil) }
+    private let initialRemotePath: String?
     @Published private(set) var busy=false
     @Published private(set) var status="Connecting…"
     @Published private(set) var connectionFailure:String?
@@ -79,6 +82,7 @@ final class FileWorkspace: ObservableObject {
     private var generation=UUID(); private var stderrPipe:Pipe?; private var diagnostics=""
     init(host:PortlaneCore.Host,sessionID:UUID=UUID(),browserPreferences:FileBrowserPreferences?=nil,reconnecting:Bool=false){
         self.host=host;self.sessionID=sessionID;self.reconnecting=reconnecting
+        initialRemotePath=browserPreferences?.remotePath
         let configured=browserPreferences?.localPath ?? UserDefaults.standard.string(forKey:"sftpLocalDirectory") ?? NSHomeDirectory()
         localPath=(configured as NSString).expandingTildeInPath
         visibility=browserPreferences?.visibility ?? SFTPFileVisibility()
@@ -180,8 +184,10 @@ final class FileWorkspace: ObservableObject {
             }
             try proc.run()
             let connection=SFTPClient(input:outPipe.fileHandleForReading,output:inPipe.fileHandleForWriting);client=connection
+            let requestedPath = initialRemotePath
             queue.async{[weak self] in
-                do{try connection.initialize();let path=try connection.realpath(".");let entries=Self.rows(try connection.list(path));DispatchQueue.main.async{guard let self,self.generation==current,self.lifecycle.ready() else{return};self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.remotePath=path;self.remote=entries;Diagnostics.shared.record(.sftpConnected,sessionID:self.sessionID,durationMS:self.diagnosticConnectionStart.map{Int((ProcessInfo.processInfo.systemUptime-$0)*1000)});self.busy=false;self.status="Connected";self.remoteSelection=[]}}
+                do{try connection.initialize();let home=try connection.realpath(".");let path:String;let entries:[FileRow]
+                    if let requestedPath, let resolved=try? connection.realpath(requestedPath), let rows=try? connection.list(resolved) {path=resolved;entries=Self.rows(rows)} else {path=home;entries=Self.rows(try connection.list(home))};DispatchQueue.main.async{guard let self,self.generation==current,self.lifecycle.ready() else{return};self.connectionDuration.markConnected(at:ProcessInfo.processInfo.systemUptime);self.remotePath=path;self.remote=entries;Diagnostics.shared.record(.sftpConnected,sessionID:self.sessionID,durationMS:self.diagnosticConnectionStart.map{Int((ProcessInfo.processInfo.systemUptime-$0)*1000)});self.busy=false;self.status="Connected";self.remoteSelection=[]}}
                 catch{DispatchQueue.main.async{guard let self,self.generation==current else{return};let detail=self.diagnostics;if let event=DiagnosticEvent.sshError(detail){self.record(event,.error)};self.stop(failed:true);self.status="Connection Failed";self.record(.sftpFailed,.error);self.connectionFailure=error.localizedDescription+(detail.isEmpty ? "":"\n"+detail)}}
             }
         }catch{finishConnectionError(error)}

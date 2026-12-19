@@ -92,6 +92,8 @@ private struct TabCommands: Commands {
     private func shortcut(_ action: ShortcutAction) -> KeyboardShortcut? { ShortcutPreferences(stored: stored).binding(for: action).keyboardShortcut }
     var body: some Commands {
         CommandMenu("Tabs") {
+            Button("Duplicate Tab") { state.duplicateSelected() }.keyboardShortcut(shortcut(.duplicateTab)).disabled(!enabled || !state.canDuplicateSelected)
+            Divider()
             Button("Next Tab") { state.navigateTab() }.keyboardShortcut(shortcut(.nextTab)).disabled(!enabled || state.activeTabCount < 2)
             Button("Previous Tab") { state.navigateTab(forward: false) }.keyboardShortcut(shortcut(.previousTab)).disabled(!enabled || state.activeTabCount < 2)
             Divider()
