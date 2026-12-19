@@ -375,3 +375,7 @@ Revised v0.3.8: synchronize the native workspace title bar with the existing Lig
 Keep workspace content backgrounds inside the content safe area and paint the top safe area with the shared panel palette. Native confirmations start on Cancel and allow deliberate focused Return/Enter or Space activation; shared SwiftUI dialog actions gain explicit focus and keyboard handling. Preserve field editing, cancellation and existing consent guards. Native macOS acceptance required.
 
 Revised v0.3.10 (build 98): use the modifier-aware key-set Tab overload for shared dialog actions. All simple confirmations initially focus Cancel, including non-destructive confirmations. Verify Close Tabs, Quit, Paste, Delete, and form keyboard traversal on macOS; native compilation and interactive acceptance remain required.
+
+## v0.3.12 — Native title bar separator (build 100)
+
+Explicitly request the native line separator for the workspace title bar in both themes. Preserve the shared background, two-row layout, window controls and dialog keyboard handling. Native visual acceptance required.
