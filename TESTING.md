@@ -1,3 +1,11 @@
+# Portlane v0.3.8 acceptance (build 96)
+
+- Native title bar: switch Light/Dark in Settings while macOS uses the opposite appearance; verify title contrast, matching panel background, active/inactive traffic lights, drag, resize, fullscreen and restored size. Repeat after relaunch and vault lock/unlock. Confirm no change to toolbar or tab geometry, settings panels or close confirmation.
+
+- Check bulk close actions on first, middle, last and inactive tabs, pagination and split panes. Verify exact targets, disabled empty actions, confirmation cancellation, changed targets, running commands, SFTP transfers, vault lock and confirmation preference disabled. Native macOS acceptance required.
+
+---
+
 # Portlane v0.3.6 acceptance (build 94)
 
 - Multiline paste: Cancel initially focused; one Tab selects Paste; Shift-Tab reverses; Return on Cancel or Escape cancels; Return on Paste confirms once on release. Check held keys, clipboard changes, vault lock, and focus restoration. Other destructive dialogs retain previous behavior.

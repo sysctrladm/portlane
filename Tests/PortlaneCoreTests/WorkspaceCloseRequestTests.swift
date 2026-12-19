@@ -2,6 +2,24 @@ import XCTest
 @testable import PortlaneCore
 
 final class WorkspaceCloseRequestTests: XCTestCase {
+    func testBulkScopes() {
+        let a = UUID(), b = UUID(), c = UUID(), ids = [a,b,c]
+        XCTAssertEqual(WorkspaceCloseRequest.Scope.others.targets(anchor: b, orderedIDs: ids), [a,c])
+        XCTAssertEqual(WorkspaceCloseRequest.Scope.left.targets(anchor: b, orderedIDs: ids), [a])
+        XCTAssertEqual(WorkspaceCloseRequest.Scope.right.targets(anchor: b, orderedIDs: ids), [c])
+        XCTAssertTrue(WorkspaceCloseRequest.Scope.left.targets(anchor: a, orderedIDs: ids).isEmpty)
+        XCTAssertTrue(WorkspaceCloseRequest.Scope.right.targets(anchor: c, orderedIDs: ids).isEmpty)
+        XCTAssertTrue(WorkspaceCloseRequest.Scope.others.targets(anchor: a, orderedIDs: [a]).isEmpty)
+    }
+    func testBulkConfirmationRejectsChangedTargets() {
+        let pane = UUID(), a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        let request = WorkspaceCloseRequest(paneID: pane, target: .tabs(anchor: b, scope: .others, sessionIDs: [a,c]))
+        XCTAssertTrue(request.matches(paneID: pane, sessionIDs: [a,b,c]))
+        XCTAssertFalse(request.matches(paneID: pane, sessionIDs: [a,b,c,d]))
+        XCTAssertFalse(request.matches(paneID: pane, sessionIDs: [a,c]))
+        XCTAssertFalse(request.matches(paneID: pane, sessionIDs: [a,b,d]))
+        XCTAssertFalse(request.matches(paneID: UUID(), sessionIDs: [a,b,c]))
+    }
     func testTabRequestCannotRetargetToDifferentPaneOrReplacementSession() {
         let pane = UUID(), session = UUID(), replacement = UUID()
         let request = WorkspaceCloseRequest(paneID: pane, target: .tab(sessionID: session, title: "Production"))

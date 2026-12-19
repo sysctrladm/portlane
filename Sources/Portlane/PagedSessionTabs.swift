@@ -35,7 +35,9 @@ struct PagedSessionTabs: View {
                                    select: { state.select(item.session, in: pane.id) },
                                    close: { state.requestClose(item.session, in: pane.id) },
                                    duplicate: { state.duplicate(item.session, in: pane.id) },
-                                   duplicationEnabled: state.canDuplicate(item.session, in: pane.id))
+                                   duplicationEnabled: state.canDuplicate(item.session, in: pane.id),
+                                   closeTabs: { state.requestCloseTabs($0, around: item.session, in: pane.id) },
+                                   canCloseTabs: { state.canCloseTabs($0, around: item.session, in: pane.id) })
                     }
                 }
                 if layout.showsArrows {

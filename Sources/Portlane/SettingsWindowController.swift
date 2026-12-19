@@ -6,21 +6,38 @@ import PortlaneCore
 /// to be key when Settings is invoked (e.g. a password prompt or another sheet).
 struct WorkspaceWindowAnchor: NSViewRepresentable {
     let state: AppState
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     func makeNSView(context: Context) -> NSView {
         let anchor = Anchor(frame: .zero)
         anchor.state = state
+        anchor.light = light
         return anchor
     }
     func updateNSView(_ nsView: NSView, context: Context) {
-        guard let window = nsView.window else { return }
+        guard let anchor = nsView as? Anchor else { return }
+        anchor.light = light
+        guard let window = anchor.window else { return }
+        anchor.applyChrome(to: window)
         WorkspaceCloseController.shared.register(window, state: state)
     }
 
     private final class Anchor: NSView {
         weak var state: AppState?
+        var light = InterfaceThemePreference.defaultLight
+
+        // Keep the native title bar geometry and controls; only theme its surface.
+        func applyChrome(to window: NSWindow) {
+            let name: NSAppearance.Name = light ? .aqua : .darkAqua
+            if window.appearance?.name != name { window.appearance = NSAppearance(named: name) }
+            let palette = InterfacePalette(light: light)
+            let background = palette.nativeGray(palette.panel)
+            if window.backgroundColor != background { window.backgroundColor = background }
+            if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let window {
+                applyChrome(to: window)
                 WorkspaceWindowSizeController.shared.register(window)
                 SettingsWindowController.shared.registerWorkspace(window)
                 if let state { WorkspaceCloseController.shared.register(window, state: state) }

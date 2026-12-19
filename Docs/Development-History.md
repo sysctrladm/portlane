@@ -363,3 +363,9 @@ The shared terminal container centers its whole-row viewport vertically using th
 
 - Initial Cancel focus for multiline paste only; existing explicit consent and clipboard checks retained.
 - Duplicate Tab creates an independent session beside the original; serial excluded. SFTP directory restoration and local shell-reported directory are best effort. Default shortcut Command-Option-Shift-D preserves split shortcuts. Future build numbers use even integers.
+
+## v0.3.8 — Bulk tab closing (build 96)
+
+Adds native Close Other Tabs, Close Tabs to the Left and Close Tabs to the Right actions, scoped to the clicked pane across all pages. Empty actions disabled; existing confirmation and cleanup reused. Changed target sets invalidate confirmation. Clicked tab survives and becomes selected. Release patch versions and builds advance by even integers.
+
+Revised v0.3.8: synchronize the native workspace title bar with the existing Light/Dark interface preference and shared panel color, including the locked workspace. Preserve native window geometry, controls and close delegation. No new theme preference.

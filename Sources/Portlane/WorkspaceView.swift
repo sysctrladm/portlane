@@ -571,6 +571,8 @@ struct SessionTab: View {
     let close: () -> Void
     let duplicate: () -> Void
     let duplicationEnabled: Bool
+    let closeTabs: (WorkspaceCloseRequest.Scope) -> Void
+    let canCloseTabs: (WorkspaceCloseRequest.Scope) -> Bool
     @State private var hover = false
 
     private var symbol: InterfaceGlyph { session.isSerial ? .serial : session.isSFTP ? .folder : .terminal }
@@ -623,6 +625,9 @@ struct SessionTab: View {
             Button("Duplicate Tab", action: duplicate).disabled(!duplicationEnabled)
             Divider()
             Button("Close Tab", action: close)
+            ForEach(WorkspaceCloseRequest.Scope.allCases, id: \.self) { scope in
+                Button(scope.title) { closeTabs(scope) }.disabled(!canCloseTabs(scope))
+            }
         }
     }
 }

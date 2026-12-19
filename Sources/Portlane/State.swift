@@ -593,6 +593,17 @@ final class AppState: ObservableObject {
               panes.contains(where: { $0.id == pane && $0.sessions.contains(where: { $0.id == session.id }) }) else { return }
         handleCloseRequest(WorkspaceCloseRequest(paneID: pane, target: .tab(sessionID: session.id, title: session.title)))
     }
+    func canCloseTabs(_ scope: WorkspaceCloseRequest.Scope, around session: Session, in pane: UUID) -> Bool {
+        guard LocalVault.shared.unlocked, pendingCloseRequest == nil,
+              let current = panes.first(where: { $0.id == pane }) else { return false }
+        return !scope.targets(anchor: session.id, orderedIDs: current.sessions.map(\.id)).isEmpty
+    }
+    func requestCloseTabs(_ scope: WorkspaceCloseRequest.Scope, around session: Session, in pane: UUID) {
+        guard canCloseTabs(scope, around: session, in: pane),
+              let current = panes.first(where: { $0.id == pane }) else { return }
+        let ids = scope.targets(anchor: session.id, orderedIDs: current.sessions.map(\.id))
+        handleCloseRequest(WorkspaceCloseRequest(paneID: pane, target: .tabs(anchor: session.id, scope: scope, sessionIDs: ids)))
+    }
     func requestClosePane(_ id: UUID) {
         guard pendingCloseRequest == nil, panes.count > 1, let pane = panes.first(where: { $0.id == id }) else { return }
         handleCloseRequest(WorkspaceCloseRequest(paneID: id, target: .pane(sessionIDs: pane.sessions.map(\.id))))
@@ -614,6 +625,12 @@ final class AppState: ObservableObject {
         switch request.target {
         case let .tab(id, _):
             removeSession(id, in: request.paneID)
+        case let .tabs(anchor, _, ids):
+            guard LocalVault.shared.unlocked else { return }
+            for id in ids { removeSession(id, in: request.paneID) }
+            if let survivor = panes.first(where: { $0.id == request.paneID })?.sessions.first(where: { $0.id == anchor }) {
+                select(survivor, in: request.paneID)
+            }
         case .pane:
             guard panes.count > 1 else { return }
             var updated = panes
