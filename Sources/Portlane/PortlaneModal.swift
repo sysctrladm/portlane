@@ -31,7 +31,7 @@ private final class ModalResultBox: @unchecked Sendable {
         }
     }
     private static func run(title: String, detail: String, fields: [String], action: String,
-                            destructive: Bool, cancel: Bool, returnConfirmsFocusedAction: Bool = false, compactUnlock: Bool = false, authenticationCard: Bool = false, biometric: (() throws -> Void)? = nil,
+                            destructive: Bool, cancel: Bool, returnConfirmsFocusedAction: Bool = true, compactUnlock: Bool = false, authenticationCard: Bool = false, biometric: (() throws -> Void)? = nil,
                             prepare: (([String]) throws -> VaultModalWork)? = nil, submit: @escaping ([String]) throws -> Void) -> Bool {
         precondition(Thread.isMainThread)
         guard (LocalVault.shared.unlocked || title == "Quit Portlane"),!active else { return false }
@@ -42,7 +42,7 @@ private final class ModalResultBox: @unchecked Sendable {
         return dialog.run()
     }
     static func confirm(title: String, message: String, action: String, destructive: Bool = false,
-                        returnConfirmsFocusedAction: Bool = false) -> Bool {
+                        returnConfirmsFocusedAction: Bool = true) -> Bool {
         run(title: title, detail: message, fields: [], action: action, destructive: destructive, cancel: true,
             returnConfirmsFocusedAction: returnConfirmsFocusedAction) { _ in }
     }
@@ -73,8 +73,6 @@ private final class ModalResultBox: @unchecked Sendable {
 
 private final class DialogSurface: NSView {
     override var isFlipped: Bool { true }
-    var acceptsDialogFocus = false
-    override var acceptsFirstResponder: Bool { acceptsDialogFocus }
 }
 
 /// AppKit's default button focus eligibility follows the system keyboard
@@ -114,13 +112,14 @@ private final class DialogSurface: NSView {
 }
 
 /// Route keys only inside this modal window, never through an application-wide
-/// event monitor. Destructive prompts cancel on Return unless a caller opts
-/// into explicit focused confirmation; Escape always retains cancellation.
+/// event monitor. Return confirms only a deliberately focused action;
+/// Escape always retains cancellation.
 @MainActor private final class PortlaneDialogPanel: PortlanePopupPanel {
     var safeCancel: (() -> Void)?
     var keyboardViews: (() -> [NSView])?
     private weak var pendingSpaceButton: DialogKeyboardButton?
-    // Only multiline paste opts in; Quit and Delete retain their safe defaults.
+    private var pendingButtonKey: UInt16?
+    // All button-only confirmations share the same safe focus policy.
     weak var returnConfirmationButton: DialogKeyboardButton?
     private var returnActivation = ModalReturnActivation()
 
@@ -186,7 +185,7 @@ private final class DialogSurface: NSView {
         }
         if event.type == .keyDown {
             returnActivation.cancel()
-            if let safeCancel, modifiers.isEmpty, [36, 76, 53].contains(event.keyCode) {
+            if let safeCancel, modifiers.isEmpty, event.keyCode == 53 {
                 pendingSpaceButton = nil
                 safeCancel()
                 return
@@ -196,15 +195,15 @@ private final class DialogSurface: NSView {
                 traverse(backwards: modifiers == .shift)
                 return
             }
-            if event.keyCode == 49, modifiers.isEmpty,
+            if [49, 36, 76].contains(event.keyCode), modifiers.isEmpty,
                let button = firstResponder as? DialogKeyboardButton {
-                // Require a complete, non-repeated Space press on the same
+                // Require a complete, non-repeated key press on the same
                 // enabled button. No action is executed merely by focusing it.
-                if !event.isARepeat { pendingSpaceButton = isEligible(button) ? button : nil }
+                if !event.isARepeat { pendingSpaceButton = isEligible(button) ? button : nil; pendingButtonKey = event.keyCode }
                 return
             }
             pendingSpaceButton = nil
-        } else if event.type == .keyUp, event.keyCode == 49,
+        } else if event.type == .keyUp, event.keyCode == pendingButtonKey,
                   let button = pendingSpaceButton {
             pendingSpaceButton = nil
             if modifiers.isEmpty, isKeyWindow, ownsFocus(button), isEligible(button) {
@@ -365,8 +364,8 @@ private final class DialogSurface: NSView {
                 label.setAccessibilityElement(false);label.isHidden=true;surface.addSubview(label);disabledCancelLabel=label
             }
         } else { confirm.keyEquivalent = "\u{1b}" }
-        if !destructive && inputs.isEmpty { confirm.keyEquivalent = "\r" }
-        if destructive && inputs.isEmpty && cancel != nil {
+        // Return is routed by the panel, not a competing default key equivalent.
+        if inputs.isEmpty && cancel != nil {
             panel.safeCancel = { [weak self] in self?.reject(nil) }
             if returnConfirmsFocusedAction {
                 panel.returnConfirmationButton = confirm as? DialogKeyboardButton
@@ -374,14 +373,8 @@ private final class DialogSurface: NSView {
         }
         panel.keyboardViews = { [weak self] in self?.orderedKeyboardViews() ?? [] }
         rebuildKeyViewLoop()
-        // Avoid initial system focus ring while preserving keyboard traversal.
-        if destructive && inputs.isEmpty && cancel != nil && !returnConfirmsFocusedAction {
-            surface.acceptsDialogFocus = true
-            surface.nextKeyView = cancel
-            panel.initialFirstResponder = surface
-        } else {
-            panel.initialFirstResponder = inputs.first.map { $0 as NSView } ?? (cancel.map { $0 as NSView } ?? confirm)
-        }
+        // Start on the safe action, never on an invisible background stop.
+        panel.initialFirstResponder = inputs.first.map { $0 as NSView } ?? (cancel.map { $0 as NSView } ?? confirm)
         layout()
         updateActions()
     }
@@ -493,6 +486,7 @@ private final class DialogSurface: NSView {
     func run() -> Bool {
         let app = NSApplication.shared
         let parent = app.keyWindow ?? app.mainWindow
+        let previousResponder = parent?.firstResponder
         let center = parent.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
             ?? NSScreen.main.map { NSPoint(x: $0.visibleFrame.midX, y: $0.visibleFrame.midY) }
         if let center { position(center: center) } else { panel.center() }
@@ -504,6 +498,10 @@ private final class DialogSurface: NSView {
         _ = panel.makeFirstResponder(nil)
         inputs.forEach { $0.stringValue = "" }
         panel.orderOut(nil); panel.close()
+        if let parent, parent.isVisible, NSApp.isActive {
+            parent.makeKey()
+            if let previousResponder { _ = parent.makeFirstResponder(previousResponder) }
+        }
         // A system modal response by itself is not explicit consent.
         return explicitlyAccepted && result == .OK
     }

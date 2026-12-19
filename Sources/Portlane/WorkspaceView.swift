@@ -118,8 +118,8 @@ struct WorkspaceView: View {
                     SessionFooterStatus(session:session,c:c,metrics:session.metrics).id(session.id)
                         .padding(.trailing, WorkspaceToolbarLayout.footerStatusOpticalInset)
                 }
-            }.padding(.horizontal, WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.footerHeight).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
-        }.background(c.terminal).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
+            }.padding(.horizontal, WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.footerHeight).background(c.panel, ignoresSafeAreaEdges: []).overlay(alignment:.top){c.border.frame(height:1)}
+        }.background(c.terminal, ignoresSafeAreaEdges: []).foregroundStyle(c.text).preferredColorScheme(light ? .light:.dark)
         .frame(minWidth: WorkspaceWindowLayout.minimumContentSize.width, minHeight: WorkspaceWindowLayout.minimumContentSize.height).buttonStyle(PortlaneButtonStyle())
     }
     private var pendingDialogs: [WorkspaceDialogRoute] {
@@ -222,7 +222,7 @@ struct WorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background(c.panel)
+        .background(c.panel, ignoresSafeAreaEdges: [])
     }
 
     private var hostsPanel: some View {
@@ -458,7 +458,7 @@ struct WorkspaceView: View {
                 state.activePane = p.id; state.split(sideBySide: false)
             }
             }.padding(.horizontal,WorkspaceToolbarLayout.toolbarInset).fixedSize(horizontal:true,vertical:false)
-        }.frame(maxWidth:.infinity).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel).overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}.clipped()
+        }.frame(maxWidth:.infinity).frame(height:CGFloat(WorkspaceToolbarLayout.headerHeight)).background(c.panel, ignoresSafeAreaEdges: []).overlay(alignment:.bottom){c.border.frame(height:1).allowsHitTesting(false)}.clipped()
     }
     func emptyTerminal(_ p: Pane) -> some View {
         VStack(spacing:12) {
@@ -466,7 +466,7 @@ struct WorkspaceView: View {
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
             HStack {Button("New Local Terminal"){state.open(in:p.id)};Button("New Connection"){state.editing=PortlaneCore.Host()};Button("Quick Connect"){state.activePane=p.id;state.quickConnect=true}}.controlSize(.small)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal, ignoresSafeAreaEdges: [])
     }
     private var composerHeader: some View {
         Button { state.composerOpen.toggle() } label: {
@@ -523,7 +523,7 @@ struct WorkspaceView: View {
         }
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
-        .background(c.panel)
+        .background(c.panel, ignoresSafeAreaEdges: [])
         .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
     }
 
@@ -666,7 +666,7 @@ struct SessionContent: View {
                     PortlaneIcon(glyph:.terminal,color:c.muted)
                     Text(status).font(.system(size:10)).foregroundStyle(c.muted).lineLimit(2)
                     Spacer(minLength:4)
-                }.padding(.horizontal,WorkspaceToolbarLayout.contentInset).padding(.vertical,4).frame(minHeight:24).background(c.panel)
+                }.padding(.horizontal,WorkspaceToolbarLayout.contentInset).padding(.vertical,4).frame(minHeight:24).background(c.panel, ignoresSafeAreaEdges: [])
             }
             TerminalSurface(session:session).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                 .overlay(alignment:.bottomTrailing) {
@@ -679,7 +679,7 @@ struct SessionContent: View {
                     }
                 }
             if hasConnectionNotice && !floating {
-                connectionNotice.frame(maxWidth:.infinity).background(c.panel)
+                connectionNotice.frame(maxWidth:.infinity).background(c.panel, ignoresSafeAreaEdges: [])
                     .overlay(alignment:.top){c.border.frame(height:1).allowsHitTesting(false)}
             }
             if let serial=session.host?.serial,session.serialReady && !session.ended {
@@ -687,9 +687,9 @@ struct SessionContent: View {
                     PortlaneIcon(glyph:.serial,color:c.green)
                     Text("Serial · \(serial.baud) · \(serial.bits)\(["N","O","E"][serial.parity])\(serial.stops)").font(.system(size:10)).foregroundStyle(c.muted)
                     Spacer();Button("Send Break"){session.sendBreak()}.controlSize(.mini)
-                }.padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.footerHeight).background(c.panel).overlay(alignment:.top){c.border.frame(height:1)}
+                }.padding(.horizontal,WorkspaceToolbarLayout.contentInset).frame(height:WorkspaceToolbarLayout.footerHeight).background(c.panel, ignoresSafeAreaEdges: []).overlay(alignment:.top){c.border.frame(height:1)}
             }
-        }.background(c.terminal).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+        }.background(c.terminal, ignoresSafeAreaEdges: []).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
             .onChange(of:hasConnectionNotice){_,_ in showNoticeDetails=false}
             .onChange(of:storedTransferDisplay){_,_ in showNoticeDetails=false}
     }

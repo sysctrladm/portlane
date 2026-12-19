@@ -6,6 +6,10 @@ final class ModalKeyboardTraversalTests: XCTestCase {
         XCTAssertEqual(ModalKeyboardTraversal.candidates(current: nil, eligible: [true, true], backwards: false), [0, 1])
         XCTAssertEqual(ModalKeyboardTraversal.candidates(current: nil, eligible: [true, true], backwards: true), [1, 0])
     }
+    func testCancelToConfirmAndBackInTwoActionDialog() {
+        XCTAssertEqual(ModalKeyboardTraversal.candidates(current: 0, eligible: [true, true], backwards: false).first, 1)
+        XCTAssertEqual(ModalKeyboardTraversal.candidates(current: 1, eligible: [true, true], backwards: true).first, 0)
+    }
     func testBothDirectionsWrap() {
         XCTAssertEqual(ModalKeyboardTraversal.candidates(current: 0, eligible: [true, true, true], backwards: false), [1, 2, 0])
         XCTAssertEqual(ModalKeyboardTraversal.candidates(current: 0, eligible: [true, true, true], backwards: true), [2, 1, 0])
@@ -28,7 +32,7 @@ final class ModalKeyboardTraversalTests: XCTestCase {
 }
 
 final class ModalReturnActivationTests: XCTestCase {
-    func testFocusedPasteConfirmsOnceOnReleaseForBothReturnKeys() {
+    func testFocusedConfirmationConfirmsOnceOnReleaseForBothReturnKeys() {
         for key: UInt16 in [36, 76] {
             var activation = ModalReturnActivation()
             activation.press(key: key, repeated: false, confirmationFocused: true)

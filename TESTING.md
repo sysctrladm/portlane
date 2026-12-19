@@ -1,3 +1,10 @@
+# Portlane v0.3.10 acceptance (build 98)
+
+- Verify uniform title bar color across sidebar and workspace in Light and Dark, sidebar shown/hidden, locked/unlocked, resize and fullscreen. No toolbar geometry changes.
+- Quit, paste, notices, close/bulk close, delete host/folder/snippet, trusted hosts, SFTP delete and Composer Run: verify safe initial focus, Tab/Shift-Tab, Return/Enter and Space, Escape, held keys, disabled actions, cancellation and restored terminal focus. Check password fields, reveal controls, Touch ID, text editing and form shortcuts remain usable. Native GUI acceptance required.
+
+---
+
 # Portlane v0.3.8 acceptance (build 96)
 
 - Native title bar: switch Light/Dark in Settings while macOS uses the opposite appearance; verify title contrast, matching panel background, active/inactive traffic lights, drag, resize, fullscreen and restored size. Repeat after relaunch and vault lock/unlock. Confirm no change to toolbar or tab geometry, settings panels or close confirmation.

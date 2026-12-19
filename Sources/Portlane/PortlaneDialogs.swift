@@ -11,32 +11,60 @@ struct PortlaneDialogActions: View {
     var cancelIsDefault = false
     let cancel: () -> Void
     let confirm: () -> Void
+    @FocusState private var focusedAction: Action?
+    @State private var pendingAction: Action?
+    @State private var pendingKey: KeyEquivalent?
+    private enum Action: Hashable { case cancel, confirm }
     var body: some View {
         HStack(spacing: PortlaneDialogMetrics.actionGap) {
             Spacer(minLength: 0)
             if let cancelTitle {
-                if cancelIsDefault {
-                    Button(cancelTitle, action: cancel)
-                        .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button(cancelTitle, action: cancel)
-                        .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
-                        .keyboardShortcut(.cancelAction)
-                }
+                Button(cancelTitle, action: cancel)
+                    .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
+                    .keyboardShortcut(.cancelAction)
+                    .focusable().focused($focusedAction, equals: .cancel)
+                    .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .cancel) }
+                    .onKeyPress(.tab) { moveFocus($0) }
             }
             confirmButton
         }
+        .onAppear {
+            if destructive || cancelIsDefault || cancelTitle == nil {
+                focusedAction = cancelTitle == nil ? .confirm : .cancel
+            }
+        }
+        .onChange(of: focusedAction) { _, _ in pendingAction = nil; pendingKey = nil }
+        .onExitCommand(perform: cancel)
+    }
+    private func handle(_ press: KeyPress, action: Action) -> KeyPress.Result {
+        guard press.modifiers.isEmpty else { pendingAction = nil; pendingKey = nil; return .ignored }
+        if press.phase == .down { pendingAction = action; pendingKey = press.key }
+        if press.phase == .up {
+            let activate = pendingAction == action && pendingKey == press.key && focusedAction == action
+            pendingAction = nil; pendingKey = nil
+            if activate { if action == .cancel { cancel() } else if enabled { confirm() } }
+        }
+        return .handled
+    }
+    private func moveFocus(_ press: KeyPress) -> KeyPress.Result {
+        guard destructive || cancelIsDefault else { return .ignored }
+        guard press.modifiers.isEmpty || press.modifiers == .shift else { return .ignored }
+        // Only wrap between actions in simple confirmations. Reverse Tab
+        // from Cancel remains available to preceding form controls.
+        if focusedAction == .cancel && press.modifiers.isEmpty && enabled { focusedAction = .confirm; return .handled }
+        if focusedAction == .confirm && press.modifiers == .shift && cancelTitle != nil { focusedAction = .cancel; return .handled }
+        return .ignored
     }
     @ViewBuilder private var confirmButton: some View {
-        if defaultAction && !destructive {
-            Button(confirmTitle, action: confirm)
-                .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth).keyboardShortcut(.defaultAction).disabled(!enabled)
-        } else {
-            Button(confirmTitle, action: confirm)
-                .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth, destructive: destructive).disabled(!enabled)
-        }
+        let button = Button(confirmTitle, action: confirm)
+            .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth, destructive: destructive)
+            .disabled(!enabled)
+            .focusable().focused($focusedAction, equals: .confirm)
+            .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .confirm) }
+            .onKeyPress(.tab) { moveFocus($0) }
+        button.keyboardShortcut(defaultAction && !destructive && focusedAction == nil ? .defaultAction : nil)
     }
+
 }
 
 struct PortlaneNewFolderDialog: View {

@@ -11,6 +11,7 @@ import PortlaneCore
             if vault.unlocked { WorkspaceView(state: state) }
             else { VaultAccessPage(vault: vault) }
         }.frame(minWidth: WorkspaceWindowLayout.minimumContentSize.width, minHeight: WorkspaceWindowLayout.minimumContentSize.height)
+        .background(InterfacePalette(light: light).gray(InterfacePalette(light: light).panel), ignoresSafeAreaEdges: .top)
         .preferredColorScheme(light ? .light : .dark)
     }
 }
@@ -46,7 +47,7 @@ import PortlaneCore
             }.portlanePrimaryAction().disabled(!canSubmit).keyboardShortcut(.defaultAction)
             Text(creating ? "Use at least 12 characters. Keep your master password safe." : "Encrypted credentials. Keep your password safe.").font(.system(size: 12)).foregroundStyle(c.muted).multilineTextAlignment(.center)
         }.padding(VaultAccessCardMetrics.padding).frame(width: VaultAccessCardMetrics.width).background(c.terminal, in: RoundedRectangle(cornerRadius: VaultAccessCardMetrics.radius)).overlay(RoundedRectangle(cornerRadius: VaultAccessCardMetrics.radius).strokeBorder(c.border, lineWidth: 1)).foregroundStyle(c.text)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(c.panel)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(c.panel, ignoresSafeAreaEdges: [])
         .onAppear { focus = 0 }
         .onDisappear { password="";confirmation="";showPassword=false;showConfirmation=false }
     }
