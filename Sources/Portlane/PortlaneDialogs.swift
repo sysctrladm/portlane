@@ -24,12 +24,12 @@ struct PortlaneDialogActions: View {
                     .keyboardShortcut(.cancelAction)
                     .focusable().focused($focusedAction, equals: .cancel)
                     .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .cancel) }
-                    .onKeyPress(.tab) { moveFocus($0) }
+                    .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
             }
             confirmButton
         }
         .onAppear {
-            if destructive || cancelIsDefault || cancelTitle == nil {
+            if destructive || cancelIsDefault || !defaultAction || cancelTitle == nil {
                 focusedAction = cancelTitle == nil ? .confirm : .cancel
             }
         }
@@ -47,7 +47,7 @@ struct PortlaneDialogActions: View {
         return .handled
     }
     private func moveFocus(_ press: KeyPress) -> KeyPress.Result {
-        guard destructive || cancelIsDefault else { return .ignored }
+        guard destructive || cancelIsDefault || !defaultAction else { return .ignored }
         guard press.modifiers.isEmpty || press.modifiers == .shift else { return .ignored }
         // Only wrap between actions in simple confirmations. Reverse Tab
         // from Cancel remains available to preceding form controls.
@@ -61,7 +61,7 @@ struct PortlaneDialogActions: View {
             .disabled(!enabled)
             .focusable().focused($focusedAction, equals: .confirm)
             .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .confirm) }
-            .onKeyPress(.tab) { moveFocus($0) }
+            .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
         button.keyboardShortcut(defaultAction && !destructive && focusedAction == nil ? .defaultAction : nil)
     }
 
@@ -109,7 +109,7 @@ struct PortlaneConfirmationDialog: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             PortlaneSurfaceDivider()
-            PortlaneDialogActions(confirmTitle: confirmTitle, destructive: destructive, defaultAction: false, cancelIsDefault: destructive, cancel: cancel, confirm: confirm)
+            PortlaneDialogActions(confirmTitle: confirmTitle, destructive: destructive, defaultAction: false, cancelIsDefault: true, cancel: cancel, confirm: confirm)
         }
         .padding(PortlanePopupDesign.padding)
         .frame(width: PortlaneDialogMetrics.width)

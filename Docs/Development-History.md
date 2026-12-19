@@ -373,3 +373,5 @@ Revised v0.3.8: synchronize the native workspace title bar with the existing Lig
 ## v0.3.10 — Unified title bar and confirmation keyboard navigation (build 98)
 
 Keep workspace content backgrounds inside the content safe area and paint the top safe area with the shared panel palette. Native confirmations start on Cancel and allow deliberate focused Return/Enter or Space activation; shared SwiftUI dialog actions gain explicit focus and keyboard handling. Preserve field editing, cancellation and existing consent guards. Native macOS acceptance required.
+
+Revised v0.3.10 (build 98): use the modifier-aware key-set Tab overload for shared dialog actions. All simple confirmations initially focus Cancel, including non-destructive confirmations. Verify Close Tabs, Quit, Paste, Delete, and form keyboard traversal on macOS; native compilation and interactive acceptance remain required.
