@@ -6,12 +6,20 @@ import PortlaneCore
     @ObservedObject var state: AppState
     @ObservedObject private var vault = LocalVault.shared
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
+    @Environment(\.pixelLength) private var pixelLength
     var body: some View {
         Group {
             if vault.unlocked { WorkspaceView(state: state) }
             else { VaultAccessPage(vault: vault) }
         }.frame(minWidth: WorkspaceWindowLayout.minimumContentSize.width, minHeight: WorkspaceWindowLayout.minimumContentSize.height)
         .background(InterfacePalette(light: light).gray(InterfacePalette(light: light).panel), ignoresSafeAreaEdges: .top)
+        .overlay(alignment: .top) {
+            // Draw at the content boundary, independently of native titlebar styling.
+            InterfacePalette(light: light).gray(InterfacePalette(light: light).border)
+                .frame(height: pixelLength)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .preferredColorScheme(light ? .light : .dark)
     }
 }

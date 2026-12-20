@@ -379,3 +379,7 @@ Revised v0.3.10 (build 98): use the modifier-aware key-set Tab overload for shar
 ## v0.3.12 — Native title bar separator (build 100)
 
 Explicitly request the native line separator for the workspace title bar in both themes. Preserve the shared background, two-row layout, window controls and dialog keyboard handling. Native visual acceptance required.
+
+## v0.3.14 — Explicit title bar divider and DMG placement (build 102)
+
+Draw a one-device-pixel, theme-aware divider at the root content boundary without changing layout or hit testing. Disable the redundant native separator. Finder DMG bounds center the existing 640 × 360 window on a reference 1440 × 900 logical-point desktop; actual placement and auto-opening remain Finder-controlled. Native visual acceptance required.

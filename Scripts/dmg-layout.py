@@ -13,7 +13,18 @@ ARTWORK_BOTTOM = 316
 MIN_BOTTOM_MARGIN = 12
 ICON_SIZE, LABEL_SIZE = 100.0, 12.0
 POSITIONS = {'Portlane.app': (160, 163), 'Applications': (480, 163)}
-BOUNDS = '{{100, 100}, {%d, %d}}' % (WINDOW_WIDTH, WINDOW_HEIGHT)
+# Finder stores absolute coordinates, not a dynamic screen-center instruction.
+# Center on a representative 1440 x 900 logical-point desktop.
+REFERENCE_WIDTH, REFERENCE_HEIGHT = 1440, 900
+
+
+def centered_bounds(width, height):
+    x = max(0, (width - WINDOW_WIDTH) // 2)
+    y = max(0, (height - WINDOW_HEIGHT) // 2)
+    return '{{%d, %d}, {%d, %d}}' % (x, y, WINDOW_WIDTH, WINDOW_HEIGHT)
+
+
+BOUNDS = centered_bounds(REFERENCE_WIDTH, REFERENCE_HEIGHT)
 BACKGROUND = '.background.tiff'
 
 

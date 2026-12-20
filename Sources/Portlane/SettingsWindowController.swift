@@ -33,8 +33,8 @@ struct WorkspaceWindowAnchor: NSViewRepresentable {
             let background = palette.nativeGray(palette.panel)
             if window.backgroundColor != background { window.backgroundColor = background }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
-            // Restore the native separator without changing the title bar geometry.
-            if window.titlebarSeparatorStyle != .line { window.titlebarSeparatorStyle = .line }
+            // The root content draws the separator; avoid a duplicate native line.
+            if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
         }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
