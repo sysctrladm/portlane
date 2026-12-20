@@ -426,7 +426,7 @@ struct SFTPWorkspaceView:View {
                     .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
             } else {
                 transferContent(floating: true)
-                    .frame(maxWidth: 280)
+                    .frame(maxWidth: connectionIssue || model.transferring ? 320 : 280)
                     .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }

@@ -194,7 +194,7 @@ private struct HostKeyDecisionView:View {
             Toggle("I Have Verified the New Fingerprint",isOn:$verified).toggleStyle(PortlaneCheckboxStyle())
             Text("Accept Once trusts this key only during this connection. Accept saves the verified key.").font(.caption).foregroundStyle(.secondary)
             PortlaneSurfaceDivider()
-            HStack(spacing:10){Button("Reject"){complete(.reject)}.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112)).keyboardShortcut(.cancelAction);Spacer();Button("Accept Once"){complete(.once)}.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112)).disabled(!verified);Button(previous.isEmpty ? "Accept":"Accept New Key"){complete(.accept)}.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112,accent:uiColor(accent))).disabled(!verified)}
+            PortlaneDialogActions(confirmTitle: previous.isEmpty ? "Accept" : "Accept New Key", cancelTitle: "Reject", enabled: verified, defaultAction: false, cancelIsDefault: true, alternateTitle: "Accept Once", alternateEnabled: verified, alternate: { complete(.once) }, cancel: { complete(.reject) }, confirm: { if verified { complete(.accept) } })
         }.buttonStyle(PortlaneButtonStyle(height:34)).padding(PortlanePopupDesign.padding).frame(width:550).fixedSize(horizontal:false,vertical:true).portlaneWindowSurface().onExitCommand{complete(.reject)}
     }
 }

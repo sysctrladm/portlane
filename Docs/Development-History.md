@@ -391,3 +391,7 @@ Shared SwiftUI dialog actions suppress the system focus effect and draw the same
 ## v0.3.18 — Dialog arrow navigation and compact floating notices (build 106)
 
 Left and Right arrows move focus between shared confirmation action buttons without activating them. Modified arrows and field editing retain existing behavior; disabled actions are not focused. Floating SFTP status surfaces use a 280-point maximum width; bottom-bar mode, timing, padding and progress remain unchanged. Native macOS acceptance required.
+
+## v0.3.20 — Warning action navigation and separate floating widths (build 108)
+
+Route unmodified horizontal arrows in the shared SwiftUI action row before default focus traversal, scoped to its window and focused actions. SSH host-key and authentication helper warnings now use shared action styling and navigation, including the third trust choice; verification gates remain. Native modal routing remains intact. Restore 320-point floating transfer and persistent connection cards; temporary notices alone use 280 points. Native macOS compilation and interaction acceptance required.

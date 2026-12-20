@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import PortlaneCore
 
 /// Application-owned modal actions share one geometry and accent policy.
@@ -9,6 +10,9 @@ struct PortlaneDialogActions: View {
     var enabled = true
     var defaultAction = true
     var cancelIsDefault = false
+    var alternateTitle: String? = nil
+    var alternateEnabled = true
+    var alternate: (() -> Void)? = nil
     let cancel: () -> Void
     let confirm: () -> Void
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
@@ -16,10 +20,10 @@ struct PortlaneDialogActions: View {
     @FocusState private var focusedAction: Action?
     @State private var pendingAction: Action?
     @State private var pendingKey: KeyEquivalent?
-    private enum Action: Hashable { case cancel, confirm }
+    private enum Action: Hashable { case cancel, alternate, confirm }
     var body: some View {
         HStack(spacing: PortlaneDialogMetrics.actionGap) {
-            Spacer(minLength: 0)
+            if alternateTitle == nil { Spacer(minLength: 0) }
             if let cancelTitle {
                 Button(cancelTitle, action: cancel)
                     .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
@@ -31,8 +35,24 @@ struct PortlaneDialogActions: View {
                     .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
                     .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { moveArrowFocus($0) }
             }
+            if let alternateTitle {
+                Spacer(minLength: 0)
+                Button(alternateTitle) { alternate?() }
+                    .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
+                    .disabled(!alternateEnabled)
+                    .focusable().focused($focusedAction, equals: .alternate)
+                    .focusEffectDisabled().overlay { focusOutline(.alternate) }
+                    .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .alternate) }
+                    .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
+                    .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { moveArrowFocus($0) }
+            }
             confirmButton
         }
+        .background(DialogArrowBridge { backwards in
+            guard focusedAction != nil else { return false }
+            navigate(backwards: backwards)
+            return true
+        })
         .onAppear {
             if destructive || cancelIsDefault || !defaultAction || cancelTitle == nil {
                 focusedAction = cancelTitle == nil ? .confirm : .cancel
@@ -53,24 +73,43 @@ struct PortlaneDialogActions: View {
         if press.phase == .up {
             let activate = pendingAction == action && pendingKey == press.key && focusedAction == action
             pendingAction = nil; pendingKey = nil
-            if activate { if action == .cancel { cancel() } else if enabled { confirm() } }
+            if activate {
+                switch action {
+                case .cancel: cancel()
+                case .alternate: if alternateEnabled { alternate?() }
+                case .confirm: if enabled { confirm() }
+                }
+            }
         }
         return .handled
     }
     private func moveFocus(_ press: KeyPress) -> KeyPress.Result {
         guard destructive || cancelIsDefault || !defaultAction else { return .ignored }
         guard press.modifiers.isEmpty || press.modifiers == .shift else { return .ignored }
-        // Only wrap between actions in simple confirmations. Reverse Tab
-        // from Cancel remains available to preceding form controls.
-        if focusedAction == .cancel && press.modifiers.isEmpty && enabled { focusedAction = .confirm; return .handled }
-        if focusedAction == .confirm && press.modifiers == .shift && cancelTitle != nil { focusedAction = .cancel; return .handled }
-        return .ignored
+        let actions = eligibleActions
+        guard let current = focusedAction, let index = actions.firstIndex(of: current) else { return .ignored }
+        let next = index + (press.modifiers == .shift ? -1 : 1)
+        guard actions.indices.contains(next) else { return .ignored }
+        focusedAction = actions[next]
+        return .handled
+    }
+    private var eligibleActions: [Action] {
+        var actions: [Action] = []
+        if cancelTitle != nil { actions.append(.cancel) }
+        if alternateTitle != nil && alternateEnabled { actions.append(.alternate) }
+        if enabled { actions.append(.confirm) }
+        return actions
+    }
+    private func navigate(backwards: Bool) {
+        pendingAction = nil; pendingKey = nil
+        let actions = eligibleActions
+        guard let current = focusedAction, let index = actions.firstIndex(of: current) else { return }
+        let next = index + (backwards ? -1 : 1)
+        if actions.indices.contains(next) { focusedAction = actions[next] }
     }
     private func moveArrowFocus(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.isEmpty, focusedAction != nil else { return .ignored }
-        pendingAction = nil; pendingKey = nil
-        if press.key == .leftArrow, cancelTitle != nil { focusedAction = .cancel }
-        if press.key == .rightArrow, enabled { focusedAction = .confirm }
+        navigate(backwards: press.key == .leftArrow)
         return .handled
     }
     @ViewBuilder private var confirmButton: some View {
@@ -86,6 +125,38 @@ struct PortlaneDialogActions: View {
         button.keyboardShortcut(defaultAction && !destructive && focusedAction == nil ? .defaultAction : nil)
     }
 
+}
+
+/// Route unmodified arrows before AppKit's default focus movement, only in
+/// the window containing this action row and only while an action has focus.
+private struct DialogArrowBridge: NSViewRepresentable {
+    let navigate: (Bool) -> Bool
+    final class Coordinator {
+        var monitor: Any?
+        var navigate: (Bool) -> Bool = { _ in false }
+        weak var view: NSView?
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        let coordinator = context.coordinator
+        coordinator.view = view
+        coordinator.navigate = navigate
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak coordinator] event in
+            guard let coordinator, let window = coordinator.view?.window,
+                  event.window === window, window.isKeyWindow,
+                  !(window.firstResponder is NSTextView),
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                  [123, 124].contains(event.keyCode) else { return event }
+            return coordinator.navigate(event.keyCode == 123) ? nil : event
+        }
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) { context.coordinator.navigate = navigate }
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+        coordinator.monitor = nil
+    }
 }
 
 struct PortlaneNewFolderDialog: View {

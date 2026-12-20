@@ -115,12 +115,7 @@ private struct AuthenticationDialogView: View {
                 Toggle("I Have Verified the New Fingerprint",isOn:$verified).toggleStyle(PortlaneCheckboxStyle())
                 Text("This connection uses OpenSSH’s configured trust policy. Accept Once is unavailable for this configuration.").font(.caption).foregroundStyle(.secondary)
                 PortlaneSurfaceDivider()
-                HStack(spacing:10) {
-                    Button("Reject") { finish(nil) }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button("Accept Once") {}.disabled(true)
-                    Button("Accept") { finish("yes") }.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112,accent:uiColor(accent))).disabled(!verified)
-                }.buttonStyle(PortlaneButtonStyle(height:FormMetrics.height,minWidth:112))
+                PortlaneDialogActions(confirmTitle: "Accept", cancelTitle: "Reject", enabled: verified, defaultAction: false, cancelIsDefault: true, alternateTitle: "Accept Once", alternateEnabled: false, cancel: { finish(nil) }, confirm: { if verified { finish("yes") } })
             } else {
                 if kind != .information { inputSection }
                 if offerSave {Toggle("Save or Update Password After Successful Authentication",isOn:$remember).toggleStyle(PortlaneCheckboxStyle());Text("A rejected password will not replace the saved password.").font(.caption).foregroundStyle(.secondary)}
@@ -181,18 +176,7 @@ private struct AuthenticationDialogView: View {
         }
     }
     private var actions: some View {
-        HStack(spacing: 10) {
-            Spacer()
-            if kind != .information {
-                Button("Cancel") { finish(nil) }
-                    .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 112))
-                    .keyboardShortcut(.cancelAction)
-            }
-            Button(submitTitle, action: submit)
-                .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 112, accent: uiColor(accent)))
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSubmit)
-        }
+        PortlaneDialogActions(confirmTitle: submitTitle, cancelTitle: kind == .information ? nil : "Cancel", enabled: canSubmit, cancel: { finish(nil) }, confirm: submit)
     }
     private func submit() {
         guard canSubmit else { return }
