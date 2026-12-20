@@ -637,20 +637,29 @@ struct PortlaneOperationNotice: View {
             if connectionIssue {
                 noticeBorder.frame(width:1,height:16).allowsHitTesting(false)
                 ToolButton(symbol:.refresh,title:reconnecting ? "Reconnecting" : "Reconnect",color:c.muted,action:action).disabled(reconnectDisabled)
-            } else if let notice {
-                TimelineView(.periodic(from:.now,by:0.2)) { _ in
-                    let seconds = notice.remainingSeconds(at:ProcessInfo.processInfo.systemUptime)
-                    Text("\(seconds)s").font(.system(size:10,weight:.semibold)).monospacedDigit().foregroundStyle(c.green)
-                        .frame(minWidth:24).frame(height:18).background(c.green.opacity(c.light ? 0.08 : 0.12),in:Capsule())
-                        .accessibilityLabel("\(seconds) seconds remaining")
-                }
-                noticeBorder.frame(width:1,height:16).allowsHitTesting(false)
+            } else if notice != nil {
                 ToolButton(symbol:.close,title:"Dismiss Transfer Notice",color:c.muted,action:action)
             }
         }.padding(.horizontal,floating ? 8 : 4).padding(.vertical,floating ? 8 : 0)
             .frame(height:floating ? nil : InterfaceGlyph.toolbarHitWidth)
             .background(noticeTint,in:RoundedRectangle(cornerRadius:4))
             .overlay { RoundedRectangle(cornerRadius:4).strokeBorder(floating ? Color.clear : noticeBorder,lineWidth:1).allowsHitTesting(false) }
+            .overlay(alignment: .bottomLeading) {
+                if !connectionIssue, let notice {
+                    TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { _ in
+                        let now = ProcessInfo.processInfo.systemUptime
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(tone.opacity(0.12))
+                                Rectangle().fill(tone).frame(width: geometry.size.width * CGFloat(notice.remainingFraction(at: now)))
+                            }
+                        }.frame(height: 2)
+                            .accessibilityLabel("Time remaining")
+                            .accessibilityValue("\(notice.remainingSeconds(at: now)) seconds")
+                    }.clipShape(RoundedRectangle(cornerRadius: 1)).padding(.horizontal, 4)
+                        .allowsHitTesting(false)
+                }
+            }
             .padding(.horizontal,floating ? 0 : WorkspaceToolbarLayout.toolbarInset)
             .frame(height:floating ? nil : CGFloat(ScriptsPanelLayout.headerHeight))
             .onHover(perform:hover)

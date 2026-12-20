@@ -383,3 +383,7 @@ Explicitly request the native line separator for the workspace title bar in both
 ## v0.3.14 — Explicit title bar divider and DMG placement (build 102)
 
 Draw a one-device-pixel, theme-aware divider at the root content boundary without changing layout or hit testing. Disable the redundant native separator. Finder DMG bounds center the existing 640 × 360 window on a reference 1440 × 900 logical-point desktop; actual placement and auto-opening remain Finder-controlled. Native visual acceptance required.
+
+## v0.3.16 — Shared dialog focus and notice progress (build 104)
+
+Shared SwiftUI dialog actions suppress the system focus effect and draw the same accent outline as native modal buttons. Timed SFTP operation notices replace numeric countdowns with a shrinking bottom progress indicator driven by the existing monotonic lifetime; hover pause, dismissal and persistent connection notices remain unchanged. Native macOS visual and keyboard acceptance required.

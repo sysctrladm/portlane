@@ -14,6 +14,16 @@ final class SFTPNoticeTests: XCTestCase {
         XCTAssertEqual(notice.remainingSeconds(at: 216), 0)
         XCTAssertEqual(SFTPTransientNotice(kind: .uploaded, now: 10).remainingSeconds(at: 10), 5)
     }
+    func testRemainingFractionTracksOriginalLifetime() {
+        var notice = SFTPTransientNotice(kind: .deleted, now: 10)
+        XCTAssertEqual(notice.remainingFraction(at: 9), 1)
+        XCTAssertEqual(notice.remainingFraction(at: 12.5), 0.5)
+        notice.setPaused(true, now: 12.5)
+        XCTAssertEqual(notice.remainingFraction(at: 100), 0.5)
+        notice.setPaused(false, now: 100)
+        XCTAssertEqual(notice.remainingFraction(at: 101.25), 0.25)
+        XCTAssertEqual(notice.remainingFraction(at: 103), 0)
+    }
     func testDurations() {
         for kind:SFTPNoticeKind in [.uploaded,.downloaded,.renamed,.createdFolder,.deleted] {
             let notice=SFTPTransientNotice(kind:kind,now:10)

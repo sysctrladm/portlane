@@ -11,6 +11,8 @@ struct PortlaneDialogActions: View {
     var cancelIsDefault = false
     let cancel: () -> Void
     let confirm: () -> Void
+    @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
+    @AppStorage("accentColor") private var accent = "54DFBB"
     @FocusState private var focusedAction: Action?
     @State private var pendingAction: Action?
     @State private var pendingKey: KeyEquivalent?
@@ -23,6 +25,8 @@ struct PortlaneDialogActions: View {
                     .buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: PortlaneDialogMetrics.minimumActionWidth))
                     .keyboardShortcut(.cancelAction)
                     .focusable().focused($focusedAction, equals: .cancel)
+                    .focusEffectDisabled()
+                    .overlay { focusOutline(.cancel) }
                     .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .cancel) }
                     .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
             }
@@ -35,6 +39,12 @@ struct PortlaneDialogActions: View {
         }
         .onChange(of: focusedAction) { _, _ in pendingAction = nil; pendingKey = nil }
         .onExitCommand(perform: cancel)
+    }
+    private func focusOutline(_ action: Action) -> some View {
+        let hex = AppAppearance.accents.contains { $0.1 == accent } ? accent : "54DFBB"
+        return RoundedRectangle(cornerRadius: 5)
+            .strokeBorder(focusedAction == action ? uiColor(light && hex == "54DFBB" ? "18765E" : hex) : Color.clear, lineWidth: 2)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
     private func handle(_ press: KeyPress, action: Action) -> KeyPress.Result {
         guard press.modifiers.isEmpty else { pendingAction = nil; pendingKey = nil; return .ignored }
@@ -60,6 +70,8 @@ struct PortlaneDialogActions: View {
             .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth, destructive: destructive)
             .disabled(!enabled)
             .focusable().focused($focusedAction, equals: .confirm)
+            .focusEffectDisabled()
+            .overlay { focusOutline(.confirm) }
             .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .confirm) }
             .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
         button.keyboardShortcut(defaultAction && !destructive && focusedAction == nil ? .defaultAction : nil)
