@@ -115,6 +115,8 @@ private final class DialogSurface: NSView {
 /// event monitor. Return confirms only a deliberately focused action;
 /// Escape always retains cancellation.
 @MainActor private final class PortlaneDialogPanel: PortlanePopupPanel {
+    weak var cancelActionButton: NSButton?
+    weak var confirmActionButton: NSButton?
     var safeCancel: (() -> Void)?
     var keyboardViews: (() -> [NSView])?
     private weak var pendingSpaceButton: DialogKeyboardButton?
@@ -194,6 +196,17 @@ private final class DialogSurface: NSView {
                 pendingSpaceButton = nil
                 traverse(backwards: modifiers == .shift)
                 return
+            }
+            // Horizontal arrows navigate only the final action buttons, never
+            // text fields, password visibility controls or biometric controls.
+            if [123, 124].contains(event.keyCode), modifiers.isEmpty {
+                if let left = cancelActionButton, let right = confirmActionButton,
+                   ownsFocus(left) || ownsFocus(right) {
+                    pendingSpaceButton = nil
+                    let target = event.keyCode == 123 ? left : right
+                    if isEligible(target) { _ = makeFirstResponder(target) }
+                    return
+                }
             }
             if [49, 36, 76].contains(event.keyCode), modifiers.isEmpty,
                let button = firstResponder as? DialogKeyboardButton {
@@ -371,6 +384,8 @@ private final class DialogSurface: NSView {
                 panel.returnConfirmationButton = confirm as? DialogKeyboardButton
             }
         }
+        panel.cancelActionButton = cancel
+        panel.confirmActionButton = confirm
         panel.keyboardViews = { [weak self] in self?.orderedKeyboardViews() ?? [] }
         rebuildKeyViewLoop()
         // Start on the safe action, never on an invisible background stop.

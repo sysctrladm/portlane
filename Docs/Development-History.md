@@ -387,3 +387,7 @@ Draw a one-device-pixel, theme-aware divider at the root content boundary withou
 ## v0.3.16 — Shared dialog focus and notice progress (build 104)
 
 Shared SwiftUI dialog actions suppress the system focus effect and draw the same accent outline as native modal buttons. Timed SFTP operation notices replace numeric countdowns with a shrinking bottom progress indicator driven by the existing monotonic lifetime; hover pause, dismissal and persistent connection notices remain unchanged. Native macOS visual and keyboard acceptance required.
+
+## v0.3.18 — Dialog arrow navigation and compact floating notices (build 106)
+
+Left and Right arrows move focus between shared confirmation action buttons without activating them. Modified arrows and field editing retain existing behavior; disabled actions are not focused. Floating SFTP status surfaces use a 280-point maximum width; bottom-bar mode, timing, padding and progress remain unchanged. Native macOS acceptance required.

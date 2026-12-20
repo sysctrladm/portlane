@@ -29,6 +29,7 @@ struct PortlaneDialogActions: View {
                     .overlay { focusOutline(.cancel) }
                     .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .cancel) }
                     .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
+                    .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { moveArrowFocus($0) }
             }
             confirmButton
         }
@@ -65,6 +66,13 @@ struct PortlaneDialogActions: View {
         if focusedAction == .confirm && press.modifiers == .shift && cancelTitle != nil { focusedAction = .cancel; return .handled }
         return .ignored
     }
+    private func moveArrowFocus(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isEmpty, focusedAction != nil else { return .ignored }
+        pendingAction = nil; pendingKey = nil
+        if press.key == .leftArrow, cancelTitle != nil { focusedAction = .cancel }
+        if press.key == .rightArrow, enabled { focusedAction = .confirm }
+        return .handled
+    }
     @ViewBuilder private var confirmButton: some View {
         let button = Button(confirmTitle, action: confirm)
             .portlanePrimaryAction(minWidth: PortlaneDialogMetrics.minimumActionWidth, destructive: destructive)
@@ -74,6 +82,7 @@ struct PortlaneDialogActions: View {
             .overlay { focusOutline(.confirm) }
             .onKeyPress(keys: [.return, .space], phases: [.down, .repeat, .up]) { handle($0, action: .confirm) }
             .onKeyPress(keys: [.tab], phases: .down) { moveFocus($0) }
+            .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { moveArrowFocus($0) }
         button.keyboardShortcut(defaultAction && !destructive && focusedAction == nil ? .defaultAction : nil)
     }
 
