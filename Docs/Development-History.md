@@ -411,3 +411,7 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ### v0.3.28 (build 116)
 
 - Select hosts on context click; add Save and Save & Connect to the shared host editor with Return and Command-Return shortcuts. Preserve existing authentication and sessions.
+
+### v0.3.30 (build 118)
+
+- Select workspace folders independently of active sessions; add folder editing and selected-folder host creation.

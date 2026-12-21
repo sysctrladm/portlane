@@ -165,15 +165,18 @@ struct PortlaneNewFolderDialog: View {
     @State private var message: String?
     @FocusState private var focused: Bool
     let create: (String) throws -> Void
-    init(create: @escaping (String) throws -> Void) { self.create = create }
+    let editing: Bool
+    init(name: String = "", editing: Bool = false, create: @escaping (String) throws -> Void) {
+        _name = State(initialValue: name); self.editing = editing; self.create = create
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: PortlanePopupDesign.spacing) {
-            PortlanePopupHeader("New Folder")
-            TextField("Folder or Nested/Path", text: $name).portlaneField()
+            PortlanePopupHeader(editing ? "Edit Folder" : "New Folder")
+            TextField(editing ? "Folder Name" : "Folder or Nested/Path", text: $name).portlaneField()
                 .focused($focused).accessibilityLabel("Folder Name").onSubmit(submit)
             if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             PortlaneSurfaceDivider()
-            PortlaneDialogActions(confirmTitle: "Create", enabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            PortlaneDialogActions(confirmTitle: editing ? "Save" : "Create", enabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 cancel: { dismiss() }, confirm: submit)
         }.padding(PortlanePopupDesign.padding).frame(width: 420).portlaneSheetSurface()
             .onAppear { focused = true }

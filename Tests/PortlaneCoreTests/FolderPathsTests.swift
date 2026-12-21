@@ -30,4 +30,17 @@ final class FolderPathsTests: XCTestCase {
         }
         XCTAssertNoThrow(try FolderPaths.adding("Production/New", to: workspace))
     }
+    func testRenamePreservesSubtreeAndHostIdentity() throws {
+        let host = PortlaneCore.Host(name: "Server", address: "server.example.com", folder: "Lab/Old/Nested")
+        let workspace = Workspace(hosts: [host], folders: ["Lab/Old/Empty", "Lab/Older"])
+        let updated = try FolderPaths.renaming("Lab/Old", to: " New ", in: workspace)
+        var expected = host; expected.folder = "Lab/New/Nested"
+        XCTAssertEqual(updated.hosts, [expected])
+        XCTAssertEqual(updated.folders, ["Lab/New/Empty", "Lab/Older"])
+        XCTAssertEqual(try FolderPaths.renaming("Lab/Old", to: "Old", in: workspace), workspace)
+        for invalid in ["Older", "", "A/B", ".."] {
+            XCTAssertThrowsError(try FolderPaths.renaming("Lab/Old", to: invalid, in: workspace))
+        }
+        XCTAssertThrowsError(try FolderPaths.renaming("Missing", to: "New", in: workspace))
+    }
 }

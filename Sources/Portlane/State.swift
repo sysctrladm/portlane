@@ -305,7 +305,13 @@ final class AppState: ObservableObject {
     @Published var error: String?
     @Published var search = ""
     @Published var quickConnect = false
-    @Published var selectedHost: UUID?
+    @Published var selectedHost: UUID? { didSet { if selectedHost != nil { selectedFolder = nil } } }
+    @Published var selectedFolder: String?
+    func selectFolder(_ path: String) { selectedHost = nil; selectedFolder = path }
+    var newHost: PortlaneCore.Host {
+        let paths = FolderPaths.all(workspace.folders + workspace.hosts.map(\.folder))
+        return PortlaneCore.Host(folder: selectedFolder.flatMap { paths.contains($0) ? $0 : nil } ?? "")
+    }
     @Published var sortMode = UserDefaults.standard.string(forKey:"workspaceSort") ?? "Name (A–Z)" { didSet { UserDefaults.standard.set(sortMode,forKey:"workspaceSort") } }
     @Published var hostAddedOrder = UserDefaults.standard.stringArray(forKey:"hostAddedOrder") ?? []
     @Published var folderAddedOrder = UserDefaults.standard.stringArray(forKey:"folderAddedOrder") ?? []
@@ -416,12 +422,22 @@ final class AppState: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
     func addFolder(_ name: String) throws { try persistChecked(FolderPaths.adding(name, to: workspace)) }
+    func renameFolder(_ path: String, name: String) throws {
+        let updated = try FolderPaths.renaming(path, to: name, in: workspace)
+        let destination = (path.split(separator: "/").dropLast().map(String.init) + [try FolderPaths.normalizeNew(name)]).joined(separator: "/")
+        let order = folderAddedOrder.map { FolderPaths.renamedPath($0, from: path, to: destination) }
+        try persistChecked(updated)
+        folderAddedOrder = order
+        recordAddedOrder(updated)
+        if let selectedFolder { self.selectedFolder = FolderPaths.renamedPath(selectedFolder, from: path, to: destination) }
+    }
     func deleteFolder(_ path: String, mode: FolderDeletionMode, deleteCredentials: Bool) {
         do {
             let plan = try FolderDeletionPlan(path: path, mode: mode, from: workspace)
             let failures = try plan.apply(deleteCredentials: deleteCredentials, persist: { try self.persistChecked($0) },
                 disconnect: { self.closeSessions(for: $0) },
                 removeCredential: { try Credentials.remove($0) })
+            if let selectedFolder, selectedFolder == path || selectedFolder.hasPrefix(path + "/") { self.selectedFolder = nil }
             if !failures.isEmpty {
                 self.error = "The folder and its contents were deleted, but \(failures.count) saved vault credential(s) could not be removed. Check Vault settings.\n\(failures[0].localizedDescription)"
             }

@@ -26,7 +26,7 @@ struct ToolButton: View {
     var body: some View { Button(action:action) { PortlaneIcon(glyph:symbol,color:(!enabled && !light) ? InterfacePalette(light:false).gray(InterfacePalette.disabledDarkIcon) : color).portlaneIconControlFrame().background(hover && enabled ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:4)).opacity(enabled || !light ? 1 : 0.42).contentShape(Rectangle()) }.buttonStyle(.plain).help(title).accessibilityLabel(title).onHover{hover=$0} }
 }
 private enum WorkspaceDialogRoute: String, Identifiable {
-    case quickConnect, editHost, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, closeSession, notice
+    case quickConnect, editHost, editFolder, newFolder, newScript, deleteHost, deleteFolder, deleteScript, sendCommands, closeSession, notice
     var id: String { rawValue }
 }
 struct WorkspaceView: View {
@@ -57,6 +57,7 @@ struct WorkspaceView: View {
     @State private var snippetError: String?
     @State private var confirmHost:PortlaneCore.Host?
     @State private var confirmFolder:String?
+    @State private var editFolder:String?
     @State private var confirmSnippet:Snippet?
     @State private var pendingCommand: String?
     @State private var pendingSession: Session?
@@ -74,7 +75,7 @@ struct WorkspaceView: View {
             .onAppear { reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:LocalVault.didLock)) { _ in
                 state.clearComposerDrafts();snippetName="";snippetText="";state.quickConnect=false;state.editing=nil;state.newFolder=false;state.newSnippet=false
-                confirmHost=nil;confirmFolder=nil;confirmSnippet=nil;clearPendingCommand();state.cancelCloseRequest();state.error=nil;connectAfterHostEditor=nil;dialogRoute=nil
+                confirmHost=nil;confirmFolder=nil;editFolder=nil;confirmSnippet=nil;clearPendingCommand();state.cancelCloseRequest();state.error=nil;connectAfterHostEditor=nil;dialogRoute=nil
             }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }
@@ -128,6 +129,7 @@ struct WorkspaceView: View {
         if state.quickConnect {result.append(.quickConnect)}
         if state.editing != nil {result.append(.editHost)}
         if state.newFolder {result.append(.newFolder)}
+        if editFolder != nil {result.append(.editFolder)}
         if state.newSnippet {result.append(.newScript)}
         if confirmHost != nil {result.append(.deleteHost)}
         if confirmFolder != nil {result.append(.deleteFolder)}
@@ -151,6 +153,7 @@ struct WorkspaceView: View {
             case .quickConnect:state.quickConnect=false
             case .editHost:state.editing=nil
             case .newFolder:state.newFolder=false
+            case .editFolder:editFolder=nil
             case .newScript:state.newSnippet=false;snippetError=nil
             case .deleteHost:confirmHost=nil
             case .deleteFolder:confirmFolder=nil
@@ -173,6 +176,8 @@ struct WorkspaceView: View {
         case .quickConnect: QuickConnectView(state:state)
         case .editHost:
             if let host=state.editing {HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)},connect:{connectAfterHostEditor=$0})}
+        case .editFolder:
+            if let path = editFolder { PortlaneNewFolderDialog(name: String(path.split(separator: "/").last ?? ""), editing: true) { try state.renameFolder(path, name: $0) } }
         case .newFolder: PortlaneNewFolderDialog {try state.addFolder($0)}
         case .newScript:
             VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("New Snippet"); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Snippet Commands"); Text("Snippets are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneSurfaceDivider(); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(PortlanePopupDesign.padding).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
@@ -257,7 +262,7 @@ struct WorkspaceView: View {
                 VStack(spacing:9) {
                     Text("No Saved Connections").font(.system(size:12,weight:.medium))
                     Text("Add a host or import existing connections in Settings.").font(.system(size:11)).foregroundStyle(c.muted).fixedSize(horizontal:false,vertical:true)
-                    Button("Add Host"){state.editing=PortlaneCore.Host()}.controlSize(.small)
+                    Button("Add Host"){state.editing=state.newHost}.controlSize(.small)
                 }.multilineTextAlignment(.center).padding(16).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView { LazyVStack(alignment:.leading,spacing:0) {
@@ -289,7 +294,7 @@ struct WorkspaceView: View {
     @MainActor private func openAddMenu() {
         addMenuAnchor.show([
             .init(title:"New Local Terminal", selected:false, action:{state.open()}, glyph:.terminal),
-            .init(title:"New Connection", selected:false, action:{state.editing=PortlaneCore.Host()}, glyph:.server),
+            .init(title:"New Connection", selected:false, action:{state.editing=state.newHost}, glyph:.server),
             .init(title:"New Folder", selected:false, action:{state.newFolder=true}, glyph:.folder)
         ], extra:nil)
     }
@@ -434,10 +439,14 @@ struct WorkspaceView: View {
         return nodes("")
     }
     func folderRow(_ f:FolderNode,depth:Int)->AnyView {
-        AnyView(FolderRow(name:f.name,depth:depth,closedColor:c.sage,openColor:c.green,arrowColor:c.muted,defaultOpen:true){ForEach(f.children,id:\.path){folderRow($0,depth:depth+1)};ForEach(f.hosts){hostRow($0,depth:depth+1)}}
-            .contextMenu{Button("Add Host Here"){state.editing=PortlaneCore.Host(folder:f.path)};Button("Delete Folder",role:.destructive){confirmFolder=f.path}}
-            .onDrag{NSItemProvider(object:("portlane-folder:"+f.path) as NSString)}
-            .onDrop(of:[UTType.text],isTargeted:nil){providers in guard let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{if text.hasPrefix("portlane-host:"),let id=UUID(uuidString:String(text.dropFirst(14))){state.moveHost(id,to:f.path)}else if text.hasPrefix("portlane-folder:"){state.moveFolder(String(text.dropFirst(16)),before:f.path)}}};return true})
+        AnyView(FolderRow(name:f.name,depth:depth,closedColor:c.sage,openColor:c.green,arrowColor:c.muted,
+            selectionColor:c.selection,selected:state.selectedFolder == f.path,defaultOpen:true,
+            select:{state.selectFolder(f.path)},add:{state.editing=PortlaneCore.Host(folder:f.path)},
+            edit:{editFolder=f.path},delete:{confirmFolder=f.path},
+            drag:{NSItemProvider(object:("portlane-folder:"+f.path) as NSString)},
+            drop:{providers in guard let provider=providers.first else{return false};_=provider.loadObject(ofClass:NSString.self){value,_ in guard let text=value as? String else{return};DispatchQueue.main.async{if text.hasPrefix("portlane-host:"),let id=UUID(uuidString:String(text.dropFirst(14))){state.moveHost(id,to:f.path)}else if text.hasPrefix("portlane-folder:"){state.moveFolder(String(text.dropFirst(16)),before:f.path)}}};return true}) {
+                ForEach(f.children,id:\.path){folderRow($0,depth:depth+1)};ForEach(f.hosts){hostRow($0,depth:depth+1)}
+            })
     }
     func hostRow(_ host:PortlaneCore.Host,depth:Int)->some View { HostRow(host:host,depth:depth,state:state,c:c,delete:{confirmHost=host}).onDrag{NSItemProvider(object:("portlane-host:"+host.id.uuidString) as NSString)}.onDrop(of:[UTType.text],isTargeted:nil){acceptHostDrop($0,folder:host.folder,before:host.id)} }
     func pane(_ p: Pane) -> some View {
@@ -471,7 +480,7 @@ struct WorkspaceView: View {
             PortlaneIconArtwork(glyph:.terminal,color:c.muted,size:35)
             Text("Your terminal, organized.").font(.system(size:18,weight:.medium))
             Text("Select a saved host or open a local terminal.").font(.system(size:12)).foregroundStyle(c.muted)
-            HStack {Button("New Local Terminal"){state.open(in:p.id)};Button("New Connection"){state.editing=PortlaneCore.Host()};Button("Quick Connect"){state.activePane=p.id;state.quickConnect=true}}.controlSize(.small)
+            HStack {Button("New Local Terminal"){state.open(in:p.id)};Button("New Connection"){state.editing=state.newHost};Button("Quick Connect"){state.activePane=p.id;state.quickConnect=true}}.controlSize(.small)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(c.terminal, ignoresSafeAreaEdges: [])
     }
     private var composerHeader: some View {
@@ -540,28 +549,49 @@ struct FolderRow<Content: View>: View {
     let closedColor: Color
     let openColor: Color
     let arrowColor: Color
+    let selectionColor: Color
+    let selected: Bool
     @State var defaultOpen: Bool
+    let select: () -> Void
+    let add: () -> Void
+    let edit: () -> Void
+    let delete: () -> Void
+    let drag: () -> NSItemProvider
+    let drop: ([NSItemProvider]) -> Bool
     @ViewBuilder var content: () -> Content
     private var folderSymbol: InterfaceGlyph { defaultOpen ? .folderOpen : .folder }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { defaultOpen.toggle() } label: {
+            HStack(spacing: WorkspaceToolbarLayout.labelGap) {
                 HStack(spacing: WorkspaceToolbarLayout.labelGap) {
                     PortlaneIcon(glyph: folderSymbol, color: defaultOpen ? openColor : closedColor)
                     Text(name).lineLimit(1)
                     Spacer(minLength: 0)
+                }.frame(maxHeight: .infinity).contentShape(Rectangle())
+                    .onTapGesture(count: 2) { select(); defaultOpen.toggle() }
+                    .onTapGesture { select() }
+                    .accessibilityElement(children: .combine).accessibilityLabel(name)
+                    .accessibilityValue(selected ? "Selected" : "Not Selected")
+                    .accessibilityAction { select() }
+                Button { defaultOpen.toggle() } label: {
                     PortlaneIcon(glyph: defaultOpen ? .chevronDown : .chevronRight, color: arrowColor)
                         .portlaneIconControlFrame()
-                }.font(.system(size: 12))
-                    .padding(.leading, WorkspaceToolbarLayout.treeLeadingInset(depth: depth))
-                    .padding(.trailing, WorkspaceToolbarLayout.toolbarInset)
-                    .frame(height: WorkspaceToolbarLayout.rowHeight).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(name)
-                .accessibilityValue(defaultOpen ? "Expanded" : "Collapsed")
+                }.buttonStyle(.plain).accessibilityLabel(defaultOpen ? "Collapse Folder" : "Expand Folder")
+            }.font(.system(size: 12))
+                .padding(.leading, WorkspaceToolbarLayout.treeLeadingInset(depth: depth))
+                .padding(.trailing, WorkspaceToolbarLayout.toolbarInset)
+                .frame(height: WorkspaceToolbarLayout.rowHeight)
+                .background(selected ? selectionColor : Color.clear)
+                .contentShape(Rectangle())
+                .background(HostContextSelectionBridge(select: select))
+                .contextMenu { Button("Add Host Here", action: add); Divider(); Button("Edit Folder", action: edit); Divider(); Button("Delete Folder", role: .destructive, action: delete) }
+                .onDrag(drag)
+                .onDrop(of: [UTType.text], isTargeted: nil, perform: drop)
             if defaultOpen { content() }
         }
     }
 }
+
 struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
