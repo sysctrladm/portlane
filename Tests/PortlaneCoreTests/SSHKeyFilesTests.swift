@@ -2,6 +2,16 @@ import XCTest
 @testable import PortlaneCore
 
 final class SSHKeyFilesTests: XCTestCase {
+    func testAuthenticationOrderAndDefault() throws {
+        XCTAssertEqual(Authentication.allCases, [.automatic, .defaultKey, .key, .agent, .password])
+        XCTAssertEqual(Host().authMode, .automatic)
+        XCTAssertEqual(Host(identityFile: "/tmp/legacy-key").authMode, .key)
+        for mode in Authentication.allCases {
+            let host = Host(authentication: mode)
+            XCTAssertEqual(try JSONDecoder().decode(Host.self, from: JSONEncoder().encode(host)).authMode, mode)
+        }
+    }
+
     func testInheritanceAndOverride() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

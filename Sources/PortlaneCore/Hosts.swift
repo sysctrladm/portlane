@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Authentication: String, Codable, CaseIterable, Identifiable {
-    case automatic, password, key, agent, defaultKey
+    case automatic, defaultKey, key, agent, password
     public var id: String { rawValue }
     public var title: String {
         switch self { case .automatic: return "Automatic"; case .password: return "Password"; case .defaultKey: return "Default Key File"; case .key: return "Custom Key File"; case .agent: return "SSH Agent" }

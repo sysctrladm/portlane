@@ -21,7 +21,7 @@ struct HostEditor: View {
     init(host: PortlaneCore.Host, folders: [String], createFolder: @escaping (String) throws -> Void, save: @escaping (PortlaneCore.Host) throws -> Void) {
         original = host; _folders = State(initialValue: folders); self.createFolder = createFolder; self.save = save
         var draft = host
-        if draft.authentication == nil { draft.authentication = draft.name.isEmpty && draft.identityFile.isEmpty ? (SSHKeyFiles.configuredDefault().isEmpty ? .password : .defaultKey) : draft.authMode }
+        if draft.authentication == nil { draft.authentication = draft.authMode }
         _host = State(initialValue:draft)
         _portText = State(initialValue: String(draft.port))
     }

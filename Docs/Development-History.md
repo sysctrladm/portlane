@@ -403,3 +403,7 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ### v0.3.24 (build 112)
 
 - Added local SSH key references, global default key inheritance and per-host custom key selection for SSH, SFTP and connection tests.
+
+### v0.3.26 (build 114)
+
+- Order authentication choices Automatic, Default Key File, Custom Key File, SSH Agent, Password. New hosts default to Automatic regardless of global key settings; existing selections and legacy identity-file inference remain unchanged.
