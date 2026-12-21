@@ -101,7 +101,9 @@ private final class ProbeJob {
                 broker = value
             }
             process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-            process.arguments = HostKeyVerification.arguments(try ConnectionProbe.arguments(for: host, socketPath: path, savedPassword: broker != nil),helper:helper,host:host)
+            let defaultKeyFile = SSHKeyFiles.configuredDefault()
+            try SSHKeyFiles.validateSelection(host, defaultKeyFile: defaultKeyFile)
+            process.arguments = HostKeyVerification.arguments(try ConnectionProbe.arguments(for: host, socketPath: path, savedPassword: broker != nil, defaultKeyFile: defaultKeyFile),helper:helper,host:host)
             process.environment = env
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice

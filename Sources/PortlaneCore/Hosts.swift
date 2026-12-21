@@ -1,10 +1,10 @@
 import Foundation
 
 public enum Authentication: String, Codable, CaseIterable, Identifiable {
-    case automatic, password, key, agent
+    case automatic, password, key, agent, defaultKey
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .automatic: return "Automatic"; case .password: return "Password"; case .key: return "SSH Key"; case .agent: return "SSH Agent" }
+        switch self { case .automatic: return "Automatic"; case .password: return "Password"; case .defaultKey: return "Default Key File"; case .key: return "Custom Key File"; case .agent: return "SSH Agent" }
     }
 }
 
@@ -45,7 +45,7 @@ public struct Host: Codable, Identifiable, Equatable {
         guard serial == nil, !username.isEmpty, jumpHost.isEmpty, authMode == .password else { return nil }
         return "\(username)@\(address)'s password:"
     }
-    public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false, allowAgentForwarding: Bool = false, allowX11Forwarding: Bool = false, allowConfiguredForwarding: Bool = false) throws -> [String] {
+    public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false, allowAgentForwarding: Bool = false, allowX11Forwarding: Bool = false, allowConfiguredForwarding: Bool = false, defaultKeyFile: String = "") throws -> [String] {
         try validate()
         guard serial == nil else { throw HostError.invalid("Serial profiles do not support SSH or SFTP.") }
         // Arguments go directly to OpenSSH, never through a shell. Keep host-key checks enabled.
@@ -59,9 +59,11 @@ public struct Host: Codable, Identifiable, Equatable {
             }
         } else if authMode == .agent {
             result += ["-o", "PreferredAuthentications=publickey", "-o", "IdentitiesOnly=no"]
-        } else if !identityFile.isEmpty {
-            result += ["-i", (identityFile as NSString).expandingTildeInPath]
-            if authMode == .key { result += ["-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey"] }
+        } else if authMode == .defaultKey || !identityFile.isEmpty {
+            let path = authMode == .defaultKey ? defaultKeyFile : identityFile
+            if authMode == .defaultKey { try SSHKeyFiles.validateReadable(path) }
+            result += ["-i", (path as NSString).expandingTildeInPath]
+            if authMode == .key || authMode == .defaultKey { result += ["-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey"] }
         }
         if !jumpHost.isEmpty { result += ["-J", jumpHost] }
         if !sftp { result += [test ? "-T" : "-tt"] }

@@ -399,3 +399,7 @@ Route unmodified horizontal arrows in the shared SwiftUI action row before defau
 ## v0.3.22 — Default ANSI contrast and collapsed Snippets (build 110)
 
 Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on their existing default backgrounds. Other named palettes and saved custom colors remain unchanged. Arbitrary ANSI background combinations and truecolor are not covered. Snippets defaults to collapsed when no saved preference exists. Native visual acceptance required.
+
+### v0.3.24 (build 112)
+
+- Added local SSH key references, global default key inheritance and per-host custom key selection for SSH, SFTP and connection tests.

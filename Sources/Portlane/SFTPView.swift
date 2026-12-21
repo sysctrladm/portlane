@@ -134,7 +134,9 @@ final class FileWorkspace: ObservableObject {
             env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1";env["PORTLANE_DIAGNOSTIC_SESSION"]=sessionID.uuidString
             if let b=try Credentials.broker(for:host,useSaved:true,standardTrust:standard,sessionID:sessionID){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
             guard generation==current else{return}
-            var args=try host.arguments(savedPassword:broker != nil,test:true)
+            let defaultKeyFile = SSHKeyFiles.configuredDefault()
+            try SSHKeyFiles.validateSelection(host, defaultKeyFile: defaultKeyFile)
+            var args=try host.arguments(savedPassword:broker != nil,test:true,defaultKeyFile:defaultKeyFile)
             args.removeLast() // remove test command
             if let i=args.firstIndex(of:"--") {args.insert(contentsOf:["-s","-o","ControlMaster=no","-o","ControlPath=none","-o","ClearAllForwardings=yes","-o","PermitLocalCommand=no"],at:i)}
             args.append("sftp")

@@ -21,7 +21,7 @@ struct HostEditor: View {
     init(host: PortlaneCore.Host, folders: [String], createFolder: @escaping (String) throws -> Void, save: @escaping (PortlaneCore.Host) throws -> Void) {
         original = host; _folders = State(initialValue: folders); self.createFolder = createFolder; self.save = save
         var draft = host
-        if draft.authentication == nil { draft.authentication = draft.identityFile.isEmpty ? .password : .key }
+        if draft.authentication == nil { draft.authentication = draft.name.isEmpty && draft.identityFile.isEmpty ? (SSHKeyFiles.configuredDefault().isEmpty ? .password : .defaultKey) : draft.authMode }
         _host = State(initialValue:draft)
         _portText = State(initialValue: String(draft.port))
     }
@@ -167,6 +167,8 @@ struct HostEditor: View {
             }
             if host.authMode == .password {
                 passwordFields
+            } else if host.authMode == .defaultKey {
+                Text(SSHKeyFiles.configuredDefault().isEmpty ? "Choose a default key in Settings → SSH Keys." : SSHKeyFiles.configuredDefault()).font(.caption).foregroundStyle(.secondary)
             } else if host.authMode == .key || host.authMode == .automatic {
                 identityFields
             } else {
@@ -190,6 +192,11 @@ struct HostEditor: View {
 
     private var identityFields: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if host.authMode == .key && !SSHKeyFiles.paths().isEmpty {
+                FormRow("Local Key") {
+                    FormChoice<String>(title: "Local Key File", selection: $host.identityFile, options: Array(Set(SSHKeyFiles.paths() + [host.identityFile])).sorted().map { ($0, $0.isEmpty ? "Choose a Key" : $0) })
+                }
+            }
             FormRow("Identity File") {
                 FormAccessoryField(title: "Identity File", placeholder: "Private Key Path", text: $host.identityFile) {
                     FormBrowseButton(title: "Choose Private Key File", symbol: .file, action: chooseKey)
@@ -250,7 +257,7 @@ struct HostEditor: View {
         }
     }
     private func chooseKey() {
-        let p = NSOpenPanel(); p.canChooseFiles=true; p.canChooseDirectories=false; p.allowsMultipleSelection=false; p.showsHiddenFiles=true
+        let p = NSOpenPanel(); p.canChooseFiles=true; p.canChooseDirectories=false; p.allowsMultipleSelection=false; p.showsHiddenFiles=true; p.directoryURL=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
         if p.runModal() == .OK, let u=p.url { host.identityFile=u.path }
     }
     private func normalized(forTest: Bool = false) throws -> PortlaneCore.Host {
@@ -260,7 +267,10 @@ struct HostEditor: View {
             h.address="";h.username="";h.identityFile="";h.jumpHost="";h.authentication=nil
             try h.validate();return h
         }
-        return try HostDraftValidation.normalized(host, portText: portText, forTest: forTest)
+        var h = try HostDraftValidation.normalized(host, portText: portText, forTest: forTest)
+        if h.authMode == .defaultKey { h.identityFile = "" }
+        if forTest { try SSHKeyFiles.validateSelection(h, defaultKeyFile: SSHKeyFiles.configuredDefault()) }
+        return h
     }
     private func testConnection() {
         guard canTest else { return }
@@ -317,7 +327,7 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
+    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("SSH Keys",.lock),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
         VStack(spacing: 0) {
             Text("Settings")
@@ -444,6 +454,8 @@ struct SettingsView: View {
             SerialPreferences()
         case "Diagnostics":
             DiagnosticsPreferences(state:state)
+        case "SSH Keys":
+            SSHKeyPreferences()
         case "Security":
             Text("SSH Security").font(.headline)
             Text("Host-key verification is required. Forwarding is disabled unless explicitly enabled for SSH terminal sessions. Only use SSH configurations you trust.").foregroundStyle(.secondary)

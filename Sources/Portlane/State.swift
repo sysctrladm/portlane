@@ -238,10 +238,11 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 }
                 guard !ended else {return}
                 let defaults=UserDefaults.standard
+                try SSHKeyFiles.validateSelection(host, defaultKeyFile: SSHKeyFiles.configuredDefault(defaults))
                 let args = try host.arguments(savedPassword:broker != nil,
                     allowAgentForwarding:defaults.bool(forKey:"allowAgentForwarding"),
                     allowX11Forwarding:defaults.bool(forKey:"allowX11Forwarding"),
-                    allowConfiguredForwarding:defaults.bool(forKey:"allowConfiguredForwarding"))
+                    allowConfiguredForwarding:defaults.bool(forKey:"allowConfiguredForwarding"), defaultKeyFile: SSHKeyFiles.configuredDefault(defaults))
                 let base=broker?.arguments(args,helper:helper) ?? args
                 let environment=env.map { "\($0.key)=\($0.value)" }
                 let credentialEpoch=broker == nil ? nil : LocalVault.shared.epoch
