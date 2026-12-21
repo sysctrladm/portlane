@@ -395,3 +395,7 @@ Left and Right arrows move focus between shared confirmation action buttons with
 ## v0.3.20 — Warning action navigation and separate floating widths (build 108)
 
 Route unmodified horizontal arrows in the shared SwiftUI action row before default focus traversal, scoped to its window and focused actions. SSH host-key and authentication helper warnings now use shared action styling and navigation, including the third trust choice; verification gates remain. Native modal routing remains intact. Restore 320-point floating transfer and persistent connection cards; temporary notices alone use 280 points. Native macOS compilation and interaction acceptance required.
+
+## v0.3.22 — Default ANSI contrast and collapsed Snippets (build 110)
+
+Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on their existing default backgrounds. Other named palettes and saved custom colors remain unchanged. Arbitrary ANSI background combinations and truecolor are not covered. Snippets defaults to collapsed when no saved preference exists. Native visual acceptance required.

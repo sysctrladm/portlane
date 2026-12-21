@@ -16,6 +16,25 @@ final class NewFeaturesTests:XCTestCase {
         XCTAssertEqual(TerminalPalette.all.count,14);XCTAssertEqual(Set(TerminalPalette.all.map(\.name)).count,14)
         for p in TerminalPalette.all {XCTAssertEqual(p.ansi.count,16,p.name);XCTAssertTrue(([p.background,p.foreground]+p.ansi).allSatisfy(TerminalPalette.valid),p.name)}
     }
+    func testDefaultPaletteForegroundContrast() {
+        func luminance(_ hex: String) -> Double {
+            let rgb = UInt32(hex, radix: 16)!
+            let channels = [16, 8, 0].map { shift -> Double in
+                let v = Double((rgb >> shift) & 255) / 255
+                return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+        }
+        for palette in TerminalPalette.all.prefix(2) {
+            let bg = luminance(palette.background)
+            for color in palette.ansi + [palette.foreground] {
+                let fg = luminance(color)
+                XCTAssertGreaterThanOrEqual((max(bg, fg) + 0.05) / (min(bg, fg) + 0.05), 4.5, "\(palette.name): \(color)")
+            }
+        }
+        XCTAssertEqual(TerminalPalette.all[1].ansi[3], "926500")
+        XCTAssertEqual(TerminalPalette.all[1].ansi[11], "805600")
+    }
     func testHostAppearanceCompatibility() throws {
         var host=Host(name:"Router",address:"192.0.2.1",username:"admin")
         let account=host.credentialAccount

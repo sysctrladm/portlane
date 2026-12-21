@@ -38,7 +38,7 @@ struct WorkspaceView: View {
     }
     @AppStorage("sidebarVisible") private var sidebar = true
     @AppStorage("sidebarWidth") private var sidebarWidth = 230.0
-    @AppStorage("scriptsPanelExpanded") private var scriptsExpanded = true
+    @AppStorage("scriptsPanelExpanded") private var scriptsExpanded = false
     @AppStorage("scriptsPanelFraction") private var scriptsFraction = ScriptsPanelLayout.defaultFraction
     @GestureState private var scriptsDragTranslation: Double? = nil
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
