@@ -66,6 +66,7 @@ struct WorkspaceView: View {
     @GestureState private var composerDrag: Double = 0
     @State private var dialogGate = DialogRouteGate<WorkspaceDialogRoute>()
     @State private var dialogRoute: WorkspaceDialogRoute?
+    @State private var connectAfterHostEditor: PortlaneCore.Host?
     private var c:Chrome { Chrome(light:light,accent:accent) }
     var body: some View {
         workspaceLayout
@@ -73,7 +74,7 @@ struct WorkspaceView: View {
             .onAppear { reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:LocalVault.didLock)) { _ in
                 state.clearComposerDrafts();snippetName="";snippetText="";state.quickConnect=false;state.editing=nil;state.newFolder=false;state.newSnippet=false
-                confirmHost=nil;confirmFolder=nil;confirmSnippet=nil;clearPendingCommand();state.cancelCloseRequest();state.error=nil;dialogRoute=nil
+                confirmHost=nil;confirmFolder=nil;confirmSnippet=nil;clearPendingCommand();state.cancelCloseRequest();state.error=nil;connectAfterHostEditor=nil;dialogRoute=nil
             }
             .onChange(of:pendingDialogs) { _,_ in reconcileDialogs() }
             .onReceive(NotificationCenter.default.publisher(for:NSWindow.didUpdateNotification)){ note in if let window=note.object as? NSWindow {state.trackFocus(window)} }
@@ -159,14 +160,19 @@ struct WorkspaceView: View {
             case .notice:state.error=nil
             }
         }
+        let savedHost = connectAfterHostEditor
+        connectAfterHostEditor = nil
         dialogRoute=nil;dialogGate.dismissed()
-        DispatchQueue.main.async {reconcileDialogs()}
+        DispatchQueue.main.async {
+            if let savedHost { state.selectedHost = savedHost.id; state.open(savedHost) }
+            reconcileDialogs()
+        }
     }
     @ViewBuilder private func dialogContent(_ route:WorkspaceDialogRoute) -> some View {
         switch route {
         case .quickConnect: QuickConnectView(state:state)
         case .editHost:
-            if let host=state.editing {HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)})}
+            if let host=state.editing {HostEditor(host:host,folders:FolderPaths.all(state.workspace.folders + state.workspace.hosts.map(\.folder)),createFolder:{try state.addFolder($0)},save:{try state.save($0)},connect:{connectAfterHostEditor=$0})}
         case .newFolder: PortlaneNewFolderDialog {try state.addFolder($0)}
         case .newScript:
             VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("New Snippet"); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Snippet Commands"); Text("Snippets are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneSurfaceDivider(); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(PortlanePopupDesign.padding).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
@@ -560,7 +566,37 @@ struct HostRow:View {
     let host:PortlaneCore.Host;let depth:Int;@ObservedObject var state:AppState;let c:Chrome;let delete:()->Void;@State private var hover=false
     private var sessions:[Session]{state.panes.flatMap(\.sessions).filter{$0.host?.id==host.id}}
     private var statusColor:Color {if host.serial != nil {if sessions.contains(where:{$0.serialReady && !$0.ended}){return c.green};if sessions.contains(where:{!$0.ended}){return c.amber};if sessions.contains(where:{$0.startupError != nil || ($0.exitCode ?? 0) != 0}){return c.red};return c.muted};if sessions.contains(where:{$0.files?.connected==true}){return c.green};if sessions.contains(where:{!$0.ended && !$0.isSFTP}){return sessions.contains(where:{$0.processLaunched && !$0.ended && !$0.isSFTP}) ? c.green:c.amber};if sessions.contains(where:{$0.files?.busy==true}){return c.amber};if sessions.contains(where:{$0.startupError != nil || $0.exitCode==255 || $0.files?.lifecycle.phase == .failed}){return c.red};return c.muted}
-    var body:some View{HStack(spacing:WorkspaceToolbarLayout.labelGap){PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,WorkspaceToolbarLayout.treeLeadingInset(depth:depth)).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.rowHeight).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit"){state.editing=host};Button("Duplicate"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete",role:.destructive,action:delete)}}
+    var body:some View{HStack(spacing:WorkspaceToolbarLayout.labelGap){PortlaneIcon(glyph:host.serial == nil ? .terminal : .serial,color:statusColor);Text(host.name).font(.system(size:12)).lineLimit(1);Spacer(minLength:0)}.padding(.leading,WorkspaceToolbarLayout.treeLeadingInset(depth:depth)).padding(.trailing,WorkspaceToolbarLayout.toolbarInset).frame(height:WorkspaceToolbarLayout.rowHeight).background(state.selectedHost==host.id || hover ? c.selection:Color.clear).contentShape(Rectangle()).onTapGesture(count:2){state.selectedHost=host.id;state.open(host)}.onTapGesture{state.selectedHost=host.id}.onHover{hover=$0}.background(HostContextSelectionBridge(select: { state.selectedHost = host.id })).accessibilityElement(children:.combine).accessibilityLabel(host.name).accessibilityValue(state.selectedHost==host.id ? "Selected" : "Not Selected").accessibilityAction(named:Text("Connect")){state.selectedHost=host.id;state.open(host)}.help("\(host.fingerprint) · Double-click to connect. Mint indicates an active connection process or ready serial device.").contextMenu{Button("Connect"){state.open(host)};if host.serial == nil {Button("Open SFTP"){state.open(host,sftp:true)}};Divider();Button("Edit"){state.editing=host};Button("Duplicate"){var h=host;h.id=UUID();h.name += " Copy";state.editing=h};Button("Delete",role:.destructive,action:delete)}}
+}
+// Observe context clicks without intercepting the existing SwiftUI menu or drag gestures.
+private struct HostContextSelectionBridge: NSViewRepresentable {
+    let select: () -> Void
+    func makeNSView(context: Context) -> ContextView { ContextView() }
+    func updateNSView(_ view: ContextView, context: Context) { view.select = select }
+    static func dismantleNSView(_ view: ContextView, coordinator: ()) { view.stop() }
+    final class ContextView: NSView {
+        var select: (() -> Void)?
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window,
+                      window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
+                      event.type == .rightMouseDown || event.modifierFlags.contains(.control),
+                      self.bounds.contains(self.convert(event.locationInWindow, from: nil)),
+                      self.visibleRect.contains(self.convert(event.locationInWindow, from: nil)) else { return event }
+                self.select?()
+                return event
+            }
+        }
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
 }
 struct SessionTab: View {
     @ObservedObject var session: Session

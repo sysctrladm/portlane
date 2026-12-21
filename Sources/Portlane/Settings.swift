@@ -13,13 +13,14 @@ struct HostEditor: View {
     @State private var creatingFolder = false
     @State private var confirmingSerialTest = false
     let save: (PortlaneCore.Host) throws -> Void
+    let connect: (PortlaneCore.Host) -> Void
     @StateObject private var connectionTest = HostConnectionTest()
     @State private var password = ""
     @State private var remember = false
     @State private var hadPassword = false
     @State private var message: String?
-    init(host: PortlaneCore.Host, folders: [String], createFolder: @escaping (String) throws -> Void, save: @escaping (PortlaneCore.Host) throws -> Void) {
-        original = host; _folders = State(initialValue: folders); self.createFolder = createFolder; self.save = save
+    init(host: PortlaneCore.Host, folders: [String], createFolder: @escaping (String) throws -> Void, save: @escaping (PortlaneCore.Host) throws -> Void, connect: @escaping (PortlaneCore.Host) -> Void) {
+        original = host; _folders = State(initialValue: folders); self.createFolder = createFolder; self.save = save; self.connect = connect
         var draft = host
         if draft.authentication == nil { draft.authentication = draft.authMode }
         _host = State(initialValue:draft)
@@ -238,9 +239,11 @@ struct HostEditor: View {
                 .help(host.serial == nil ? "Verify SSH authentication without opening a terminal or running a remote command." : "Check whether the serial device can be opened and configured. This does not test the remote console.")
             testIndicator
             Spacer(minLength: 8)
-            Button("Cancel") { connectionTest.reset(); dismiss() }.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 112)).keyboardShortcut(.cancelAction)
-            Button("Save Host", action: saveHost).portlanePrimaryAction(minWidth: 112).keyboardShortcut(.defaultAction)
+            Button("Cancel") { connectionTest.reset(); dismiss() }.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 70)).keyboardShortcut(.cancelAction)
+            Button("Save") { saveHost() }.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: 70)).keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
+            Button("Save & Connect") { saveHost(andConnect: true) }.portlanePrimaryAction(minWidth: 112)
+                .keyboardShortcut(.return, modifiers: .command).disabled(!canSave)
         }
     }
     @ViewBuilder private var testIndicator: some View {
@@ -282,7 +285,7 @@ struct HostEditor: View {
             connectionTest.start(host: h, password: temporary, useSaved: remember && hasMatchingCredential(h))
         } catch { connectionTest.fail(error.localizedDescription) }
     }
-    private func saveHost() {
+    private func saveHost(andConnect: Bool = false) {
         guard canSave else { return }
         do {
             var h = try normalized()
@@ -293,7 +296,9 @@ struct HostEditor: View {
             try save(h)
             if retire {do{try Credentials.remove(original)}catch{message="Host saved, but obsolete vault credential cleanup failed. \(error.localizedDescription)";return}}
             if stagePassword {try Credentials.stage(password,for:h)}
-            password=""; dismiss()
+            password=""
+            if andConnect { connect(h) }
+            dismiss()
         } catch { message=error.localizedDescription }
     }
 }
