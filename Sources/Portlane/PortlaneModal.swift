@@ -505,6 +505,8 @@ private final class DialogSurface: NSView {
         let center = parent.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
             ?? NSScreen.main.map { NSPoint(x: $0.visibleFrame.midX, y: $0.visibleFrame.midY) }
         if let center { position(center: center) } else { panel.center() }
+        panel.level = .normal
+        if let parent {parent.addChildWindow(panel,ordered:.above)}
         panel.makeKeyAndOrderFront(nil)
         _ = panel.makeFirstResponder(panel.initialFirstResponder)
         highlightField(inputs.first)
@@ -512,6 +514,7 @@ private final class DialogSurface: NSView {
         finished=true
         _ = panel.makeFirstResponder(nil)
         inputs.forEach { $0.stringValue = "" }
+        parent?.removeChildWindow(panel)
         panel.orderOut(nil); panel.close()
         if let parent, parent.isVisible, NSApp.isActive {
             parent.makeKey()

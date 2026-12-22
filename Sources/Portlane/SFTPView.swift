@@ -132,6 +132,7 @@ final class FileWorkspace: ObservableObject {
             env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
             guard let helper=Bundle.main.executableURL?.path else{throw HostError.invalid("Missing SSH authentication helper.")}
             env["SSH_ASKPASS"]=helper;env["SSH_ASKPASS_REQUIRE"]="force";env["PORTLANE_ASKPASS"]="1";env["PORTLANE_DIAGNOSTIC_SESSION"]=sessionID.uuidString
+                try WorkspacePromptBridge.environment(&env)
             if let b=try Credentials.broker(for:host,useSaved:true,standardTrust:standard,sessionID:sessionID){guard generation==current else{b.stop();return};b.environment(&env,helper:helper);broker=b}
             guard generation==current else{return}
             let defaultKeyFile = SSHKeyFiles.configuredDefault()
@@ -377,6 +378,13 @@ struct SFTPWorkspaceView:View {
     @State private var localDraft="";@State private var remoteDraft=""
     @State private var showNoticeDetails=false
     @State private var noticeHovered=false
+    @State private var noticeScrollbarWidth:CGFloat=0
+    private func updateNoticeScrollbar() {
+        guard let scroll=model.remoteFocusTable?.enclosingScrollView, let bar=scroll.verticalScroller, scroll.hasVerticalScroller else {noticeScrollbarWidth=0;return}
+        let overflow=(scroll.documentView?.frame.height ?? 0)>scroll.contentView.bounds.height+1
+        let width:CGFloat=overflow ? bar.frame.width : 0
+        if noticeScrollbarWidth != width {noticeScrollbarWidth=width}
+    }
     @AppStorage(SFTPTransferDisplay.storageKey) private var storedTransferDisplay = SFTPTransferDisplay.defaultMode.rawValue
     private var transferDisplay: SFTPTransferDisplay { SFTPTransferDisplay(stored: storedTransferDisplay) }
     private var transferAreaHeight: CGFloat {
@@ -430,7 +438,9 @@ struct SFTPWorkspaceView:View {
                 transferContent(floating: true)
                     .modifier(PortlaneFloatingNoticeStyle(c: c,
                         maximumWidth: connectionIssue || model.transferring ? 320 : 280,
-                        scrollbarWidth: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)))
+                        scrollbarWidth: noticeScrollbarWidth))
+                    .onAppear {updateNoticeScrollbar()}
+                    .onReceive(Timer.publish(every:0.25,on:.main,in:.common).autoconnect()){_ in updateNoticeScrollbar()}
             }
         }
     }
@@ -679,7 +689,9 @@ struct PortlaneFloatingNoticeStyle: ViewModifier {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
             .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
-            .padding(WorkspaceToolbarLayout.floatingInset)
-            .padding(.trailing, scrollbarWidth)
+            .padding(.leading, WorkspaceToolbarLayout.floatingInset)
+            .padding(.bottom, WorkspaceToolbarLayout.floatingInset)
+            .padding(.top, WorkspaceToolbarLayout.floatingInset)
+            .padding(.trailing, WorkspaceToolbarLayout.floatingTrailingInset(scrollbarWidth:scrollbarWidth))
     }
 }

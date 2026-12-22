@@ -11,14 +11,12 @@ enum Credentials {
     private static var staged = PendingHostPasswords()
     private static var expiryTimer: Timer?
     static func clearStaged() { staged.clear(); expiryTimer?.invalidate(); expiryTimer=nil }
-    static func stage(_ password:String, for host:PortlaneCore.Host) throws {
-        guard accounts.contains(host.credentialAccount), host.passwordPrompt != nil, host.rememberPassword != false else {return}
-        try staged.stage(password,for:host.credentialAccount,now:ProcessInfo.processInfo.systemUptime)
+    static func saveExplicitPassword(_ password:String, for host:PortlaneCore.Host) throws {
+        guard accounts.contains(host.credentialAccount), host.passwordPrompt != nil, host.rememberPassword != false else {throw HostError.invalid("Host is not eligible for saved password authentication.")}
+        guard PendingHostPasswords.valid(password) else {throw HostError.invalid("Invalid password.")}
+        try LocalVault.shared.save(password,account:host.credentialAccount)
+        staged.remove(host.credentialAccount)
         revisions[host.credentialAccount]=UUID()
-        if expiryTimer == nil {
-            let timer=Timer(timeInterval:30,repeats:true){_ in staged.purge(now:ProcessInfo.processInfo.systemUptime)}
-            RunLoop.main.add(timer,forMode:.common);expiryTimer=timer
-        }
     }
     static func synchronize(_ workspace:Workspace) {
         workspaceVerified=true
@@ -129,17 +127,19 @@ final class PasswordBroker {
     private var ambiguous=false
     private var sawPasswordPrompt=false
     private let onAuthenticated: ((String)->Void)?
+    private let dialogHandler: ((String)->String?)?
     var hasSavedPassword:Bool { initialSecret }
     private let initialSecret:Bool
     private let saveInitial:Bool
     private var lockObserver:NSObjectProtocol?
-    init(password: String?, expected: String, saveInitial:Bool = false, onAuthenticated: ((String)->Void)? = nil) throws {
+    init(password: String?, expected: String, saveInitial:Bool = false, onAuthenticated: ((String)->Void)? = nil, dialogHandler: ((String)->String?)? = nil) throws {
         if let password {guard !password.isEmpty, password.utf8.count <= 4096, AuthenticationPrompt.validResponse(password) else {throw HostError.invalid("Invalid password for automatic authentication.")}}
         self.expected = expected
         self.secret = password.map{Data($0.utf8)}
         self.initialSecret=password != nil
         self.saveInitial=saveInitial
         self.onAuthenticated=onAuthenticated
+        self.dialogHandler=dialogHandler
         var template = Array("/tmp/portlane.XXXXXXXX".utf8CString)
         guard let dir = template.withUnsafeMutableBufferPointer({ ptr -> String? in
             guard let value = mkdtemp(ptr.baseAddress!) else { return nil }; return String(cString:value)
@@ -159,7 +159,7 @@ final class PasswordBroker {
         source.setEventHandler { [weak self] in self?.acceptOne(fd) }
         source.resume()
         if onAuthenticated != nil {lockObserver=NotificationCenter.default.addObserver(forName:LocalVault.didLock,object:nil,queue:nil){[weak self] _ in self?.stop()}}
-        queue.asyncAfter(deadline:.now()+300) { [weak self] in self?.secret = nil; self?.pending.cancel(); self?.source.cancel() }
+        if dialogHandler == nil { queue.asyncAfter(deadline:.now()+300) { [weak self] in self?.secret = nil; self?.pending.cancel(); self?.source.cancel() } }
     }
     private func acceptOne(_ listener: Int32) {
         let fd = accept(listener,nil,nil)
@@ -168,11 +168,13 @@ final class PasswordBroker {
         _ = fcntl(fd, F_SETFL, 0); _ = fcntl(fd,F_SETFD,FD_CLOEXEC)
         configureSocket(fd)
         var uid: uid_t = 0; var gid: gid_t = 0
-        guard getpeereid(fd,&uid,&gid)==0,uid==getuid(),let request=readSocket(fd,limit:8192),let text=String(data:request,encoding:.utf8) else{return}
+        guard getpeereid(fd,&uid,&gid)==0,uid==getuid(),let request=readSocket(fd,limit:dialogHandler == nil ? 8192 : 65536),let text=String(data:request,encoding:.utf8) else{return}
         let prefix=token+"\n"
         guard text.hasPrefix(prefix) else{return}
         let command=String(text.dropFirst(prefix.count))
-        if command==expected {
+        if let dialogHandler {
+            if let result=dialogHandler(command) { _ = writeSocket(fd,Data(result.utf8)) }
+        } else if command==expected {
             // A new exact password prompt means any previous attempt failed.
             sawPasswordPrompt=true;pending.attempt(nil,save:false)
             guard let data=secret else{return};secret=nil
@@ -203,14 +205,16 @@ final class PasswordBroker {
         guard onAuthenticated != nil else{return base}
         return ["-o","PermitLocalCommand=yes","-o","LocalCommand="+SSHConnectionMarker.passwordAcceptedCommand,"-o","EnableEscapeCommandline=no","-o","NumberOfPasswordPrompts=3","-o","PreferredAuthentications=password","-o","PasswordAuthentication=yes","-o","KbdInteractiveAuthentication=no","-o","GSSAPIAuthentication=no","-o","HostbasedAuthentication=no"]+base
     }
-    static func request(path: String, token: String, prompt: String) -> String? {
+    static func request(path: String, token: String, prompt: String, timeout: Int = 3) -> String? {
         guard var address = try? unixAddress(path) else { return nil }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0); guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }; configureSocket(fd)
+        var receiveTimeout = timeval(tv_sec: timeout, tv_usec: 0)
+        _ = setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&receiveTimeout,socklen_t(MemoryLayout<timeval>.size))
         let result = withUnsafePointer(to:&address) { $0.withMemoryRebound(to:sockaddr.self,capacity:1) { Darwin.connect(fd,$0,socklen_t(MemoryLayout<sockaddr_un>.size)) } }
         guard result == 0, writeSocket(fd,Data((token+"\n"+prompt).utf8)) else { return nil }
         _ = shutdown(fd,SHUT_WR)
-        guard let data = readSocket(fd,limit:4096), !data.isEmpty else { return nil }
+        guard let data = readSocket(fd,limit:timeout == 3 ? 4096 : 32768), !data.isEmpty else { return nil }
         return String(data:data,encoding:.utf8)
     }
 }
@@ -293,7 +297,8 @@ enum AskPass {
         if !eligible, env["PORTLANE_ASKPASS_VAULT"]=="1", let path=env["PORTLANE_ASKPASS_SOCKET"],let token=env["PORTLANE_ASKPASS_TOKEN"] {
             _ = PasswordBroker.request(path:path,token:token,prompt:"invalidate")
         }
-        guard let response = AuthenticationDialog.request(prompt: prompt, hint: hint, offerSave:eligible, saveChoice:{remember=$0}) else { return 1 }
+        guard let reply = WorkspacePromptBridge.request(.init(kind:"authentication", prompt:prompt, hint:hint, offerSave:eligible, parent:getppid())), let response=reply.response else { return 1 }
+        remember=reply.remember
         if eligible, remember, !response.isEmpty, response.utf8.count<=4096,AuthenticationPrompt.validResponse(response),let path=env["PORTLANE_ASKPASS_SOCKET"],let token=env["PORTLANE_ASKPASS_TOKEN"] {
             _ = PasswordBroker.request(path:path,token:token,prompt:"candidate\n"+trimmed+"\n"+response)
         }

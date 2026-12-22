@@ -42,6 +42,7 @@ struct WorkspaceWindowAnchor: NSViewRepresentable {
                 applyChrome(to: window)
                 WorkspaceWindowSizeController.shared.register(window)
                 SettingsWindowController.shared.registerWorkspace(window)
+                WorkspacePromptBridge.register(window)
                 if let state { WorkspaceCloseController.shared.register(window, state: state) }
             }
         }

@@ -423,3 +423,10 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ### v0.3.34 (build 122)
 
 - Route standard Command editing shortcuts directly to the focused editable native popup field editor, including standalone SSH askpass panels without an Edit menu. Keep secure-field behavior and terminal paste handling unchanged. Native macOS acceptance required for hidden/revealed passwords, passphrases, native vault dialogs and ordinary sheet editing.
+
+### v0.3.36 (build 124)
+
+- Compact floating notice insets: 10 points without scrollbar, 6 points beyond reserved scrollbar space, 10 points bottom. SFTP reserves space only for scrollable content.
+- Route SSH authentication and host-key prompts through a private token-authenticated local socket to native workspace sheets. Cancel on vault lock, SSH parent exit or timeout; no standalone helper popup.
+- Explicit host-editor password saves replace the encrypted vault record immediately. Interactive password candidates still require successful authentication.
+- Native macOS build and interactive acceptance required.

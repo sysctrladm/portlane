@@ -22,7 +22,10 @@ public enum WorkspaceToolbarLayout {
     public static let fileColumnHeaderHeight: CGFloat = 24
     public static let fileSizeColumnWidth: CGFloat = 70
     public static let fileModifiedColumnWidth: CGFloat = 76
-    public static let floatingInset: CGFloat = 12
+    public static let floatingInset: CGFloat = 10
+    public static func floatingTrailingInset(scrollbarWidth: CGFloat) -> CGFloat {
+        scrollbarWidth.isFinite && scrollbarWidth > 0 ? scrollbarWidth + 6 : floatingInset
+    }
     public static let popupInset: CGFloat = 22
 
     public static func treeLeadingInset(depth: Int) -> CGFloat {

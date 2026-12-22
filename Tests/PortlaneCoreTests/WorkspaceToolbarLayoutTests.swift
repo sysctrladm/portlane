@@ -40,3 +40,13 @@ final class WorkspaceToolbarLayoutTests: XCTestCase {
         XCTAssertFalse(WorkspaceToolbarLayout.usesCompactRow(sidebarWidth: .infinity))
     }
 }
+
+// Regression coverage for the shared notification geometry.
+extension WorkspaceToolbarLayoutTests {
+    func testFloatingNotificationInsets() {
+        XCTAssertEqual(WorkspaceToolbarLayout.floatingInset,10)
+        XCTAssertEqual(WorkspaceToolbarLayout.floatingTrailingInset(scrollbarWidth:0),10)
+        XCTAssertEqual(WorkspaceToolbarLayout.floatingTrailingInset(scrollbarWidth:15),21)
+        XCTAssertEqual(WorkspaceToolbarLayout.floatingTrailingInset(scrollbarWidth:-1),10)
+    }
+}

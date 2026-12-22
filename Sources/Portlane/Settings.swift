@@ -186,7 +186,7 @@ struct HostEditor: View {
                     .portlaneField().accessibilityLabel("Password")
             }
             Toggle("Save Password In Local Vault", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
-            Text(eligible ? "Passwords are saved only after successful direct password authentication. Turn saving off for keyboard-interactive or MFA connections. A password entered here is used on your next connection within 30 minutes while Portlane stays open. It is saved only after successful authentication. Test Connection does not save passwords." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
+            Text(eligible ? "Saving this host replaces its stored password immediately. Passwords entered during connection are saved only after successful authentication. Turn saving off for keyboard-interactive or MFA connections. Test Connection does not save passwords." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -290,12 +290,12 @@ struct HostEditor: View {
         do {
             var h = try normalized()
             h.rememberPassword=h.passwordPrompt != nil && remember
-            let stagePassword = h.rememberPassword == true && !password.isEmpty
-            if stagePassword && !PendingHostPasswords.valid(password) {throw HostError.invalid("Passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.")}
+            let savePassword = h.rememberPassword == true && !password.isEmpty
+            if savePassword && !PendingHostPasswords.valid(password) {throw HostError.invalid("Passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.")}
             let retire = !original.name.isEmpty && original.serial == nil && (original.credentialAccount != h.credentialAccount || h.rememberPassword == false)
             try save(h)
             if retire {do{try Credentials.remove(original)}catch{message="Host saved, but obsolete vault credential cleanup failed. \(error.localizedDescription)";return}}
-            if stagePassword {try Credentials.stage(password,for:h)}
+            if savePassword {try Credentials.saveExplicitPassword(password,for:h)}
             password=""
             if andConnect { connect(h) }
             dismiss()

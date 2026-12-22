@@ -199,7 +199,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
 
     override func paste(_ sender:Any) {
         guard LocalVault.shared.unlocked, process.running,
-              let originalWindow = window, !isHiddenOrHasHiddenAncestor else { return }
+              let originalWindow = window, originalWindow.attachedSheet == nil, !isHiddenOrHasHiddenAncestor else { return }
         let board = NSPasteboard.general
         let stamp = board.changeCount
         guard let text = board.string(forType: .string), !text.isEmpty else { return }
@@ -215,7 +215,7 @@ final class SecureTerminalView: LocalProcessTerminalView {
                 action: "Paste", destructive: true, returnConfirmsFocusedAction: true) }
             // Revalidate the original terminal and clipboard after the nested
             // modal loop. Never restore focus or paste after a vault lock.
-            guard LocalVault.shared.unlocked, LocalVault.shared.epoch == epoch, window === originalWindow,
+            guard LocalVault.shared.unlocked, LocalVault.shared.epoch == epoch, window === originalWindow, originalWindow.attachedSheet == nil,
                   !isHiddenOrHasHiddenAncestor else { return }
             if originalWindow.isKeyWindow { originalWindow.makeFirstResponder(self) }
             guard accepted, board.changeCount == stamp, process.running else { return }

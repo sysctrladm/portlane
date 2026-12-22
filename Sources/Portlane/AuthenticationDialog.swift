@@ -3,58 +3,24 @@ import Darwin
 import SwiftUI
 import PortlaneCore
 
-/// Runs inside the separate askpass helper process, never on the workspace's
-/// UI thread. It only returns the user's response to the existing protocol.
+/// Presented in the workspace process, attached to its owning window.
 @MainActor enum AuthenticationDialog {
-    static func request(prompt: String, hint: String, offerSave:Bool=false, saveChoice:(Bool)->Void={_ in}) -> String? {
-        // A stopped SSH or SFTP process must not leave an orphaned modal.
-        let watchParent = true
-        let parent = getppid()
-        if watchParent && parent <= 1 { return nil }
-        let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
-        let defaults = UserDefaults.standard
-        let light = InterfaceThemePreference.isLight(defaults:defaults)
-        let storedAccent = defaults.string(forKey: "accentColor") ?? "54DFBB"
-        let accent = AppAppearance.accents.contains(where: { $0.1 == storedAccent }) ? storedAccent : "54DFBB"
-        let kind = AuthenticationPrompt(prompt: prompt, hint: hint)
-        var response: String?
+    static func present(_ request: WorkspacePromptRequest, on parent:NSWindow, complete:@escaping (WorkspacePromptReply)->Void) {
+        let defaults=UserDefaults.standard
+        let light=InterfaceThemePreference.isLight(defaults:defaults)
+        let accent=defaults.string(forKey:"accentColor") ?? "54DFBB"
+        let kind=AuthenticationPrompt(prompt:request.prompt,hint:request.hint)
+        let panel=PortlanePopupPanel(contentRect:NSRect(x:0,y:0,width:460,height:300),styleMask:[.borderless],backing:.buffered,defer:false)
+        panel.configurePopup(title:"SSH Authentication",light:light)
         var remember=false
-        let panel = PortlanePopupPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-        let title: String
-        switch kind {
-        case .confirmation:
-            let text = prompt.lowercased()
-            title = text.contains("continue connecting") || text.contains("fingerprint") ? "Verify SSH Server" : "SSH Confirmation"
-        case .information: title = "SSH Information"
-        default: title = "SSH Authentication"
+        var reply=WorkspacePromptReply()
+        let root=AuthenticationDialogView(prompt:request.prompt,kind:kind,light:light,accent:accent,offerSave:request.offerSave,saveChoice:{remember=$0}) { value in
+            reply=WorkspacePromptReply(response:value,remember:remember)
+            parent.endSheet(panel,returnCode:value == nil ? .cancel : .OK)
         }
-        panel.configurePopup(title: title, light: light)
-        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.headerHeight
-        let root = AuthenticationDialogView(prompt: prompt, kind: kind, light: light, accent: accent, offerSave:offerSave, saveChoice:{remember=$0}) { value in
-            response = value
-            app.stopModal(withCode: value == nil ? .cancel : .OK)
-        }
-        let hosting = NSHostingView(rootView: root)
-        panel.installPopupSurface(hosting, light: light)
-        panel.setContentSize(hosting.fittingSize)
-        panel.center()
-        app.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        let parentWatch: Timer? = watchParent ? Timer(timeInterval: 0.25, repeats: true) { _ in
-            if getppid() != parent {
-                MainActor.assumeIsolated { app.stopModal(withCode: .cancel) }
-            }
-        } : nil
-        if let parentWatch { RunLoop.main.add(parentWatch, forMode: .modalPanel) }
-        let result = app.runModal(for: panel)
-        parentWatch?.invalidate()
-        panel.orderOut(nil)
-        panel.contentView = nil
-        panel.close()
-        if result == .OK {saveChoice(remember)}
-        return result == .OK ? response : nil
+        let hosting=NSHostingView(rootView:root)
+        panel.installPopupSurface(hosting,light:light);panel.setContentSize(hosting.fittingSize)
+        WorkspacePromptBridge.present(panel,on:parent,request:request) { accepted in complete(accepted ? reply : .init()) }
     }
 }
 

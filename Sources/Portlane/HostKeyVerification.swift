@@ -160,22 +160,21 @@ enum HostKeyVerification {
     }
 }
 
-private enum HostKeyDecision {case reject,once,accept}
-@MainActor private enum HostKeyDialog {
+enum HostKeyDecision:String {case reject,once,accept}
+@MainActor enum HostKeyDialog {
     static func request(endpoint:String,type:String,fingerprint:String,previous:[String],aliases:[String])->HostKeyDecision {
-        let app=NSApplication.shared;app.setActivationPolicy(.accessory)
-        let parent=getppid();guard parent>1 else{return .reject}
-        let defaults=UserDefaults.standard, light=InterfaceThemePreference.isLight(defaults:defaults)
+        let request=WorkspacePromptRequest(kind:"hostKey",prompt:endpoint,hint:type,parent:getppid(),fingerprint:fingerprint,previous:previous,aliases:aliases)
+        return WorkspacePromptBridge.request(request)?.response.flatMap(HostKeyDecision.init(rawValue:)) ?? .reject
+    }
+    static func present(_ request:WorkspacePromptRequest,on parent:NSWindow,complete:@escaping (WorkspacePromptReply)->Void) {
+        let defaults=UserDefaults.standard,light=InterfaceThemePreference.isLight(defaults:defaults)
         let accent=defaults.string(forKey:"accentColor") ?? "54DFBB"
         let panel=PortlanePopupPanel(contentRect:NSRect(x:0,y:0,width:550,height:380),styleMask:[.borderless],backing:.buffered,defer:false)
-        panel.configurePopup(title:previous.isEmpty ? "Verify SSH Server":"Host Key Changed",light:light)
-        panel.dragHeaderHeight = PortlanePopupDesign.padding + PortlanePopupDesign.headerHeight
+        panel.configurePopup(title:request.previous.isEmpty ? "Verify SSH Server":"Host Key Changed",light:light)
         var result=HostKeyDecision.reject
-        let root=HostKeyDecisionView(endpoint:endpoint,type:type,fingerprint:fingerprint,previous:previous,aliases:aliases,accent:accent){decision in result=decision;app.stopModal(withCode:.OK)}
-        let hosting=NSHostingView(rootView:root);panel.installPopupSurface(hosting,light:light);panel.setContentSize(hosting.fittingSize);panel.center();app.activate(ignoringOtherApps:true);panel.makeKeyAndOrderFront(nil)
-        let watch=Timer(timeInterval:0.25,repeats:true){_ in if getppid() != parent {MainActor.assumeIsolated{app.stopModal(withCode:.cancel)}}}
-        RunLoop.main.add(watch,forMode:.modalPanel);let response=app.runModal(for:panel);watch.invalidate();panel.orderOut(nil);panel.contentView=nil;panel.close()
-        return response == .OK && getppid()==parent ? result:.reject
+        let root=HostKeyDecisionView(endpoint:request.prompt,type:request.hint,fingerprint:request.fingerprint,previous:request.previous,aliases:request.aliases,accent:accent){decision in result=decision;parent.endSheet(panel,returnCode:.OK)}
+        let hosting=NSHostingView(rootView:root);panel.installPopupSurface(hosting,light:light);panel.setContentSize(hosting.fittingSize)
+        WorkspacePromptBridge.present(panel,on:parent,request:request){accepted in complete(.init(response:accepted ? result.rawValue : nil))}
     }
 }
 private struct HostKeyDecisionView:View {

@@ -40,9 +40,11 @@ final class HostConnectionTest: ObservableObject {
                     let secret=try password ?? (useSaved && host.passwordPrompt != nil ? Credentials.password(for:host,standardTrust:standard):nil)
                     guard self.job === current else{return}
                     guard let helper=Bundle.main.executableURL?.path else {throw HostError.invalid("Missing SSH authentication helper.")}
+                    var promptEnvironment:[String:String]=[:]
+                    try WorkspacePromptBridge.environment(&promptEnvironment)
                     Diagnostics.shared.record(.sshTestStarted,sessionID:current.id)
                     DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-                        let outcome=current.run(host:host,password:secret,helper:helper)
+                        let outcome=current.run(host:host,password:secret,helper:helper,promptEnvironment:promptEnvironment)
                         DispatchQueue.main.async { [weak self] in
                             guard let self,self.job === current else{return}
                             self.job=nil;self.result=outcome
@@ -63,7 +65,7 @@ private final class ProbeJob {
     func cancel() { lock.lock(); cancelled = true; lock.unlock() }
     private var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
 
-    func run(host: PortlaneCore.Host, password: String?, helper: String) -> HostConnectionTest.Result {
+    func run(host: PortlaneCore.Host, password: String?, helper: String, promptEnvironment:[String:String]) -> HostConnectionTest.Result {
         var template = Array("/tmp/portlane-test.XXXXXXXX".utf8CString)
         guard let directory = template.withUnsafeMutableBufferPointer({ p -> String? in
             guard let base = p.baseAddress, let path = mkdtemp(base) else { return nil }
@@ -91,6 +93,7 @@ private final class ProbeJob {
             env["SSH_ASKPASS_REQUIRE"] = "force"
             env["PORTLANE_ASKPASS"] = "1"
             env["PORTLANE_ASKPASS_CONNECTION_TEST"] = "1"
+            env.merge(promptEnvironment){_,new in new}
             env["PORTLANE_DIAGNOSTIC_SESSION"] = id.uuidString
             if let password, !password.isEmpty {
                 guard let expected = host.passwordPrompt else {

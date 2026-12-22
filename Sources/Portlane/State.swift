@@ -232,6 +232,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
                 env.removeValue(forKey:"SSH_ASKPASS_PROMPT")
                 guard let helper = Bundle.main.executableURL?.path else { throw HostError.invalid("Missing SSH authentication helper.") }
                 env["SSH_ASKPASS"] = helper; env["SSH_ASKPASS_REQUIRE"] = "force"; env["PORTLANE_ASKPASS"] = "1"; env["PORTLANE_DIAGNOSTIC_SESSION"] = id.uuidString
+                try WorkspacePromptBridge.environment(&env)
                 if let newBroker=try Credentials.broker(for:host,useSaved:allowSavedPassword,standardTrust:standard,sessionID:id) {
                     guard !ended else {newBroker.stop();return}
                     newBroker.environment(&env,helper:helper);broker=newBroker
@@ -755,7 +756,7 @@ final class TerminalContainer: NSView {
             term.autoresizingMask = []
             addSubview(term)
             if session.started { DispatchQueue.main.async { [weak self,weak session] in
-                guard LocalVault.shared.unlocked,let self,let session,session.terminal.superview === self else { return }; self.window?.makeFirstResponder(session.terminal)
+                guard LocalVault.shared.unlocked,let self,let session,session.terminal.superview === self else { return }; if let window=self.window,window.attachedSheet == nil,NSApp.modalWindow == nil {window.makeFirstResponder(session.terminal)}
             } }
         }
         needsLayout = true; synchronize()
@@ -842,7 +843,7 @@ final class TerminalContainer: NSView {
             let frame = self.viewport(for: session.terminal)
             if session.terminal.frame != frame { session.terminal.frame = frame }
             self.layoutScroller(for: session.terminal)
-            session.start(); self.window?.makeFirstResponder(session.terminal)
+            session.start(); if let window=self.window,window.attachedSheet == nil,NSApp.modalWindow == nil {window.makeFirstResponder(session.terminal)}
         }
     }
 }
