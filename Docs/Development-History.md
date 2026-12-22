@@ -419,3 +419,7 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ### v0.3.32 (build 120)
 
 - Share floating notification card styling and reserve a 12-point inset plus native scrollbar width on the trailing edge. Keep existing card width caps and bottom-bar behavior.
+
+### v0.3.34 (build 122)
+
+- Route standard Command editing shortcuts directly to the focused editable native popup field editor, including standalone SSH askpass panels without an Edit menu. Keep secure-field behavior and terminal paste handling unchanged. Native macOS acceptance required for hidden/revealed passwords, passphrases, native vault dialogs and ordinary sheet editing.

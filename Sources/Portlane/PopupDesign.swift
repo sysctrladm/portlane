@@ -70,7 +70,34 @@ struct PortlanePopupHeader: View {
         view.layer?.borderColor = palette.nativeGray(palette.border).cgColor
     }
 
+    // Standalone askpass panels do not have SwiftUI's normal Edit menu.
+    // Dispatch directly to the local field editor, never to the app-wide
+    // responder chain (which could reach a terminal in the main process).
+    private func routeTextEditingShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, isKeyWindow, event.window === self,
+              let editor = firstResponder as? NSTextView, editor.window === self,
+              editor.isEditable, editor.isFieldEditor else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        if modifiers == [.command, .shift], key == "z" {
+            editor.undoManager?.redo()
+            return true
+        }
+        guard modifiers == .command else { return false }
+        switch key {
+        case "v": editor.paste(nil)
+        case "c": editor.copy(nil)
+        case "x": editor.cut(nil)
+        case "a": editor.selectAll(nil)
+        case "z": editor.undoManager?.undo()
+        default: return false
+        }
+        // Native field editors retain their own secure copy/cut restrictions.
+        return true
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        if routeTextEditingShortcut(event) { return }
         if event.type == .leftMouseDown, event.clickCount == 1, dragHeaderHeight > 0, attachedSheet == nil,
            let contentView {
             let p = event.locationInWindow
