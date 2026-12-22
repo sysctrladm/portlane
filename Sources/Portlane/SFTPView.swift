@@ -428,12 +428,9 @@ struct SFTPWorkspaceView:View {
                     .overlay(alignment: .top) { c.border.frame(height: 1).allowsHitTesting(false) }
             } else {
                 transferContent(floating: true)
-                    .frame(maxWidth: connectionIssue || model.transferring ? 320 : 280)
-                    .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
-                    .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
-                    .padding(WorkspaceToolbarLayout.floatingInset)
+                    .modifier(PortlaneFloatingNoticeStyle(c: c,
+                        maximumWidth: connectionIssue || model.transferring ? 320 : 280,
+                        scrollbarWidth: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)))
             }
         }
     }
@@ -665,5 +662,24 @@ struct PortlaneOperationNotice: View {
             .padding(.horizontal,floating ? 0 : WorkspaceToolbarLayout.toolbarInset)
             .frame(height:floating ? nil : CGFloat(ScriptsPanelLayout.headerHeight))
             .onHover(perform:hover)
+    }
+}
+
+/// Shared floating-card placement. Padding is outside the card's width cap,
+/// so the overlay proposes the remaining pane width to the card.
+struct PortlaneFloatingNoticeStyle: ViewModifier {
+    let c: Chrome
+    let maximumWidth: CGFloat
+    let scrollbarWidth: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: maximumWidth)
+            .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
+            .padding(WorkspaceToolbarLayout.floatingInset)
+            .padding(.trailing, scrollbarWidth)
     }
 }

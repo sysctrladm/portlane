@@ -737,11 +737,9 @@ struct SessionContent: View {
             TerminalSurface(session:session).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                 .overlay(alignment:.bottomTrailing) {
                     if hasConnectionNotice && floating {
-                        connectionNotice.frame(maxWidth:320)
-                            .background(c.panel,in:RoundedRectangle(cornerRadius:8))
-                            .clipShape(RoundedRectangle(cornerRadius:8))
-                            .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(c.border,lineWidth:1).allowsHitTesting(false) }
-                            .shadow(color:.black.opacity(c.light ? 0.16 : 0.32),radius:8,x:0,y:3).padding(WorkspaceToolbarLayout.floatingInset)
+                        connectionNotice
+                            .modifier(PortlaneFloatingNoticeStyle(c: c, maximumWidth: 320,
+                                scrollbarWidth: NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)))
                     }
                 }
             if hasConnectionNotice && !floating {

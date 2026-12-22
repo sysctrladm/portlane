@@ -415,3 +415,7 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ### v0.3.30 (build 118)
 
 - Select workspace folders independently of active sessions; add folder editing and selected-folder host creation.
+
+### v0.3.32 (build 120)
+
+- Share floating notification card styling and reserve a 12-point inset plus native scrollbar width on the trailing edge. Keep existing card width caps and bottom-bar behavior.
