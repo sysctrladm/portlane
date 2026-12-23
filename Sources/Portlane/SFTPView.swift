@@ -124,7 +124,7 @@ final class FileWorkspace: ObservableObject {
             }
         }
     }
-    private func startConnection(current:UUID,standard:Bool) {
+    @MainActor private func startConnection(current:UUID,standard:Bool) {
         do {
             guard LocalVault.shared.unlocked else {throw VaultUnlockError.cancelled}
             var env=ProcessInfo.processInfo.environment

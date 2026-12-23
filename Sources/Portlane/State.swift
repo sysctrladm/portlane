@@ -225,7 +225,7 @@ final class Session: NSObject, ObservableObject, Identifiable, LocalProcessTermi
             processLaunched = true;terminal.startProcess(executable:FileManager.default.isExecutableFile(atPath:shell) ? shell : "/bin/zsh",args:["-l"],environment:env.map { "\($0.key)=\($0.value)" },currentDirectory:Self.validLocalDirectory(initialLocalDirectory) ?? NSHomeDirectory())
         }
     }
-    private func startSSH(_ host:PortlaneCore.Host,env initial:[String:String],standard:Bool) {
+    @MainActor private func startSSH(_ host:PortlaneCore.Host,env initial:[String:String],standard:Bool) {
         var env=initial
             do {
                 guard LocalVault.shared.unlocked else {throw VaultUnlockError.cancelled}
