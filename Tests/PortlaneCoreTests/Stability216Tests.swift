@@ -72,6 +72,20 @@ final class Stability216Tests:XCTestCase {
             try root.publish("temp",to:"new");root.removeTemporary("temp");XCTAssertEqual(try Data(contentsOf:url.appendingPathComponent("new")),Data([2]))
         }
     }
+    func testApprovedReplacementAndChangedDestination()throws {
+        try directory{url in
+            let root=try TransferDirectory(root:url)
+            let target=url.appendingPathComponent("existing")
+            try Data([1]).write(to:target)
+            let original=try XCTUnwrap(root.entry("existing"))
+            let temp=try root.createTemporary("temp");try temp.write(contentsOf:Data([2]));try temp.close()
+            try Data([3,4]).write(to:target)
+            XCTAssertThrowsError(try root.publish("temp",to:"existing",replacing:original))
+            XCTAssertEqual(try Data(contentsOf:target),Data([3,4]))
+            try root.publish("temp",to:"existing",replacing:XCTUnwrap(root.entry("existing")))
+            XCTAssertEqual(try Data(contentsOf:target),Data([2]))
+        }
+    }
     func testProgressMonotonicAndThrottled() {
         var meter=TransferProgress()
         XCTAssertEqual(meter.update(completed:0,total:2,fileFraction:0.8,now:1),0.4)

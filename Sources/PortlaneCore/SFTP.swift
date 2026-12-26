@@ -23,6 +23,7 @@ public enum SFTPError: LocalizedError {
 public struct SFTPBuffer {
     public var data = Data(); private var offset = 0
     public init(_ data:Data = Data()) { self.data=data }
+    public var remaining:Int {data.count-offset}
     public mutating func byte(_ value:UInt8) { data.append(value) }
     public mutating func u32(_ value:UInt32) { var n=value.bigEndian; withUnsafeBytes(of:&n){data.append(contentsOf:$0)} }
     public mutating func u64(_ value:UInt64) { u32(UInt32(value >> 32)); u32(UInt32(truncatingIfNeeded:value)) }
@@ -47,6 +48,7 @@ public struct SFTPBuffer {
 // SFTP v3 over an already authenticated, binary-safe SSH subsystem. Single worker only.
 public final class SFTPClient {
     private let input:FileHandle; private let output:FileHandle; private var sequence:UInt32=0
+    public private(set) var supportsAtomicReplace=false
     private let timeout:TimeInterval
     private let lock=NSLock()
     private var invalid=false
@@ -111,7 +113,7 @@ public final class SFTPClient {
             }
         }
     }
-    public func initialize() throws {var b=SFTPBuffer();b.byte(1);b.u32(3);try send(b);var p=try packet();guard try p.readByte()==2,try p.read32()==3 else {throw SFTPError.protocolError("Server does not support SFTP v3.")}}
+    public func initialize() throws {var b=SFTPBuffer();b.byte(1);b.u32(3);try send(b);var p=try packet();guard try p.readByte()==2,try p.read32()==3 else {throw SFTPError.protocolError("Server does not support SFTP v3.")};while p.remaining>0 {let name=try p.readString();let version=try p.readString();if name=="posix-rename@openssh.com",version=="1" {supportsAtomicReplace=true}}}
     private func request(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws -> (UInt8,SFTPBuffer) {sequence &+= 1;var b=SFTPBuffer();b.byte(kind);b.u32(sequence);encode(&b);try send(b);var p=try packet();let type=try p.readByte();guard try p.read32()==sequence else {invalidate();throw SFTPError.protocolError("Mismatched SFTP response.")};return(type,p)}
     private func check(_ type:UInt8,_ buffer:inout SFTPBuffer,_ expected:UInt8) throws {if type==101 {let code=try buffer.read32();if code==0 {if expected==101{return};throw SFTPError.protocolError("Unexpected success status instead of response data.")};let message=(try? buffer.readString()) ?? "Server returned an error";throw SFTPError.status(code,message)};guard type==expected else {throw SFTPError.protocolError("Unexpected SFTP response \(type).")}}
     private func status(_ kind:UInt8,_ encode:(inout SFTPBuffer)->Void) throws {var (type,b)=try request(kind,encode);try check(type,&b,101)}
@@ -130,7 +132,7 @@ public final class SFTPClient {
     public func upload(_ local:URL,to remote:String,cancel:()->Bool,progress:(UInt64)->Void) throws {
         try upload(TransferDirectory(root:local.deletingLastPathComponent()),name:local.lastPathComponent,to:remote,cancel:cancel,progress:progress)
     }
-    public func upload(_ directory:TransferDirectory,name:String,to remote:String,cancel:()->Bool,progress:(UInt64)->Void) throws {
+    public func upload(_ directory:TransferDirectory,name:String,to remote:String,replacing expected:SFTPEntry?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
         let file=try directory.openFile(name);defer{try? file.close()}
         var local=statSnapshot(file.fileDescriptor)
         guard let initial=local else {throw SFTPError.protocolError("Cannot verify local upload source.")}
@@ -143,8 +145,12 @@ public final class SFTPClient {
         try TransferDirectory.validate(destination)
         let root=parent.isEmpty ? "." : parent
         guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed or is a symbolic link.")}
-        do { _ = try stat(remote);throw SFTPError.destinationExists }
-        catch SFTPError.status(let code,_) where code==2 { /* absent */ }
+        if let expected {
+            guard supportsAtomicReplace,expected.regular,try stat(remote)==expected else {throw SFTPError.destinationExists}
+        } else {
+            do { _ = try stat(remote);throw SFTPError.destinationExists }
+            catch SFTPError.status(let code,_) where code==2 { /* absent */ }
+        }
         if cancel(){throw SFTPError.cancelled}
         let temporary=try Self.child(root,".portlane-\(UUID().uuidString).part")
         let h=try handle(3){$0.string(temporary);$0.u32(0x2|0x8|0x20);$0.u32(4);$0.u32(0o600)}
@@ -169,7 +175,10 @@ public final class SFTPClient {
             guard staged.regular,staged.size==written.size,staged.modified==written.modified,staged.mode==written.mode else{throw SFTPError.protocolError("Remote staging file changed before publication.")}
             guard try stat(root).directory else {throw SFTPError.protocolError("Remote destination folder changed before publication.")}
             if cancel(){throw SFTPError.cancelled}
-            try rename(temporary,to:remote)
+            if let expected {
+                guard try stat(remote)==expected else {throw SFTPError.destinationExists}
+                try status(200){$0.string("posix-rename@openssh.com");$0.string(temporary);$0.string(remote)}
+            } else {try rename(temporary,to:remote)}
         } catch SFTPError.cancelled {
             // Finish the outstanding handle transaction before reusing this
             // connection. Do not mask a transport/close failure as cancellation.
@@ -203,7 +212,7 @@ public final class SFTPClient {
     public func download(_ remote:String,to local:URL,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
         try download(remote,to:TransferDirectory(root:local.deletingLastPathComponent()),name:local.lastPathComponent,maxBytes:maxBytes,expectedSize:expectedSize,cancel:cancel,progress:progress)
     }
-    public func download(_ remote:String,to directory:TransferDirectory,name:String,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
+    public func download(_ remote:String,to directory:TransferDirectory,name:String,replacing replacement:SFTPEntry?=nil,maxBytes:UInt64=100*1024*1024*1024,expectedSize:UInt64?=nil,cancel:()->Bool,progress:(UInt64)->Void) throws {
         try TransferDirectory.validate(name)
         if cancel(){throw SFTPError.cancelled}
         if let expectedSize,expectedSize>maxBytes {throw SFTPError.protocolError("Download exceeds configured batch limit.")}
@@ -235,7 +244,7 @@ public final class SFTPClient {
             guard final.regular,final.size==opened.size,final.modified==opened.modified else {throw SFTPError.protocolError("Remote source changed during download.")}
             try closeTransfer()
             if cancel(){throw SFTPError.cancelled}
-            try file.close();try directory.publish(temp,to:name)
+            try file.close();try directory.publish(temp,to:name,replacing:replacement)
         } catch SFTPError.cancelled {
             if !closed {try closeTransfer()}
             throw SFTPError.cancelled

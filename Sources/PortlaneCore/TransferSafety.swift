@@ -64,8 +64,27 @@ public final class TransferDirectory {
         guard fd>=0 else {throw SFTPError.protocolError("Cannot create local temporary file safely.")}
         return FileHandle(fileDescriptor:fd,closeOnDealloc:true)
     }
-    public func publish(_ temporary:String,to name:String)throws {
+    public func entry(_ name:String)throws->SFTPEntry? {
+        try Self.validate(name)
+        var info=stat()
+        if fstatat(descriptor,name,&info,AT_SYMLINK_NOFOLLOW) != 0 {
+            if errno == ENOENT {return nil}
+            throw SFTPError.protocolError("Cannot inspect local destination.")
+        }
+        #if canImport(Darwin)
+        let modified=Date(timeIntervalSince1970:Double(info.st_mtimespec.tv_sec)+Double(info.st_mtimespec.tv_nsec)/1e9)
+        #else
+        let modified=Date(timeIntervalSince1970:Double(info.st_mtim.tv_sec)+Double(info.st_mtim.tv_nsec)/1e9)
+        #endif
+        return SFTPEntry(name:name,size:UInt64(max(0,info.st_size)),mode:UInt32(info.st_mode),modified:modified)
+    }
+    public func publish(_ temporary:String,to name:String,replacing expected:SFTPEntry?=nil)throws {
         try Self.validate(temporary);try Self.validate(name)
+        if let expected {
+            guard expected.regular,try entry(name)==expected else {throw SFTPError.destinationExists}
+            guard renameat(descriptor,temporary,descriptor,name)==0 else {throw SFTPError.protocolError("Cannot replace local destination.")}
+            return
+        }
         guard linkat(descriptor,temporary,descriptor,name,0)==0 else {
             if errno == EEXIST { throw SFTPError.destinationExists }
             throw SFTPError.protocolError("Cannot publish download without replacing an existing file.")

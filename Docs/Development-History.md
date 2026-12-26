@@ -434,3 +434,7 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ### v0.3.38 (build 126)
 
 - Explicit verified host-key rotation retires ordinary keys for the affected endpoint across algorithms, preserving aliases and unrelated endpoints. Changed keys require Update & Connect; protected and custom trust sources retain native policy.
+
+## 0.3.40 (build 128)
+
+SFTP transfer conflict choices and staged replacement; remote overwrite requires the OpenSSH atomic rename extension.

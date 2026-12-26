@@ -15,6 +15,18 @@ private final class TransferCancellation {
     func cancel(){lock.lock();value=true;lock.unlock()}
     var cancelled:Bool {lock.lock();defer{lock.unlock()};return value}
 }
+private enum ConflictChoice: Equatable {case overwrite, keepBoth, skip, cancel}
+private final class TransferConflict: Identifiable {
+    let id=UUID(), existing:SFTPEntry, incoming:SFTPEntry, canOverwrite:Bool, multiple:Bool
+    private let lock=NSLock()
+    private var answer:(ConflictChoice,Bool)?
+    init(existing:SFTPEntry,incoming:SFTPEntry,canOverwrite:Bool,multiple:Bool){self.existing=existing;self.incoming=incoming;self.canOverwrite=canOverwrite;self.multiple=multiple}
+    func resolve(_ choice:ConflictChoice,_ all:Bool=false){lock.lock();defer{lock.unlock()};if answer==nil{answer=(choice,all)}}
+    func wait(_ token:TransferCancellation)->(ConflictChoice,Bool){
+        while !token.cancelled {lock.lock();let result=answer;lock.unlock();if let result{return result};Thread.sleep(forTimeInterval:0.05)}
+        return (.cancel,false)
+    }
+}
 struct FileRow: Identifiable, Equatable {
     var name:String; var size:UInt64?; var directory:Bool; var regular:Bool; var symlink:Bool; var modified:Date?; var mode:UInt32?
     var id:String{name}
@@ -65,6 +77,7 @@ final class FileWorkspace: ObservableObject {
     var browserPreferences: FileBrowserPreferences { .init(localPath:localPath,visibility:visibility) }
     var duplicationPreferences: FileBrowserPreferences { .init(localPath:localPath,visibility:visibility,remotePath:connected ? remotePath : nil) }
     private let initialRemotePath: String?
+    @Published fileprivate var conflict:TransferConflict?
     @Published private(set) var busy=false
     @Published private(set) var status="Connecting…"
     @Published private(set) var connectionFailure:String?
@@ -209,7 +222,7 @@ final class FileWorkspace: ObservableObject {
             diagnosticOperation=nil
         }
         monitorSocket?.close();monitorSocket=nil;dismissTransferNotice()
-        generation=UUID();cancellation.cancel();client?.invalidate();broker?.stop();broker=nil
+        conflict?.resolve(.cancel);conflict=nil;generation=UUID();cancellation.cancel();client?.invalidate();broker?.stop();broker=nil
         stderrPipe?.fileHandleForReading.readabilityHandler=nil;stderrPipe=nil
         if let p=process,p.isRunning {
             retiringProcess=p;p.terminate()
@@ -252,7 +265,7 @@ final class FileWorkspace: ObservableObject {
     func cancel(){
         guard transferring else{return}
         guard !cancellation.cancelled else{return}
-        cancellation.cancel();status="Cancelling…"
+        cancellation.cancel();conflict?.resolve(.cancel);conflict=nil;status="Cancelling…"
     }
     private func perform(_ label:String,transfer:Bool=false,notice:SFTPNoticeKind?=nil,_ operation:@escaping(SFTPClient,UUID)throws->Void){
         guard let connection=client,connected,!busy else{return}
@@ -343,13 +356,53 @@ final class FileWorkspace: ObservableObject {
                 let speed=(Double(bytes)+Double(value))/max(0.1,now-start)
                 DispatchQueue.main.async{guard self.generation==current else{return};self.progress=total;self.transferText=name;self.bytesPerSecond=speed}
             }
+            var batchChoice:ConflictChoice?
+            func remoteEntry(_ path:String)throws->SFTPEntry? {
+                do{return try client.stat(path)}catch SFTPError.status(2,_){return nil}
+            }
+            func choose(_ existing:SFTPEntry,_ incoming:SFTPEntry,_ depth:Int)throws->ConflictChoice {
+                let allowed=existing.regular && incoming.regular && (!upload || client.supportsAtomicReplace)
+                if let choice=batchChoice,choice != .overwrite || allowed{return choice}
+                let request=TransferConflict(existing:existing,incoming:incoming,canOverwrite:allowed,multiple:items.count>1 || depth>0)
+                DispatchQueue.main.async{if self.generation==current && !token.cancelled{self.conflict=request}else{request.resolve(.cancel)}}
+                let (choice,all)=request.wait(token)
+                DispatchQueue.main.async{if self.conflict?.id==request.id{self.conflict=nil}}
+                if token.cancelled || choice == .cancel {throw SFTPError.cancelled}
+                if all{batchChoice=choice}
+                return choice
+            }
             func copy(_ parent:TransferDirectory,_ name:String,_ remote:String,_ directory:Bool,_ expected:UInt64?,_ depth:Int)throws{
                 visited += 1;guard visited<=200000 else{throw SFTPError.protocolError("Transfer item count exceeds limit.")};guard depth<64 else{throw SFTPError.protocolError("Folder nesting exceeds limit.")};if token.cancelled{throw SFTPError.cancelled}
+                var destinationName=name, destinationRemote=remote
+                var replacement:SFTPEntry?
+                let incoming:SFTPEntry
+                if upload {guard let entry=try parent.entry(name) else{throw SFTPError.destinationExists};incoming=entry}
+                else{incoming=try client.stat(remote)}
+                let existing=try (upload ? remoteEntry(remote) : parent.entry(name))
+                if let existing {
+                    switch try choose(existing,incoming,depth) {
+                    case .cancel:throw SFTPError.cancelled
+                    case .skip:return
+                    case .overwrite:replacement=existing
+                    case .keepBoth:
+                        let ext=directory ? "" : (name as NSString).pathExtension
+                        let stem=ext.isEmpty ? name : (name as NSString).deletingPathExtension
+                        var found=false
+                        for n in 1...10000 {
+                            let candidate=stem+" (\(n))"+(ext.isEmpty ? "":"."+ext)
+                            let candidateRemote=try SFTPClient.child((remote as NSString).deletingLastPathComponent,candidate)
+                            if try (upload ? remoteEntry(candidateRemote) : parent.entry(candidate)) == nil {
+                                destinationName=candidate;destinationRemote=candidateRemote;found=true;break
+                            }
+                        }
+                        guard found else{throw SFTPError.destinationExists}
+                    }
+                }
                 if directory{
-                    let folder=try parent.child(name,create:!upload)
-                    if upload{try client.mkdir(remote);for item in try folder.entries(){guard !item.symlink,item.regular || item.directory else{throw SFTPError.protocolError("Unsupported file type: \(item.name)")};try copy(folder,item.name,SFTPClient.child(remote,item.name),item.directory,item.size,depth+1)}}
+                    let folder=try parent.child(upload ? name : destinationName,create:!upload)
+                    if upload{try client.mkdir(destinationRemote);for item in try folder.entries(){guard !item.symlink,item.regular || item.directory else{throw SFTPError.protocolError("Unsupported file type: \(item.name)")};try copy(folder,item.name,SFTPClient.child(destinationRemote,item.name),item.directory,item.size,depth+1)}}
                     else{guard try client.stat(remote).directory else{throw SFTPError.protocolError("Remote folder changed or is a symbolic link.")};for item in try client.list(remote){guard !item.symlink,item.regular || item.directory else{throw SFTPError.protocolError("Unsupported file type: \(item.name)")};try copy(folder,item.name,SFTPClient.child(remote,item.name),item.directory,item.size,depth+1)}}
-                }else{var count:UInt64=0;let update:(UInt64)->Void={value in count=value;report(value,expected,name,depth)};if upload{try client.upload(parent,name:name,to:remote,cancel:{token.cancelled},progress:update)}else{guard bytes<=limit else{throw SFTPError.protocolError("Download exceeds configured batch limit.")};try client.download(remote,to:parent,name:name,maxBytes:limit-bytes,expectedSize:expected,cancel:{token.cancelled},progress:update)};bytes += count}
+                }else{var count:UInt64=0;let update:(UInt64)->Void={value in count=value;report(value,expected,name,depth)};if upload{try client.upload(parent,name:name,to:destinationRemote,replacing:replacement,cancel:{token.cancelled},progress:update)}else{guard bytes<=limit else{throw SFTPError.protocolError("Download exceeds configured batch limit.")};try client.download(remote,to:parent,name:destinationName,replacing:replacement,maxBytes:limit-bytes,expectedSize:expected,cancel:{token.cancelled},progress:update)};bytes += count}
             }
             do{for item in items{
                 let root = try externalRoots[item.name].map { try TransferDirectory(root:$0) } ?? localRoot
@@ -421,6 +474,10 @@ struct SFTPWorkspaceView:View {
             if note.object as? FileWorkspace === model { requestTransfer(false) }
         }
         .onChange(of:model.localPath){_,v in localDraft=v}.onChange(of:model.remotePath){_,v in remoteDraft=v}
+        .sheet(item:$model.conflict){request in
+            TransferConflictSheet(request:request).portlaneSheetSurface()
+        }
+        .onDisappear{model.conflict?.resolve(.cancel)}
         .sheet(isPresented:Binding(get:{model.failure != nil},set:{if !$0{model.failure=nil}})){PortlaneNoticeDialog(title: "File Operation", message: model.failure ?? "", close: {model.failure=nil})}
         .sheet(isPresented:Binding(get:{action != nil},set:{if !$0{action=nil}})){operationSheet.portlaneSheetSurface()}
     }
@@ -693,5 +750,33 @@ struct PortlaneFloatingNoticeStyle: ViewModifier {
             .padding(.bottom, WorkspaceToolbarLayout.floatingInset)
             .padding(.top, WorkspaceToolbarLayout.floatingInset)
             .padding(.trailing, WorkspaceToolbarLayout.floatingTrailingInset(scrollbarWidth:scrollbarWidth))
+    }
+}
+
+private struct TransferConflictSheet:View {
+    let request:TransferConflict
+    @State private var all=false
+    private func details(_ entry:SFTPEntry)->String {
+        let size=entry.size.map{ByteCountFormatter.string(fromByteCount:Int64(clamping:$0),countStyle:.file)} ?? "Unknown size"
+        return size+" · "+(entry.modified.map{$0.formatted(date:.abbreviated,time:.shortened)} ?? "Unknown date")
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){
+            PortlanePopupHeader("File Already Exists")
+            Text("A destination named \(request.existing.name) already exists.").fixedSize(horizontal:false,vertical:true)
+            Text("Existing: "+details(request.existing)).font(.callout)
+            Text("Incoming: "+details(request.incoming)).font(.callout)
+            if !request.canOverwrite {Text("Safe overwrite is unavailable for this destination. Choose Keep Both or Skip.").font(.callout)}
+            if request.multiple {Toggle("Apply to all remaining conflicts",isOn:$all)}
+            PortlaneSurfaceDivider()
+            HStack {
+                Button("Cancel"){request.resolve(.cancel)}.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Skip"){request.resolve(.skip,all)}
+                Button("Keep Both"){request.resolve(.keepBoth,all)}
+                Button("Overwrite",role:.destructive){request.resolve(.overwrite,all)}.disabled(!request.canOverwrite)
+            }
+        }.padding(PortlanePopupDesign.padding).frame(width:480).buttonStyle(PortlaneButtonStyle(height:34))
+        .interactiveDismissDisabled().onDisappear{request.resolve(.cancel)}
     }
 }
