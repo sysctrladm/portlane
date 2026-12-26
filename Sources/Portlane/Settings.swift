@@ -8,6 +8,8 @@ struct HostEditor: View {
     @State var host: PortlaneCore.Host
     @State private var portText: String
     let original: PortlaneCore.Host
+    let duplicateSource: PortlaneCore.Host?
+    let invalidLegacyIdentity: Bool
     @State private var folders: [String]
     let createFolder: (String) throws -> Void
     @State private var creatingFolder = false
@@ -19,10 +21,14 @@ struct HostEditor: View {
     @State private var remember = false
     @State private var hadPassword = false
     @State private var message: String?
-    init(host: PortlaneCore.Host, folders: [String], createFolder: @escaping (String) throws -> Void, save: @escaping (PortlaneCore.Host) throws -> Void, connect: @escaping (PortlaneCore.Host) -> Void) {
-        original = host; _folders = State(initialValue: folders); self.createFolder = createFolder; self.save = save; self.connect = connect
+    init(host: PortlaneCore.Host, duplicateSource: PortlaneCore.Host? = nil, folders: [String], createFolder: @escaping (String) throws -> Void, save: @escaping (PortlaneCore.Host) throws -> Void, connect: @escaping (PortlaneCore.Host) -> Void) {
+        original = host; self.duplicateSource = duplicateSource; _folders = State(initialValue: folders); self.createFolder = createFolder; self.save = save; self.connect = connect
         var draft = host
         if draft.authentication == nil { draft.authentication = draft.authMode }
+        let invalid = draft.serial == nil && !draft.identityFile.isEmpty && (draft.authMode == .automatic || draft.authMode == .key) && (try? SSHKeyFiles.validateReadable(draft.identityFile)) == nil
+        invalidLegacyIdentity = invalid
+        if invalid { draft.identityFile = "" }
+        if draft.authMode == .automatic && !draft.identityFile.isEmpty { draft.authentication = .key }
         _host = State(initialValue:draft)
         _portText = State(initialValue: String(draft.port))
     }
@@ -35,7 +41,7 @@ struct HostEditor: View {
         Binding(get:{host.serial ?? SerialDevices.defaults()},set:{host.serial=$0})
     }
     private var auth: Binding<Authentication> { Binding(get:{host.authMode},set:{host.authentication=$0}) }
-    private var eligible: Bool { host.authMode == .password && !host.username.trimmingCharacters(in:.whitespaces).isEmpty && host.jumpHost.isEmpty }
+    private var eligible: Bool { [.password, .automatic].contains(host.authMode) && !host.username.trimmingCharacters(in:.whitespaces).isEmpty && host.jumpHost.isEmpty }
     private func hasMatchingCredential(_ candidate: PortlaneCore.Host) -> Bool {
         hadPassword && original.credentialAccount == candidate.credentialAccount
     }
@@ -76,7 +82,7 @@ struct HostEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PortlanePopupHeader(original.name.isEmpty ? (host.serial == nil ? "New SSH Host" : "New Serial Connection") : (host.serial == nil ? "Edit SSH Host" : "Edit Serial Connection"))
+            PortlanePopupHeader(duplicateSource != nil ? (host.serial == nil ? "Duplicate SSH Host" : "Duplicate Serial Connection") : original.name.isEmpty ? (host.serial == nil ? "New SSH Host" : "New Serial Connection") : (host.serial == nil ? "Edit SSH Host" : "Edit Serial Connection"))
                 .padding(.horizontal, PortlanePopupDesign.padding).padding(.top, PortlanePopupDesign.padding).padding(.bottom, 14)
             ScrollView {
                 editorContent.padding(.horizontal, PortlanePopupDesign.padding).padding(.bottom, 12)
@@ -166,11 +172,17 @@ struct HostEditor: View {
             FormRow("Method") {
                 FormChoice<Authentication>(title: "Authentication Method", selection: auth, options: authenticationOptions)
             }
-            if host.authMode == .password {
+            if invalidLegacyIdentity {
+                Text("An invalid identity file reference was hidden. Choose the correct authentication method and re-enter your credential if needed.").font(.caption).foregroundStyle(.secondary)
+            }
+            if host.authMode == .password || host.authMode == .automatic {
                 passwordFields
+                if host.authMode == .automatic {
+                    Text("Use SSH configuration, available keys and agent identities, with password fallback when permitted. Saved passwords require direct standard-trust connections.").font(.caption).foregroundStyle(.secondary)
+                }
             } else if host.authMode == .defaultKey {
                 Text(SSHKeyFiles.configuredDefault().isEmpty ? "Choose a default key in Settings → SSH Keys." : SSHKeyFiles.configuredDefault()).font(.caption).foregroundStyle(.secondary)
-            } else if host.authMode == .key || host.authMode == .automatic {
+            } else if host.authMode == .key {
                 identityFields
             } else {
                 Text("Use identities from the system SSH agent. The agent must already be available to Portlane.")
@@ -186,7 +198,7 @@ struct HostEditor: View {
                     .portlaneField().accessibilityLabel("Password")
             }
             Toggle("Save Password In Local Vault", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
-            Text(eligible ? "Saving this host replaces its stored password immediately. Passwords entered during connection are saved only after successful authentication. Turn saving off for keyboard-interactive or MFA connections. Test Connection does not save passwords." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
+            Text(eligible ? "Saving this host replaces its stored password immediately. Automatic mode saves passwords entered here only; Password mode can also save after successful authentication. Turn saving off for keyboard-interactive or MFA connections. Test Connection does not save passwords." : "Automatic password entry requires a username and a direct connection. For jump hosts, enter passwords interactively.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -203,7 +215,7 @@ struct HostEditor: View {
                     FormBrowseButton(title: "Choose Private Key File", symbol: .file, action: chooseKey)
                 }
             }
-            Text("OpenSSH prompts for key passphrases. Automatic mode also uses your SSH configuration.")
+            Text("OpenSSH prompts for key passphrases.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -271,7 +283,8 @@ struct HostEditor: View {
             try h.validate();return h
         }
         var h = try HostDraftValidation.normalized(host, portText: portText, forTest: forTest)
-        if h.authMode == .defaultKey { h.identityFile = "" }
+        if h.authMode != .key { h.identityFile = "" }
+        if h.authMode == .key { try SSHKeyFiles.validateReadable(h.identityFile) }
         if forTest { try SSHKeyFiles.validateSelection(h, defaultKeyFile: SSHKeyFiles.configuredDefault()) }
         return h
     }
@@ -281,7 +294,7 @@ struct HostEditor: View {
             message = nil
             let h = try normalized(forTest: true)
             if let p=h.serial { connectionTest.startSerial(p);return }
-            let temporary = h.authMode == .password && !password.isEmpty ? password : nil
+            let temporary = h.passwordPrompt != nil && !password.isEmpty ? password : nil
             connectionTest.start(host: h, password: temporary, useSaved: remember && hasMatchingCredential(h))
         } catch { connectionTest.fail(error.localizedDescription) }
     }
@@ -290,12 +303,19 @@ struct HostEditor: View {
         do {
             var h = try normalized()
             h.rememberPassword=h.passwordPrompt != nil && remember
-            let savePassword = h.rememberPassword == true && !password.isEmpty
-            if savePassword && !PendingHostPasswords.valid(password) {throw HostError.invalid("Passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.")}
-            let retire = !original.name.isEmpty && original.serial == nil && (original.credentialAccount != h.credentialAccount || h.rememberPassword == false)
+            var candidate = password
+            if candidate.isEmpty, h.rememberPassword == true, let source = duplicateSource,
+               source.fingerprint == h.fingerprint, source.passwordPrompt != nil, source.rememberPassword != false,
+               Credentials.mayHaveCredential(source) {
+                guard try LocalVault.shared.ensureUnlocked(createIfMissing:false) else { throw VaultUnlockError.cancelled }
+                candidate = try LocalVault.shared.password(source.credentialAccount) ?? ""
+            }
+            let savePassword = h.rememberPassword == true && !candidate.isEmpty
+            if savePassword && !PendingHostPasswords.valid(candidate) {throw HostError.invalid("Passwords must be at most 4096 UTF-8 bytes without line breaks or NUL.")}
+            let retire = duplicateSource == nil && !original.name.isEmpty && original.serial == nil && (original.credentialAccount != h.credentialAccount || h.rememberPassword == false)
             try save(h)
             if retire {do{try Credentials.remove(original)}catch{message="Host saved, but obsolete vault credential cleanup failed. \(error.localizedDescription)";return}}
-            if savePassword {try Credentials.saveExplicitPassword(password,for:h)}
+            if savePassword {try Credentials.saveExplicitPassword(candidate,for:h)}
             password=""
             if andConnect { connect(h) }
             dismiss()

@@ -42,7 +42,7 @@ public struct Host: Codable, Identifiable, Equatable {
     // Bound to the actual endpoint as well as the stable local host ID. Not a secret.
     public var credentialAccount: String { "\(id.uuidString)|\(fingerprint)" }
     public var passwordPrompt: String? {
-        guard serial == nil, !username.isEmpty, jumpHost.isEmpty, authMode == .password else { return nil }
+        guard serial == nil, !username.isEmpty, jumpHost.isEmpty, [.password, .automatic].contains(authMode) else { return nil }
         return "\(username)@\(address)'s password:"
     }
     public func arguments(sftp: Bool = false, savedPassword: Bool = false, test: Bool = false, allowAgentForwarding: Bool = false, allowX11Forwarding: Bool = false, allowConfiguredForwarding: Bool = false, defaultKeyFile: String = "") throws -> [String] {
@@ -59,9 +59,9 @@ public struct Host: Codable, Identifiable, Equatable {
             }
         } else if authMode == .agent {
             result += ["-o", "PreferredAuthentications=publickey", "-o", "IdentitiesOnly=no"]
-        } else if authMode == .defaultKey || !identityFile.isEmpty {
+        } else if authMode == .defaultKey || authMode == .key || (authMode == .automatic && !identityFile.isEmpty) {
             let path = authMode == .defaultKey ? defaultKeyFile : identityFile
-            if authMode == .defaultKey { try SSHKeyFiles.validateReadable(path) }
+            if authMode != .key { try SSHKeyFiles.validateReadable(path) }
             result += ["-i", (path as NSString).expandingTildeInPath]
             if authMode == .key || authMode == .defaultKey { result += ["-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey"] }
         }

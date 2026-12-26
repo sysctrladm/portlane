@@ -33,10 +33,11 @@ final class HostConnectionTest: ObservableObject {
         reset()
         let current=ProbeJob();job=current;result = .testing
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let standard=useSaved && password == nil && Credentials.standardDirectTrust(host)
+            let standard=(useSaved || password != nil) && Credentials.standardDirectTrust(host)
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.job === current else{return}
                 do {
+                    if host.authMode == .automatic && password != nil && !standard { throw HostError.invalid("Automatic saved password entry requires standard direct SSH trust.") }
                     let secret=try password ?? (useSaved && host.passwordPrompt != nil ? Credentials.password(for:host,standardTrust:standard):nil)
                     guard self.job === current else{return}
                     guard let helper=Bundle.main.executableURL?.path else {throw HostError.invalid("Missing SSH authentication helper.")}

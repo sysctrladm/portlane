@@ -12,6 +12,19 @@ final class SSHKeyFilesTests: XCTestCase {
         }
     }
 
+    func testAutomaticPasswordPreservesNegotiation() throws {
+        var host = Host(name: "Server", address: "example.org", username: "root", authentication: .automatic)
+        XCTAssertNotNil(host.passwordPrompt)
+        let args = try host.arguments(savedPassword: true)
+        XCTAssertFalse(args.contains("PubkeyAuthentication=no"))
+        XCTAssertFalse(args.contains("/dev/null"))
+        XCTAssertFalse(args.contains("PreferredAuthentications=password"))
+        host.identityFile = "invalid-reference"
+        XCTAssertThrowsError(try host.arguments())
+        host.jumpHost = "bastion"
+        XCTAssertNil(host.passwordPrompt)
+    }
+
     func testInheritanceAndOverride() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

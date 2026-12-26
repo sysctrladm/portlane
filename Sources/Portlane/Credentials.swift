@@ -64,6 +64,10 @@ enum Credentials {
         let draft = useSaved ? stagedPassword : nil
         let secret=try draft ?? (useSaved ? LocalVault.shared.password(account):nil)
         Diagnostics.shared.record(secret == nil ? .credentialMissing:.credentialFound,.debug,sessionID:sessionID)
+        if host.authMode == .automatic {
+            // Preserve native negotiation; never install the password-only success hook.
+            return try secret.map { try PasswordBroker(password:$0,expected:expected) }
+        }
         return try PasswordBroker(password:secret,expected:expected,saveInitial:draft != nil,onAuthenticated:{candidate in
             DispatchQueue.main.async {
                 guard accounts.contains(account),LocalVault.shared.epoch==epoch,revisions[account]==revision else{return}

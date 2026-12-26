@@ -330,7 +330,13 @@ final class AppState: ObservableObject {
     private func serialInUse(_ device:String, excluding:UUID?=nil)->Bool {
         (panes.flatMap(\.sessions)+Array(retiringSerial.values)).contains { $0.id != excluding && $0.host?.serial?.device == device && (!$0.ended || $0.serialStopping) }
     }
-    @Published var editing: PortlaneCore.Host?
+    @Published var editing: PortlaneCore.Host? { didSet { if editing?.id != duplicateDraftID { duplicateSource = nil; duplicateDraftID = nil } } }
+    var duplicateSource: PortlaneCore.Host?
+    var duplicateDraftID: UUID?
+    func duplicateHost(_ source: PortlaneCore.Host) {
+        var draft = source; draft.id = UUID(); draft.name += " Copy"
+        duplicateSource = source; duplicateDraftID = draft.id; editing = draft
+    }
     @Published var newFolder = false
     @Published var newSnippet = false
     @Published var composerOpen = false

@@ -438,3 +438,8 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 ## 0.3.40 (build 128)
 
 SFTP transfer conflict choices and staged replacement; remote overwrite requires the OpenSSH atomic rename extension.
+
+## 0.3.42 (build 130)
+
+- Separate Automatic password input from identity file references; preserve native negotiation and copy eligible duplicate credentials into independent vault records.
+- Hide invalid legacy identity references in the editor; require explicit correction rather than interpreting them as passwords.
