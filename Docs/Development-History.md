@@ -430,3 +430,7 @@ Improve both Portlane ANSI palettes to at least 4.5:1 foreground contrast on the
 - Route SSH authentication and host-key prompts through a private token-authenticated local socket to native workspace sheets. Cancel on vault lock, SSH parent exit or timeout; no standalone helper popup.
 - Explicit host-editor password saves replace the encrypted vault record immediately. Interactive password candidates still require successful authentication.
 - Native macOS build and interactive acceptance required.
+
+### v0.3.38 (build 126)
+
+- Explicit verified host-key rotation retires ordinary keys for the affected endpoint across algorithms, preserving aliases and unrelated endpoints. Changed keys require Update & Connect; protected and custom trust sources retain native policy.

@@ -142,14 +142,14 @@ enum HostKeyVerification {
             let aliases=TrustedHosts.entries(original).filter{!ids.contains($0.line) && $0.key==key && $0.type==type}.prefix(50).map{$0.hosts.hasPrefix("|1|") ? "Hashed Host — Line \($0.line)":$0.hosts}
             if !previous.isEmpty {record(.sshHostKeyChanged,.warning)}
             let decision=HostKeyDialog.request(endpoint:endpoint,type:type,fingerprint:fp,previous:previous,aliases:aliases)
-            guard decision != .reject else {record(.sshHostKeyRejected,.warning);return 1}
+            guard decision != .reject, previous.isEmpty || decision == .accept else {record(.sshHostKeyRejected,.warning);return 1}
             // Recheck the source after the user reviewed it, even for temporary trust.
             guard try read(userFile)==original else{return 1}
             for (file,text) in secondary {guard try read(file)==text else{return 1}}
             if decision == .accept {
                 let shouldHash = args[5] == "hash" || records.contains(where:{$0.hosts.hasPrefix("|1|")})
                 let storedName = shouldHash ? try hashedName(endpoint) : endpoint
-                try save(TrustedHosts.replacing(original,endpoint:endpoint,matches:ids,type:type,key:key,storedName:storedName),expected:original)
+                try save(TrustedHosts.replacing(original,endpoint:endpoint,matches:ids,type:type,key:key,storedName:storedName,retireAllAlgorithms: !previous.isEmpty),expected:original)
             }
             FileHandle.standardOutput.write(Data("\(endpoint) \(type) \(key)\n".utf8))
             return 0
@@ -191,9 +191,9 @@ private struct HostKeyDecisionView:View {
             Button("Copy Fingerprint"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(fingerprint,forType:.string)}
             if !aliases.isEmpty {DisclosureGroup("Other Addresses With This Key"){ScrollView{Text(aliases.joined(separator:"\n")).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:80)}}
             Toggle("I Have Verified the New Fingerprint",isOn:$verified).toggleStyle(PortlaneCheckboxStyle())
-            Text("Accept Once trusts this key only during this connection. Accept saves the verified key.").font(.caption).foregroundStyle(.secondary)
+            Text(previous.isEmpty ? "Accept Once trusts this key only during this connection. Accept saves the verified key." : "Update & Connect replaces the previous trusted keys for this address and port. Verify the new fingerprint with your server administrator first.").font(.caption).foregroundStyle(.secondary)
             PortlaneSurfaceDivider()
-            PortlaneDialogActions(confirmTitle: previous.isEmpty ? "Accept" : "Accept New Key", cancelTitle: "Reject", enabled: verified, defaultAction: false, cancelIsDefault: true, alternateTitle: "Accept Once", alternateEnabled: verified, alternate: { complete(.once) }, cancel: { complete(.reject) }, confirm: { if verified { complete(.accept) } })
+            PortlaneDialogActions(confirmTitle: previous.isEmpty ? "Accept" : "Update & Connect", cancelTitle: "Cancel", enabled: verified, defaultAction: false, cancelIsDefault: true, alternateTitle: previous.isEmpty ? "Accept Once" : nil, alternateEnabled: verified, alternate: { complete(.once) }, cancel: { complete(.reject) }, confirm: { if verified { complete(.accept) } })
         }.buttonStyle(PortlaneButtonStyle(height:34)).padding(PortlanePopupDesign.padding).frame(width:550).fixedSize(horizontal:false,vertical:true).portlaneWindowSurface().onExitCommand{complete(.reject)}
     }
 }

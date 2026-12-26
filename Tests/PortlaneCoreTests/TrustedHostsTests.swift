@@ -38,6 +38,15 @@ final class TrustedHostsTests:XCTestCase {
         let output=try TrustedHosts.replacing(input,endpoint:"[server]:2222",matches:[2,3],type:"ssh-ed25519",key:key(3))
         XCTAssertEqual(output,"server ssh-ed25519 \(key(1))\n[server]:2222 ssh-rsa other\n[server]:2222 ssh-ed25519 \(key(3))\n")
     }
+    func testRotationRetiresAllAlgorithmsOnlyForEndpoint() throws {
+        let input="server,alias ssh-rsa oldRSA comment\nserver ssh-ed25519 \(key(1))\n[server]:2222 ssh-ed25519 \(key(2))\nother ssh-rsa otherRSA\n"
+        let output=try TrustedHosts.replacing(input,endpoint:"server",matches:[1,2],type:"ssh-ed25519",key:key(3),retireAllAlgorithms:true)
+        XCTAssertEqual(output,"alias ssh-rsa oldRSA comment\n[server]:2222 ssh-ed25519 \(key(2))\nother ssh-rsa otherRSA\nserver ssh-ed25519 \(key(3))\n")
+    }
+    func testRotationRejectsProtectedOtherAlgorithm() throws {
+        let input="@revoked server ssh-rsa oldRSA\nserver ssh-ed25519 \(key(1))\n"
+        XCTAssertThrowsError(try TrustedHosts.replacing(input,endpoint:"server",matches:[1,2],type:"ssh-ed25519",key:key(3),retireAllAlgorithms:true))
+    }
     func testMatchingLinesAndStaleEntry()throws {
         XCTAssertEqual(TrustedHosts.matchingLines("# Host server found: line 70\nkey\n# Host server found: line 71\nkey\n"),[70,71])
         let entry=try XCTUnwrap(TrustedHosts.entries("server ssh-ed25519 \(key(1))").first)

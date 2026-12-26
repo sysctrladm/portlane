@@ -37,12 +37,12 @@ public enum TrustedHosts {
             return Int(line[range.upperBound...].prefix(while: { $0.isASCII && $0.isNumber }))
         })
     }
-    public static func replacing(_ text: String, endpoint: String, matches: Set<Int>, type: String, key: String, storedName: String? = nil) throws -> String {
+    public static func replacing(_ text: String, endpoint: String, matches: Set<Int>, type: String, key: String, storedName: String? = nil, retireAllAlgorithms: Bool = false) throws -> String {
         let name = storedName ?? endpoint
         guard name == endpoint || name.range(of: #"\A\|1\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+\z"#,options:.regularExpression) != nil else { throw HostError.invalid("Invalid stored host name.") }
         guard validEndpoint(endpoint), validKey(type:type,key:key) else { throw HostError.invalid("Invalid server key.") }
         var lines = text.components(separatedBy:"\n")
-        for entry in entries(text).filter({ matches.contains($0.line) && $0.type == type }).reversed() {
+        for entry in entries(text).filter({ matches.contains($0.line) && (retireAllAlgorithms || $0.type == type) }).reversed() {
             guard entry.editable else { throw HostError.invalid("Protected trust entry. Use OpenSSH administration tools.") }
             if entry.hosts.hasPrefix("|1|") && !entry.hosts.contains(",") { lines.remove(at:entry.line-1); continue }
             let names = entry.hosts.components(separatedBy:",")
