@@ -9,6 +9,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     private var exitConfirmation = ExitConfirmationGate()
     private var lockObserver: NSObjectProtocol?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        SoftwareUpdates.shared.startup()
         lockObserver = NotificationCenter.default.addObserver(forName: LocalVault.didLock, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.state?.clearComposerDrafts()
@@ -123,6 +124,7 @@ struct PortlaneApp:App {
             .defaultSize(width: WorkspaceWindowLayout.savedSize().width, height: WorkspaceWindowLayout.savedSize().height)
             .commands {
                 CommandGroup(replacing: .appSettings) {
+                    Button("Check for Updates…") { SoftwareUpdates.shared.check() }
                     Button("Settings") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings)).disabled(!vault.unlocked)
                     Button("Lock Credential Vault") {vault.lock()}.keyboardShortcut(shortcut(.lockVault)).disabled(!vault.unlocked)
                 }

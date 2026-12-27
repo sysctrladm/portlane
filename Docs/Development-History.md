@@ -443,3 +443,6 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 
 - Separate Automatic password input from identity file references; preserve native negotiation and copy eligible duplicate credentials into independent vault records.
 - Hide invalid legacy identity references in the editor; require explicit correction rather than interpreting them as passwords.
+
+## 0.3.44 (build 132)
+- Add startup-only automatic and manual stable GitHub release checks, update preferences, release notes, skip and official DMG download links. No automatic installation or periodic timer.

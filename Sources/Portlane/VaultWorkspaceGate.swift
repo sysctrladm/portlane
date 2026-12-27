@@ -4,6 +4,7 @@ import PortlaneCore
 
 @MainActor struct VaultWorkspaceGate: View {
     @ObservedObject var state: AppState
+    @ObservedObject private var updates = SoftwareUpdates.shared
     @ObservedObject private var vault = LocalVault.shared
     @AppStorage(InterfaceThemePreference.key) private var light = InterfaceThemePreference.defaultLight
     @Environment(\.pixelLength) private var pixelLength
@@ -20,6 +21,8 @@ import PortlaneCore
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .overlay(alignment: .bottomTrailing) { if vault.unlocked { UpdateNoticeView() } }
+        .sheet(isPresented: $updates.details) { UpdateDetailsView() }
         .preferredColorScheme(light ? .light : .dark)
     }
 }
