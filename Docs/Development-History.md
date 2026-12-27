@@ -446,3 +446,6 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 
 ## 0.3.44 (build 132)
 - Add startup-only automatic and manual stable GitHub release checks, update preferences, release notes, skip and official DMG download links. No automatic installation or periodic timer.
+
+## 0.3.46 (build 134)
+- Move update controls into About, restore Settings navigation, and remove the menu ellipsis. Startup-only checking and preferences remain unchanged.

@@ -61,8 +61,7 @@ import PortlaneCore
     @AppStorage(SoftwareUpdates.automaticKey) private var automatic = true
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Portlane \(updates.installed) (\(updates.build))").font(.headline)
-            PortlaneSurfaceDivider()
+            Text("Software Update").font(.headline)
             Toggle("Automatically check for updates", isOn: $automatic)
             Text("Check for new versions when Portlane launches.").font(.caption).foregroundStyle(.secondary)
             PortlaneSurfaceDivider()

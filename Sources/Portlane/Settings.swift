@@ -352,7 +352,7 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("SSH Keys",.lock),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("Updates",.info),("About",.info)]
+    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("SSH Keys",.lock),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
         VStack(spacing: 0) {
             Text("Settings")
@@ -363,7 +363,7 @@ struct SettingsView: View {
                 .frame(height: SettingsWindowLayout.headerHeight)
             PortlaneSurfaceDivider()
             HStack(spacing: 0) {
-                ScrollView { VStack(alignment: .leading, spacing: SettingsWindowLayout.navigationRowGap) {
+                VStack(alignment: .leading, spacing: SettingsWindowLayout.navigationRowGap) {
                     ForEach(sections, id: \.0) { item in
                         Button { section = item.0 } label: {
                             HStack(spacing: WorkspaceToolbarLayout.labelGap) {
@@ -379,7 +379,7 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(SettingsWindowLayout.navigationInset) }.frame(width: 205).frame(maxHeight: .infinity, alignment: .topLeading)
+                .padding(SettingsWindowLayout.navigationInset).frame(width: 205).frame(maxHeight: .infinity, alignment: .topLeading)
                 .background(Color.primary.opacity(0.035))
                 PortlaneSurfaceDivider(vertical: true)
                 ScrollView {
@@ -529,8 +529,6 @@ struct SettingsView: View {
             Text(format == .json ? "JSON preserves folders and SSH/serial profiles. Passwords and private key contents are excluded." : format == .ssh ? "OpenSSH exports SSH hosts only; serial profiles are omitted." : "CSV includes serial profiles. Empty folders and some metadata may be lost. No passwords or private key contents are exported.").font(.caption).foregroundStyle(.secondary)
         case "Keyboard Shortcuts":
             ShortcutSettingsView()
-        case "Updates":
-            UpdatesSettingsView()
         case "About":
             PortlaneAboutCard()
         default:
@@ -611,6 +609,9 @@ private struct PortlaneAboutCard: View {
                     .help("Open rootprompt.ir")
             }
             .padding(.vertical, 16)
+            PortlaneSurfaceDivider()
+            UpdatesSettingsView()
+                .padding(.vertical, 16)
             PortlaneSurfaceDivider()
             VStack(spacing: 12) {
                 Text("No telemetry. Saved passwords are protected by the encrypted credential vault.")
