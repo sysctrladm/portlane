@@ -64,7 +64,6 @@ import PortlaneCore
             Text("Software Update").font(.headline)
             Toggle("Automatically check for updates", isOn: $automatic).toggleStyle(PortlaneCheckboxStyle())
             Text("Check for new versions when Portlane launches.").font(.caption).foregroundStyle(.secondary)
-            PortlaneSurfaceDivider()
             HStack {
                 VStack(alignment: .leading) {
                     Text("Installed version: \(updates.installed)")
@@ -76,7 +75,7 @@ import PortlaneCore
             }
             Text(updates.status).foregroundStyle(.secondary)
             if let release = updates.release {
-                if let url = release.changelogURL(installed: updates.installed) { Link("View Changelog", destination: url) }
+                if let url = release.releaseNotesURL { Link("View Release Notes", destination: url) }
                 HStack { Button("Skip Version") { updates.skip() }; Button("Download Update") { updates.download() }.portlanePrimaryAction() }
             }
         }
@@ -87,37 +86,32 @@ import PortlaneCore
 @MainActor struct UpdateDetailsView: View {
     @ObservedObject private var updates = SoftwareUpdates.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            Text("Software Update").font(.title2.weight(.semibold))
-            Text(updates.status)
+        VStack(alignment: .leading, spacing: 12) {
+            PortlanePopupHeader(updates.release == nil ? "Software Update" : "Update Available")
             if let release = updates.release {
-                HStack(alignment: .top, spacing: 32) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Installed version").font(.caption).foregroundStyle(.secondary)
-                        Text(updates.installed).font(.headline)
-                        Text("Build \(updates.build)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Available version").font(.caption).foregroundStyle(.secondary)
-                        Text(release.tag_name).font(.headline)
-                    }
-                    Spacer()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Portlane \(release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name) is now available.").font(.headline)
+                    Text("You're currently using version \(updates.installed).").foregroundStyle(.secondary)
                 }
                 PortlaneSurfaceDivider()
                 Text("What's New").font(.headline)
-                if let url = release.changelogURL(installed: updates.installed) { Link("View Changelog", destination: url) }
-            }
-            PortlaneSurfaceDivider()
-            HStack {
-                Spacer()
-                if updates.release != nil {
+                if let url = release.releaseNotesURL {
+                    Link(destination: url) { Text("View Release Notes").underline().foregroundStyle(.primary) }
+                        .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button("Later") { updates.later() }.keyboardShortcut(.cancelAction)
                     Button("Skip Version") { updates.skip() }
-                    Button("Later") { updates.later() }
-                    Button("Download Update") { updates.download(); updates.later() }.portlanePrimaryAction()
-                } else { Button("Done") { updates.later() }.portlanePrimaryAction() }
+                    Button("Download") { updates.download(); updates.later() }.portlanePrimaryAction()
+                }
+            } else {
+                Text(updates.status)
+                HStack { Spacer(); Button("Done") { updates.later() }.portlanePrimaryAction() }
             }
-        }.padding(PortlanePopupDesign.padding).frame(width: 480)
-            .buttonStyle(PortlaneButtonStyle(height: 34)).portlaneWindowSurface()
+        }.padding(20).frame(width: 424, height: updates.release == nil ? nil : 271)
+            .buttonStyle(PortlaneButtonStyle(height: 35)).portlaneWindowSurface()
     }
 }
 

@@ -36,7 +36,6 @@ struct ShortcutSettingsView: View {
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(ShortcutAction.allCases) { action in
                 shortcutRow(action)
-                PortlaneSurfaceDivider()
             }
             HStack {
                 Text("\(preferences.customizedCount) Customized Shortcuts")

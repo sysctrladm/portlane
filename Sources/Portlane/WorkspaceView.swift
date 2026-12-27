@@ -97,15 +97,18 @@ struct WorkspaceView: View {
                     Rectangle().fill(c.border).frame(width:1).overlay { Color.clear.frame(width:7).contentShape(Rectangle()).gesture(DragGesture(coordinateSpace:.global).onChanged { v in if resizeStart == nil { resizeStart = sidebarWidth }; sidebarWidth = min(420,max(175,(resizeStart ?? sidebarWidth)+Double(v.translation.width))) }.onEnded{_ in resizeStart=nil}) }.zIndex(2)
                 }
                 VStack(spacing:0) {
-                    if state.panes.count == 2 {
-                        if state.vertical { HSplitView { pane(state.panes[0]).frame(minWidth:210); pane(state.panes[1]).frame(minWidth:210) } }
-                        else { VSplitView { pane(state.panes[0]).frame(minHeight:140); pane(state.panes[1]).frame(minHeight:140) } }
-                    } else if let p = state.panes.first { pane(p) }
-                    if state.selectedSession?.isSFTP != true { composerView }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                    .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                    Group {
+                        if state.panes.count == 2 {
+                            if state.vertical { HSplitView { pane(state.panes[0]).frame(minWidth:210); pane(state.panes[1]).frame(minWidth:210) } }
+                            else { VSplitView { pane(state.panes[0]).frame(minHeight:140); pane(state.panes[1]).frame(minHeight:140) } }
+                        } else if let p = state.panes.first { pane(p) }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomTrailing) {
                         if updates.notice, updates.release != nil { UpdateNoticeView(c: c) }
                     }
+                    if state.selectedSession?.isSFTP != true { composerView }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             HStack(spacing:0) {
                 HStack(spacing:0) {

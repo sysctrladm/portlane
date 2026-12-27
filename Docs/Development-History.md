@@ -455,3 +455,7 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 
 ## 0.3.50 (build 138)
 - Move Software Update settings into General and restore the informational About card. Preserve startup-only checking, preferences and update notifications.
+
+## 0.3.52 (build 140)
+- Float update notices over the pane group without reserving space or modifying Composer layout.
+- Match the compact update dialog reference and link to release notes. Remove intra-section Settings dividers while preserving major section boundaries.

@@ -37,7 +37,6 @@ struct SSHKeyPreferences: View {
                     if path == defaultPath { Text("Default").font(.caption).foregroundStyle(.secondary) }
                     Button("Remove") { remove(path) }.help("Remove reference only; the original file is not deleted.")
                 }
-                PortlaneSurfaceDivider()
             }
             Text("Only local file paths are saved. Private keys stay in their original location. OpenSSH prompts for encrypted key passphrases.").font(.caption).foregroundStyle(.secondary)
             if let message { Text(message).font(.caption).foregroundStyle(.red) }

@@ -602,7 +602,6 @@ private struct PortlaneAboutCard: View {
                 Text("Mohammad Naeim")
             }
             .padding(.vertical, 16)
-            PortlaneSurfaceDivider()
             HStack(spacing: 12) {
                 Text("Website").foregroundStyle(.secondary)
                 Spacer(minLength: 12)

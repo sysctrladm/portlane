@@ -319,7 +319,6 @@ struct DiagnosticsPreferences: View {
                     .padding(.leading, FormMetrics.checkboxSize + FormMetrics.checkboxSpacing)
                     .accessibilityHidden(true)
             }
-            PortlaneSurfaceDivider()
             Toggle("Enable Debug Logging", isOn: Binding(get: { level >= LogLevel.debug.rawValue }, set: { level = $0 ? LogLevel.debug.rawValue : LogLevel.info.rawValue })).toggleStyle(PortlaneCheckboxStyle()).disabled(!enabled)
             Toggle("Detect Performance Issues", isOn: $performance).toggleStyle(PortlaneCheckboxStyle()).disabled(!enabled)
             Toggle("Detect Unexpected Termination", isOn: $termination).toggleStyle(PortlaneCheckboxStyle()).disabled(!enabled).onChange(of:termination) { _,_ in Diagnostics.shared.updateDetectionPolicy() }
@@ -328,7 +327,6 @@ struct DiagnosticsPreferences: View {
                 FormChoice(title: "Log Level", selection: $level, options: LogLevel.allCases.map { ($0.rawValue, $0.title) })
                     .frame(width: 180).disabled(!enabled)
             }
-            PortlaneSurfaceDivider()
             HStack {
                 Text("Keep Logs For"); Spacer()
                 FormChoice(title: "Keep Logs For", selection: $retention, options: DiagnosticRetention.choices.map { ($0, $0 == 1 ? "1 Day" : "\($0) Days") })
@@ -353,12 +351,10 @@ struct DiagnosticsPreferences: View {
                     }
                 }
             }
-            PortlaneSurfaceDivider()
             HStack {
                 Text("Log Storage"); Spacer()
                 Text("\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) / 50 MB").monospacedDigit()
             }.font(.caption).foregroundStyle(.secondary)
-            PortlaneSurfaceDivider()
             HStack {
                 Button("Clear Logs") { clearing = true }.foregroundStyle(Color.red).disabled(busy || (bytes == 0 && !failed))
                 Spacer()

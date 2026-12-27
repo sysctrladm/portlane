@@ -12,6 +12,7 @@ final class SoftwareUpdateTests: XCTestCase {
         {"tag_name":"v0.3.44","body":"Notes","draft":false,"prerelease":false,"assets":[{"name":"Portlane-Universal.dmg","state":"uploaded","size":42}]}
         """
         func decode(_ text: String) throws -> SoftwareRelease { try JSONDecoder().decode(SoftwareRelease.self, from: Data(text.utf8)) }
+        XCTAssertEqual(try decode(json).releaseNotesURL?.absoluteString, "https://github.com/sysctrladm/portlane/releases/tag/v0.3.44")
         XCTAssertEqual(try decode(json).changelogURL(installed: "0.3.42")?.absoluteString, "https://github.com/sysctrladm/portlane/compare/v0.3.42...v0.3.44")
         XCTAssertNil(try decode(json).changelogURL(installed: "../0.3.42"))
         XCTAssertNil(try decode(json).changelogURL(installed: "0.3.44"))

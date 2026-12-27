@@ -33,6 +33,10 @@ public struct SoftwareRelease: Decodable, Equatable {
         let from = installed.hasPrefix("v") ? installed : "v" + installed
         return URL(string: "https://github.com/sysctrladm/portlane/compare/\(from)...\(tag_name)")
     }
+    public var releaseNotesURL: URL? {
+        guard !draft, !prerelease, UpdateVersion(tag_name) != nil else { return nil }
+        return URL(string: "https://github.com/sysctrladm/portlane/releases/tag/\(tag_name)")
+    }
     public var downloadURL: URL? {
         guard !draft, !prerelease, UpdateVersion(tag_name) != nil,
               assets.contains(where: { $0.name == "Portlane-Universal.dmg" && $0.state == "uploaded" && $0.size > 0 }) else { return nil }
