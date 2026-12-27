@@ -31,6 +31,7 @@ private enum WorkspaceDialogRoute: String, Identifiable {
 }
 struct WorkspaceView: View {
     @ObservedObject var state:AppState
+    @ObservedObject private var updates = SoftwareUpdates.shared
     @AppStorage(ShortcutPreferences.storageKey) private var storedShortcuts = "{}"
     private func shortcutHint(_ title: String, _ action: ShortcutAction) -> String {
         let binding = ShortcutPreferences(stored: storedShortcuts).binding(for: action)
@@ -102,6 +103,9 @@ struct WorkspaceView: View {
                     } else if let p = state.panes.first { pane(p) }
                     if state.selectedSession?.isSFTP != true { composerView }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                        if updates.notice, updates.release != nil { UpdateNoticeView(c: c) }
+                    }
             }
             HStack(spacing:0) {
                 HStack(spacing:0) {

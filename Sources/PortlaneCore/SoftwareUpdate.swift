@@ -27,6 +27,12 @@ public struct SoftwareRelease: Decodable, Equatable {
         public let state: String
         public let size: Int
     }
+    public func changelogURL(installed: String) -> URL? {
+        guard !draft, !prerelease, let current = UpdateVersion(installed),
+              let available = UpdateVersion(tag_name), available > current else { return nil }
+        let from = installed.hasPrefix("v") ? installed : "v" + installed
+        return URL(string: "https://github.com/sysctrladm/portlane/compare/\(from)...\(tag_name)")
+    }
     public var downloadURL: URL? {
         guard !draft, !prerelease, UpdateVersion(tag_name) != nil,
               assets.contains(where: { $0.name == "Portlane-Universal.dmg" && $0.state == "uploaded" && $0.size > 0 }) else { return nil }

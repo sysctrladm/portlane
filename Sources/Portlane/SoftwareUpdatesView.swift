@@ -74,8 +74,8 @@ import PortlaneCore
                 Button("Check for Updates") { updates.check(showDetails: false) }.disabled(updates.checking)
             }
             Text(updates.status).foregroundStyle(.secondary)
-            if updates.release != nil {
-                Text(updates.release?.body ?? "No release notes available.").textSelection(.enabled)
+            if let release = updates.release {
+                if let url = release.changelogURL(installed: updates.installed) { Link("View Changelog", destination: url) }
                 HStack { Button("Skip Version") { updates.skip() }; Button("Download Update") { updates.download() }.portlanePrimaryAction() }
             }
         }
@@ -90,9 +90,21 @@ import PortlaneCore
             Text("Software Update").font(.title2.weight(.semibold))
             Text(updates.status)
             if let release = updates.release {
-                Text("Installed: \(updates.installed) (\(updates.build))")
+                HStack(alignment: .top, spacing: 32) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Installed version").font(.caption).foregroundStyle(.secondary)
+                        Text(updates.installed).font(.headline)
+                        Text("Build \(updates.build)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Available version").font(.caption).foregroundStyle(.secondary)
+                        Text(release.tag_name).font(.headline)
+                    }
+                    Spacer()
+                }
+                PortlaneSurfaceDivider()
                 Text("What's New").font(.headline)
-                ScrollView { Text(release.body ?? "No release notes available.").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 180)
+                if let url = release.changelogURL(installed: updates.installed) { Link("View Changelog", destination: url) }
             }
             PortlaneSurfaceDivider()
             HStack {
@@ -109,6 +121,7 @@ import PortlaneCore
 }
 
 @MainActor struct UpdateNoticeView: View {
+    let c: Chrome
     @ObservedObject private var updates = SoftwareUpdates.shared
     var body: some View {
         if updates.notice, let release = updates.release {
@@ -120,9 +133,9 @@ import PortlaneCore
                     Button("Later") { updates.later() }
                     Button("View Update") { updates.details = true }.portlanePrimaryAction()
                 }
-            }.padding(12).frame(width: 280).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
-                .buttonStyle(PortlaneButtonStyle(height: 30)).padding(10)
+            }.padding(12)
+                .buttonStyle(PortlaneButtonStyle(height: 30))
+                .modifier(PortlaneFloatingNoticeStyle(c: c, maximumWidth: 280, scrollbarWidth: 0))
         }
     }
 }

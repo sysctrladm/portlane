@@ -449,3 +449,6 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 
 ## 0.3.46 (build 134)
 - Move update controls into About, restore Settings navigation, and remove the menu ellipsis. Startup-only checking and preferences remain unchanged.
+
+## 0.3.48 (build 136)
+- Anchor update notices above the workspace footer using shared floating notice styling and reserve space to avoid other notices. Replace raw release notes with validated GitHub comparison links.

@@ -21,7 +21,6 @@ import PortlaneCore
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .overlay(alignment: .bottomTrailing) { if vault.unlocked { UpdateNoticeView() } }
         .sheet(isPresented: $updates.details) { UpdateDetailsView() }
         .preferredColorScheme(light ? .light : .dark)
     }
