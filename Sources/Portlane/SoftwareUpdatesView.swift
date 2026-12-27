@@ -41,7 +41,7 @@ import PortlaneCore
                 lastChecked = Date()
                 UserDefaults.standard.set(lastChecked, forKey: "updates.lastChecked")
                 release = available > current ? latest : nil
-                status = release == nil ? "You're up to date." : "Portlane \(latest.tag_name) is available."
+                status = release == nil ? "You're using the latest version." : "Portlane \(latest.tag_name.hasPrefix("v") ? String(latest.tag_name.dropFirst()) : latest.tag_name) is now available."
                 notice = release != nil && (manualRequested || UserDefaults.standard.string(forKey: Self.skippedKey) != latest.tag_name)
                 if detailsRequested { details = true }
             } catch {
@@ -62,21 +62,20 @@ import PortlaneCore
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Software Update").font(.headline)
-            Toggle("Automatically check for updates", isOn: $automatic).toggleStyle(PortlaneCheckboxStyle())
-            Text("Check for new versions when Portlane launches.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Installed version: \(updates.installed)")
-                    Text("Last checked")
-                    Text(updates.lastChecked?.formatted(date: .abbreviated, time: .shortened) ?? "Not yet checked").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Check for Updates") { updates.check(showDetails: false) }.disabled(updates.checking)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Current Version").font(.headline)
+                Text("Portlane \(updates.installed)").foregroundStyle(.secondary)
+                Text(updates.status).foregroundStyle(.secondary)
             }
-            Text(updates.status).foregroundStyle(.secondary)
-            if let release = updates.release {
-                if let url = release.releaseNotesURL { Link("View Release Notes", destination: url) }
-                HStack { Button("Skip Version") { updates.skip() }; Button("Download Update") { updates.download() }.portlanePrimaryAction() }
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Automatically check for updates", isOn: $automatic).toggleStyle(PortlaneCheckboxStyle())
+                Text("Check for new versions when Portlane launches.").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button("Check for Updates") { updates.check(showDetails: false) }.disabled(updates.checking)
+                if updates.release != nil {
+                    Button("View Update") { updates.details = true }.portlanePrimaryAction()
+                }
             }
         }
 

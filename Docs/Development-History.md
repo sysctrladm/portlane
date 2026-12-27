@@ -459,3 +459,6 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 ## 0.3.52 (build 140)
 - Float update notices over the pane group without reserving space or modifying Composer layout.
 - Match the compact update dialog reference and link to release notes. Remove intra-section Settings dividers while preserving major section boundaries.
+
+## 0.3.54 (build 142)
+- Simplify General Software Update settings with a Current Version heading, concise status, startup preference and manual check. Route available updates to the existing details dialog. Hide the last checked date without removing stored metadata.
