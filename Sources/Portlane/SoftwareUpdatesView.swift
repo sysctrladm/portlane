@@ -62,11 +62,12 @@ import PortlaneCore
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Software Update").font(.headline)
-            Toggle("Automatically check for updates", isOn: $automatic)
+            Toggle("Automatically check for updates", isOn: $automatic).toggleStyle(PortlaneCheckboxStyle())
             Text("Check for new versions when Portlane launches.").font(.caption).foregroundStyle(.secondary)
             PortlaneSurfaceDivider()
             HStack {
                 VStack(alignment: .leading) {
+                    Text("Installed version: \(updates.installed)")
                     Text("Last checked")
                     Text(updates.lastChecked?.formatted(date: .abbreviated, time: .shortened) ?? "Not yet checked").font(.caption).foregroundStyle(.secondary)
                 }

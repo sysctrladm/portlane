@@ -468,6 +468,9 @@ struct SettingsView: View {
                 Text(resetMessage).font(.caption).foregroundStyle(resetFailed ? Color.red : Color.secondary).textSelection(.enabled)
             }
 
+            PortlaneSurfaceDivider()
+            UpdatesSettingsView()
+
         case "Appearance":
             Text("Graphite & Mint").font(.headline)
             Text("Neutral graphite surfaces, muted sage folders and a restrained accent.").font(.callout).foregroundStyle(.secondary)
@@ -609,9 +612,6 @@ private struct PortlaneAboutCard: View {
                     .help("Open rootprompt.ir")
             }
             .padding(.vertical, 16)
-            PortlaneSurfaceDivider()
-            UpdatesSettingsView()
-                .padding(.vertical, 16)
             PortlaneSurfaceDivider()
             VStack(spacing: 12) {
                 Text("No telemetry. Saved passwords are protected by the encrypted credential vault.")

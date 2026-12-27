@@ -452,3 +452,6 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 
 ## 0.3.48 (build 136)
 - Anchor update notices above the workspace footer using shared floating notice styling and reserve space to avoid other notices. Replace raw release notes with validated GitHub comparison links.
+
+## 0.3.50 (build 138)
+- Move Software Update settings into General and restore the informational About card. Preserve startup-only checking, preferences and update notifications.
