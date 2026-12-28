@@ -2,6 +2,18 @@ import XCTest
 @testable import PortlaneCore
 
 final class SoftwareUpdateTests: XCTestCase {
+    func testPresentationOrigins() {
+        for origin in [UpdateCheckOrigin.startup, .settings, .applicationMenu] {
+            XCTAssertEqual(origin.showsNotice(available: true, skipped: false), origin == .startup)
+            XCTAssertFalse(origin.showsNotice(available: false, skipped: false))
+            XCTAssertFalse(origin.showsNotice(available: true, skipped: true))
+            XCTAssertEqual(origin.showsDetails, origin == .applicationMenu)
+        }
+        XCTAssertEqual(UpdateCheckOrigin.startup.merging(.settings), .settings)
+        XCTAssertEqual(UpdateCheckOrigin.settings.merging(.startup), .settings)
+        XCTAssertEqual(UpdateCheckOrigin.settings.merging(.applicationMenu), .applicationMenu)
+        XCTAssertEqual(UpdateCheckOrigin.applicationMenu.merging(.settings), .settings)
+    }
     func testNumericVersions() {
         XCTAssertLessThan(UpdateVersion("v0.3.9")!, UpdateVersion("0.3.44")!)
         XCTAssertEqual(UpdateVersion("v0.3.44"), UpdateVersion("0.3.44"))

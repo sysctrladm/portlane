@@ -187,7 +187,7 @@ struct WorkspaceView: View {
             if let path = editFolder { PortlaneNewFolderDialog(name: String(path.split(separator: "/").last ?? ""), editing: true) { try state.renameFolder(path, name: $0) } }
         case .newFolder: PortlaneNewFolderDialog {try state.addFolder($0)}
         case .newScript:
-            VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("New Snippet"); TextField("Name",text:$snippetName).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Snippet Commands"); Text("Snippets are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneSurfaceDivider(); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(PortlanePopupDesign.padding).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
+            VStack(alignment:.leading,spacing:PortlanePopupDesign.spacing){PortlanePopupHeader("New Snippet"); TextField("Name",text:$snippetName.singleLine(.spaces)).lineLimit(1).portlaneField(); TextEditor(text:$snippetText).font(.system(.body,design:.monospaced)).frame(height:150).border(c.border).accessibilityLabel("Snippet Commands"); Text("Snippets are inserted into the composer for review, never executed automatically.").font(.caption).foregroundStyle(.secondary); if let snippetError {Text(snippetError).font(.caption).foregroundStyle(.red)}; PortlaneSurfaceDivider(); PortlaneDialogActions(confirmTitle: "Save", enabled: !snippetName.trimmingCharacters(in: .whitespaces).isEmpty, cancel: {snippetError=nil;state.newSnippet=false}, confirm: {do {try state.saveSnippetsChecked(state.snippets+[Snippet(name:snippetName,text:snippetText)]); snippetName="";snippetText="";snippetError=nil;state.newSnippet=false} catch {snippetError=error.localizedDescription}})}.padding(PortlanePopupDesign.padding).frame(width:460).buttonStyle(PortlaneButtonStyle(height:34))
         case .deleteHost:
             if let h=confirmHost {PortlaneDeleteHostDialog(host:h,cancel:{confirmHost=nil},confirm:{remove in confirmHost=nil;state.delete(h,deleteCredentials:remove)})}
         case .deleteFolder:
@@ -281,7 +281,7 @@ struct WorkspaceView: View {
     }
 
     private var connectionFilter: some View {
-        TextField("Filter Connections", text: $state.search)
+        TextField("Filter Connections", text: $state.search.singleLine(.spaces)).lineLimit(1)
             .textFieldStyle(.plain).font(.system(size:12))
             .padding(.leading,WorkspaceToolbarLayout.contentInset).padding(.trailing,WorkspaceToolbarLayout.actionGap)
             .frame(maxWidth:.infinity)

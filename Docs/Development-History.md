@@ -462,3 +462,10 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 
 ## 0.3.54 (build 142)
 - Simplify General Software Update settings with a Current Version heading, concise status, startup preference and manual check. Route available updates to the existing details dialog. Hide the last checked date without removing stored metadata.
+
+## 0.3.56 (build 144)
+- Route update results by check origin; manual checks suppress floating notices and Settings details use a local sheet. Coalesce concurrent requests with latest manual origin taking precedence.
+
+## 0.3.58 (build 146)
+
+Validate single-line field binding writes, constrain field layout, and reject multiline native dialog submissions. Preserve multiline editors. Native editing acceptance remains required.

@@ -450,7 +450,7 @@ struct DiagnosticLogViewer: View {
                     live.toggle(); if live { refresh() }
                 }.disabled(!enabled)
             }
-            TextField("Search Logs", text: $filter).portlaneField()
+            TextField("Search Logs", text: $filter.singleLine(.spaces)).lineLimit(1).portlaneField()
             HStack(spacing: 4) {
                 ForEach(DiagnosticSeverity.allCases, id: \.self) { item in
                     Button { severity = item } label: {

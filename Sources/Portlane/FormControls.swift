@@ -72,13 +72,25 @@ private struct FormSurface: ViewModifier {
     }
 }
 
+// Keep the native SwiftUI field and its focus/submit semantics. Validate every
+// binding write, including paste, dictation and alternate Return commands.
+extension Binding where Value == String {
+    func singleLine(_ policy: SingleLineInput.Policy = .reject) -> Binding<String> {
+        Binding(get: { wrappedValue }, set: { proposed in
+            if let accepted = SingleLineInput.replacement(proposed, policy: policy) {
+                wrappedValue = accepted
+            } else { NSSound.beep() }
+        })
+    }
+}
+
 extension View {
     /// A shared field surface for composite controls with trailing accessories.
     func portlaneAccessoryField(focusColor: Color? = nil) -> some View {
         modifier(FormSurface(leading: VaultFieldAccessoryLayout.fieldLeadingInset, trailing: VaultFieldAccessoryLayout.fieldTrailingInset, focusColor: focusColor))
     }
     func portlaneField() -> some View {
-        self.textFieldStyle(.plain).font(.system(size: 13))
+        self.lineLimit(1).textFieldStyle(.plain).font(.system(size: 13))
             .fixedSize(horizontal: false, vertical: true)
             .modifier(FormSurface())
     }
@@ -299,7 +311,7 @@ struct FormAccessoryField<Accessory: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField(placeholder, text: $text)
+            TextField(placeholder, text: $text.singleLine()).lineLimit(1)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .fixedSize(horizontal: false, vertical: true)

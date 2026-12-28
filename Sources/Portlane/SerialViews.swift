@@ -59,7 +59,7 @@ struct SerialParameters: View {
         VStack(alignment:.leading,spacing:10){
             if includeDevice {FormRow("Serial Device"){SerialDeviceChoice(device:$profile.device)}}
             FormRow("Baud Rate"){FormChoice(title:"Baud Rate",selection:$profile.baud,options:rates)}
-            FormRow("Custom Baud"){TextField("300–921600",text:Binding(get:{customBaudText},set:{text in customBaudText=text;profile.baud=Int(text) ?? 0})).portlaneField()}
+            FormRow("Custom Baud"){TextField("300–921600",text:Binding(get:{customBaudText},set:{text in customBaudText=text;profile.baud=Int(text) ?? 0}).singleLine(.digits)).lineLimit(1).portlaneField()}
             FormRow("Data Bits"){FormChoice(title:"Data Bits",selection:$profile.bits,options:(5...8).map{($0,String($0))})}
             FormRow("Parity"){FormChoice(title:"Parity",selection:$profile.parity,options:[(0,"None"),(1,"Odd"),(2,"Even")])}
             FormRow("Stop Bits"){FormChoice(title:"Stop Bits",selection:$profile.stops,options:[(1,"1"),(2,"2")])}

@@ -15,7 +15,7 @@ struct TrustedHostsView:View {
         VStack(alignment:.leading,spacing:12){
             PortlanePopupHeader("Trusted Hosts")
             Text("Entries from ~/.ssh/known_hosts. Hashed names remain hashed. Global and custom trust files are managed by OpenSSH.").font(.caption).foregroundStyle(.secondary)
-            TextField("Search Trusted Hosts…",text:$query).portlaneField()
+            TextField("Search Trusted Hosts…",text:$query.singleLine(.spaces)).lineLimit(1).portlaneField()
             if let problem {Text(problem).foregroundStyle(.red).font(.caption)}
             ScrollView {LazyVStack(alignment:.leading,spacing:10){
                 ForEach(entries){entry in

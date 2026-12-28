@@ -13,23 +13,25 @@ import PortlaneCore
     @Published var details = false
     @Published private(set) var lastChecked = UserDefaults.standard.object(forKey: "updates.lastChecked") as? Date
     private var launched = false
-    private var manualRequested = false
-    private var detailsRequested = false
+    private var origin: UpdateCheckOrigin = .startup
     var installed: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown" }
     var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown" }
     func startup() {
         guard !launched else { return }
         launched = true
-        if UserDefaults.standard.object(forKey: Self.automaticKey) as? Bool ?? true { check(manual: false) }
+        if UserDefaults.standard.object(forKey: Self.automaticKey) as? Bool ?? true { check(origin: .startup) }
     }
-    func check(manual: Bool = true, showDetails: Bool = true) {
-        manualRequested = manualRequested || manual
-        detailsRequested = detailsRequested || (manual && showDetails)
-        guard !checking else { return }
+    func check(origin incoming: UpdateCheckOrigin) {
+        if incoming != .startup { notice = false }
+        if checking {
+            origin = origin.merging(incoming)
+            return
+        }
+        origin = incoming
         checking = true
         status = "Checking for updates…"
         Task {
-            defer { checking = false; manualRequested = false; detailsRequested = false }
+            defer { checking = false; origin = .startup }
             do {
                 var request = URLRequest(url: URL(string: "https://api.github.com/repos/sysctrladm/portlane/releases/latest")!, timeoutInterval: 15)
                 request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -42,15 +44,16 @@ import PortlaneCore
                 UserDefaults.standard.set(lastChecked, forKey: "updates.lastChecked")
                 release = available > current ? latest : nil
                 status = release == nil ? "You're using the latest version." : "Portlane \(latest.tag_name.hasPrefix("v") ? String(latest.tag_name.dropFirst()) : latest.tag_name) is now available."
-                notice = release != nil && (manualRequested || UserDefaults.standard.string(forKey: Self.skippedKey) != latest.tag_name)
-                if detailsRequested { details = true }
+                notice = origin.showsNotice(available: release != nil, skipped: UserDefaults.standard.string(forKey: Self.skippedKey) == latest.tag_name)
+                if origin.showsDetails { showDetails() }
             } catch {
                 release = nil; notice = false
                 status = "Unable to check for updates. Please try again later."
-                if detailsRequested { details = true }
+                if origin.showsDetails { showDetails() }
             }
         }
     }
+    func showDetails() { notice = false; details = true }
     func later() { notice = false; details = false }
     func skip() { if let release { UserDefaults.standard.set(release.tag_name, forKey: Self.skippedKey) }; later() }
     func download() { if let url = release?.downloadURL { NSWorkspace.shared.open(url) } }
@@ -59,6 +62,7 @@ import PortlaneCore
 @MainActor struct UpdatesSettingsView: View {
     @ObservedObject private var updates = SoftwareUpdates.shared
     @AppStorage(SoftwareUpdates.automaticKey) private var automatic = true
+    @State private var showingDetails = false
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Software Update").font(.headline)
@@ -72,17 +76,18 @@ import PortlaneCore
                 Text("Check for new versions when Portlane launches.").font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Button("Check for Updates") { updates.check(showDetails: false) }.disabled(updates.checking)
-                if updates.release != nil {
-                    Button("View Update") { updates.details = true }.portlanePrimaryAction()
+                Button("Check for Updates") { updates.check(origin: .settings) }.disabled(updates.checking)
+                if updates.release != nil && !updates.checking {
+                    Button("View Update") { updates.notice = false; showingDetails = true }.portlanePrimaryAction()
                 }
             }
-        }
+        }.sheet(isPresented: $showingDetails) { UpdateDetailsView(close: { showingDetails = false }) }
 
     }
 }
 
 @MainActor struct UpdateDetailsView: View {
+    var close: () -> Void = {}
     @ObservedObject private var updates = SoftwareUpdates.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -101,13 +106,13 @@ import PortlaneCore
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     Spacer()
-                    Button("Later") { updates.later() }.keyboardShortcut(.cancelAction)
-                    Button("Skip Version") { updates.skip() }
-                    Button("Download") { updates.download(); updates.later() }.portlanePrimaryAction()
+                    Button("Later") { updates.later(); close() }.keyboardShortcut(.cancelAction)
+                    Button("Skip Version") { updates.skip(); close() }
+                    Button("Download") { updates.download(); updates.later(); close() }.portlanePrimaryAction()
                 }
             } else {
                 Text(updates.status)
-                HStack { Spacer(); Button("Done") { updates.later() }.portlanePrimaryAction() }
+                HStack { Spacer(); Button("Done") { updates.later(); close() }.portlanePrimaryAction() }
             }
         }.padding(20).frame(width: 424, height: updates.release == nil ? nil : 271)
             .buttonStyle(PortlaneButtonStyle(height: 35)).portlaneWindowSurface()
@@ -125,7 +130,7 @@ import PortlaneCore
                 HStack {
                     Spacer()
                     Button("Later") { updates.later() }
-                    Button("View Update") { updates.details = true }.portlanePrimaryAction()
+                    Button("View Update") { updates.showDetails() }.portlanePrimaryAction()
                 }
             }.padding(12)
                 .buttonStyle(PortlaneButtonStyle(height: 30))

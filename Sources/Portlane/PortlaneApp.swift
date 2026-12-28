@@ -124,7 +124,7 @@ struct PortlaneApp:App {
             .defaultSize(width: WorkspaceWindowLayout.savedSize().width, height: WorkspaceWindowLayout.savedSize().height)
             .commands {
                 CommandGroup(replacing: .appSettings) {
-                    Button("Check for Updates") { SoftwareUpdates.shared.check() }
+                    Button("Check for Updates") { SoftwareUpdates.shared.check(origin: .applicationMenu) }
                     Button("Settings") { SettingsWindowController.shared.show(state: state) }.keyboardShortcut(shortcut(.settings)).disabled(!vault.unlocked)
                     Button("Lock Credential Vault") {vault.lock()}.keyboardShortcut(shortcut(.lockVault)).disabled(!vault.unlocked)
                 }

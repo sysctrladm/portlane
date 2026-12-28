@@ -526,6 +526,11 @@ private final class DialogSurface: NSView {
     private func highlightField(_ input: NSTextField?) {
         for i in inputs.indices { inputSurfaces[i].layer?.borderColor = (inputs[i] === input ? focusColor : fieldBorder).cgColor }
     }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        let command = NSStringFromSelector(commandSelector)
+        if ["insertLineBreak:", "insertNewlineIgnoringFieldEditor:", "insertParagraphSeparator:"].contains(command) { return true }
+        return false
+    }
     func controlTextDidBeginEditing(_ notification: Notification) { highlightField(notification.object as? NSTextField) }
     func controlTextDidEndEditing(_ notification: Notification) { highlightField(nil); updateActions() }
     func controlTextDidChange(_ notification: Notification) { updateActions() }
@@ -595,6 +600,9 @@ private final class DialogSurface: NSView {
         // Commit the field editor before disabling inputs.
         _ = panel.makeFirstResponder(nil)
         let values=inputs.map(\.stringValue)
+        guard values.allSatisfy({ SingleLineInput.replacement($0, policy: .reject) != nil }) else {
+            errorMessage = "Input must be a single line."; layout(); return
+        }
         busy = true; updateActions()
         do {
             if let prepare {

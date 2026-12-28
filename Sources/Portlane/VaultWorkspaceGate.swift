@@ -66,8 +66,8 @@ import PortlaneCore
             Text(title).font(.system(size: VaultAccessCardMetrics.labelSize)).foregroundStyle(c.muted)
             HStack(spacing: VaultFieldAccessoryLayout.accessoryGap) {
                 Group {
-                    if revealed.wrappedValue { TextField("", text: value) }
-                    else { SecureField("", text: value) }
+                    if revealed.wrappedValue { TextField("", text: value.singleLine()).lineLimit(1) }
+                    else { SecureField("", text: value.singleLine()).lineLimit(1) }
                 }.textFieldStyle(.plain).font(.system(size: 13)).focused($focus, equals: index).accessibilityLabel(title).onSubmit { if creating && index == 0 {focus=1} else {submit()} }
                 // Match the adjacent Touch ID accessory: no toolbar hover fill.
                 Button(action: { revealed.wrappedValue.toggle(); focus = index }) {

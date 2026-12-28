@@ -131,9 +131,9 @@ struct TerminalPreferences: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .padding(.leading, FormMetrics.labelWidth + FormMetrics.gap)
             if theme == "Custom" {
-                FormRow("Background") { TextField("RRGGBB", text: $bg).portlaneField().accessibilityLabel("Background") }
-                FormRow("Foreground") { TextField("RRGGBB", text: $fg).portlaneField().accessibilityLabel("Foreground") }
-                FormRow("ANSI Colors") { TextField("16 hex colors", text: $ansi).portlaneField().accessibilityLabel("ANSI Colors") }
+                FormRow("Background") { TextField("RRGGBB", text: $bg.singleLine()).lineLimit(1).portlaneField().accessibilityLabel("Background") }
+                FormRow("Foreground") { TextField("RRGGBB", text: $fg.singleLine()).lineLimit(1).portlaneField().accessibilityLabel("Foreground") }
+                FormRow("ANSI Colors") { TextField("16 hex colors", text: $ansi.singleLine()).lineLimit(1).portlaneField().accessibilityLabel("ANSI Colors") }
                 Text("Enter six-digit hex values without #. Invalid values use the default palette.").font(.caption).foregroundStyle(.secondary)
             }
             preview
@@ -175,7 +175,7 @@ struct QuickConnectView: View {
             PortlanePopupHeader("Quick Connect")
             FormChoice(title:"Connection Type",selection:$kind,options:[("SSH","SSH"),("Serial","Serial")])
             if kind=="SSH" {
-                TextField("ssh admin@server.example.com -p 22",text:$input).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect)
+                TextField("ssh admin@server.example.com -p 22",text:$input.singleLine()).lineLimit(1).portlaneField().font(.system(size:13,design:.monospaced)).focused($focus).onSubmit(connect)
                 Text("Only SSH destination and port are accepted. Authentication is handled by OpenSSH.").font(.caption).foregroundStyle(.secondary)
             } else {
                 ScrollView { SerialParameters(profile:$serial).padding(.trailing,5) }.frame(height:310)

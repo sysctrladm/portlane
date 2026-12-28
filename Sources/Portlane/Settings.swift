@@ -123,7 +123,7 @@ struct HostEditor: View {
                 FormRow("Connection Type") { FormChoice(title:"Connection Type",selection:connectionType,options:[("SSH","SSH"),("Serial","Serial")]) }
             }
             if host.serial != nil {
-                FormRow("Display Name") { TextField("Display Name",text:$host.name).portlaneField() }
+                FormRow("Display Name") { TextField("Display Name",text:$host.name.singleLine(.spaces)).lineLimit(1).portlaneField() }
                 SerialParameters(profile:serialBinding)
                 folderRow
             } else {
@@ -141,17 +141,17 @@ struct HostEditor: View {
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Connection").font(.headline)
-            FormRow("Display Name") { TextField("Display Name", text: $host.name).portlaneField() }
-            FormRow("Hostname / IP") { TextField("Hostname / IP", text: $host.address).portlaneField() }
+            FormRow("Display Name") { TextField("Display Name", text: $host.name.singleLine(.spaces)).lineLimit(1).portlaneField() }
+            FormRow("Hostname / IP") { TextField("Hostname / IP", text: $host.address.singleLine()).lineLimit(1).portlaneField() }
             portRow
-            FormRow("Username") { TextField("Username", text: $host.username).portlaneField() }
+            FormRow("Username") { TextField("Username", text: $host.username.singleLine()).lineLimit(1).portlaneField() }
             folderRow
         }
     }
 
     private var portRow: some View {
         FormRow("Port") {
-            TextField("Port", text: $portText)
+            TextField("Port", text: $portText.singleLine(.digits)).lineLimit(1)
                 .portlaneField().accessibilityLabel("Port")
         }
     }
@@ -194,7 +194,7 @@ struct HostEditor: View {
     private var passwordFields: some View {
         VStack(alignment: .leading, spacing: 10) {
             FormRow("Password") {
-                SecureField("Optional Password", text: $password)
+                SecureField("Optional Password", text: $password.singleLine()).lineLimit(1)
                     .portlaneField().accessibilityLabel("Password")
             }
             Toggle("Save Password In Local Vault", isOn: $remember).toggleStyle(PortlaneCheckboxStyle()).disabled(!eligible)
@@ -224,7 +224,7 @@ struct HostEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Advanced").font(.headline)
             FormRow("Jump Host") {
-                TextField("Optional", text: $host.jumpHost).portlaneField().accessibilityLabel("Jump Host")
+                TextField("Optional", text: $host.jumpHost.singleLine()).lineLimit(1).portlaneField().accessibilityLabel("Jump Host")
             }
         }
     }

@@ -172,7 +172,7 @@ struct PortlaneNewFolderDialog: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PortlanePopupDesign.spacing) {
             PortlanePopupHeader(editing ? "Edit Folder" : "New Folder")
-            TextField(editing ? "Folder Name" : "Folder or Nested/Path", text: $name).portlaneField()
+            TextField(editing ? "Folder Name" : "Folder or Nested/Path", text: $name.singleLine()).lineLimit(1).portlaneField()
                 .focused($focused).accessibilityLabel("Folder Name").onSubmit(submit)
             if let message { Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             PortlaneSurfaceDivider()

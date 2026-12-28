@@ -43,3 +43,16 @@ public struct SoftwareRelease: Decodable, Equatable {
         return URL(string: "https://github.com/sysctrladm/portlane/releases/download/\(tag_name)/Portlane-Universal.dmg")
     }
 }
+
+/// The latest explicit manual action takes precedence over a pending startup check.
+public enum UpdateCheckOrigin: Equatable {
+    case startup, settings, applicationMenu
+
+    public func merging(_ incoming: Self) -> Self {
+        incoming == .startup ? self : incoming
+    }
+    public func showsNotice(available: Bool, skipped: Bool) -> Bool {
+        self == .startup && available && !skipped
+    }
+    public var showsDetails: Bool { self == .applicationMenu }
+}

@@ -134,10 +134,10 @@ private struct AuthenticationDialogView: View {
     }
     @ViewBuilder private var inputField: some View {
         if kind.isSecret && !revealed {
-            SecureField(fieldLabel, text: $response)
+            SecureField(fieldLabel, text: $response.singleLine()).lineLimit(1)
                 .focused($fieldFocused).onSubmit(submit)
         } else {
-            TextField(kind == .confirmation ? "Type the Requested Response" : fieldLabel, text: $response)
+            TextField(kind == .confirmation ? "Type the Requested Response" : fieldLabel, text: $response.singleLine()).lineLimit(1)
                 .focused($fieldFocused).onSubmit(submit)
         }
     }
