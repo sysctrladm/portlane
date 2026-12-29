@@ -469,3 +469,7 @@ SFTP transfer conflict choices and staged replacement; remote overwrite requires
 ## 0.3.58 (build 146)
 
 Validate single-line field binding writes, constrain field layout, and reject multiline native dialog submissions. Preserve multiline editors. Native editing acceptance remains required.
+
+## 0.3.60 (build 148)
+
+- Replace automatic vault locking controls with one exclusive policy dropdown. Default to On App Restart; migrate active legacy timed or screen-lock choices.

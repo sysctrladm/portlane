@@ -288,9 +288,7 @@ final class LocalVault: ObservableObject {
 
 @MainActor struct VaultPreferences:View {
     @ObservedObject private var vault=LocalVault.shared
-    @AppStorage(VaultAutoLockPreference.masterKey) private var autoLock=false
-    @AppStorage("vaultLockMinutes") private var minutes=0
-    @AppStorage(VaultAutoLockPreference.key) private var lockMac=true
+    @AppStorage(VaultAutoLockPreference.policyKey) private var lockPolicy = VaultLockPolicy.appRestart
     @AppStorage("deleteHostCredentials") private var remove=true
     var body:some View {
         HStack(spacing:12){PortlaneIcon(glyph:vault.unlocked ? .unlock : .lock,color:.primary);VStack(alignment:.leading){Text("Credential Vault").font(.headline);Text(vault.unlocked ? "Unlocked":vault.created ? "Locked":"Not Created").foregroundStyle(.secondary)};Spacer();Button(vault.unlocked ? "Lock Vault":vault.created ? "Unlock Vault":"Create Vault"){perform{if vault.unlocked{vault.lock()}else{_ = try vault.ensureUnlocked(createIfMissing:true)}}}}
@@ -339,13 +337,10 @@ final class LocalVault: ObservableObject {
         PortlaneSurfaceDivider();FormRow("Storage"){Text("Local Only").foregroundStyle(.secondary)};FormRow("Encryption"){Text("AES-256-GCM").foregroundStyle(.secondary)};FormRow("Key Derivation"){Text("PBKDF2-HMAC-SHA256").foregroundStyle(.secondary)}
     }
     @ViewBuilder private var autoLockSettings:some View {
-        Text("Auto Lock").font(.headline)
-        Toggle("Enable Auto Lock",isOn:$autoLock).toggleStyle(PortlaneCheckboxStyle())
-        VStack(alignment:.leading,spacing:12) {
-            FormRow("Lock Vault After"){FormChoice(title:"Lock Vault After",selection:$minutes,options:[(5,"5 Minutes"),(15,"15 Minutes"),(30,"30 Minutes"),(60,"1 Hour"),(240,"4 Hours"),(0,"Never")])}
-            Toggle("Lock When Mac Is Locked",isOn:$lockMac).toggleStyle(PortlaneCheckboxStyle())
-        }.padding(.leading,FormMetrics.checkboxSize+FormMetrics.checkboxSpacing).disabled(!autoLock)
-        Text("Manual locking and authentication at launch remain available. Never disables inactivity locking only.").font(.caption).foregroundStyle(.secondary)
+        FormRow("Automatic Lock") {
+            FormChoice(title: "Automatic Lock", selection: $lockPolicy,
+                       options: VaultLockPolicy.allCases.map { ($0, $0.title) })
+        }
     }
     // Let the SwiftUI button/binding transaction finish before entering an AppKit modal loop.
     private func perform(_ operation:@escaping ()throws->Void){
