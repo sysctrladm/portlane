@@ -738,13 +738,14 @@ struct PortlaneFloatingNoticeStyle: ViewModifier {
     let c: Chrome
     let maximumWidth: CGFloat
     let scrollbarWidth: CGFloat
+    var cornerRadius: CGFloat = 8
 
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: maximumWidth)
-            .background(c.panel, in: RoundedRectangle(cornerRadius: 8))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
+            .background(c.panel, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay { RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(c.border, lineWidth: 1).allowsHitTesting(false) }
             .shadow(color: .black.opacity(c.light ? 0.16 : 0.32), radius: 8, x: 0, y: 3)
             .padding(.leading, WorkspaceToolbarLayout.floatingInset)
             .padding(.bottom, WorkspaceToolbarLayout.floatingInset)

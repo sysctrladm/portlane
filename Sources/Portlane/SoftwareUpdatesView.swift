@@ -124,17 +124,29 @@ import PortlaneCore
     @ObservedObject private var updates = SoftwareUpdates.shared
     var body: some View {
         if updates.notice, let release = updates.release {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { PortlaneIcon(glyph: .info, color: .primary); Text("New Version Available").font(.headline) }
-                Text("Portlane \(release.tag_name) is available.").font(.caption)
-                HStack {
-                    Spacer()
-                    Button("Later") { updates.later() }
-                    Button("View Update") { updates.showDetails() }.portlanePrimaryAction()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    PortlaneIcon(glyph: .download, color: .primary)
+                    Text("Update Available").font(.headline)
+                    Spacer(minLength: 0)
+                    ToolButton(symbol: .close, title: "Dismiss Update", color: c.muted) { updates.later() }
                 }
-            }.padding(12)
-                .buttonStyle(PortlaneButtonStyle(height: 30))
-                .modifier(PortlaneFloatingNoticeStyle(c: c, maximumWidth: 280, scrollbarWidth: 0))
+                Text("Portlane \(release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name) is now available.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    if let url = release.releaseNotesURL {
+                        Link(destination: url) { Text("Release Notes").underline().foregroundStyle(.primary) }
+                            .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Download") { updates.download(); updates.later() }
+                        .portlanePrimaryAction(height: 36, cornerRadius: 8)
+                }
+            }
+            .padding(15)
+            .frame(minHeight: 134)
+            .modifier(PortlaneFloatingNoticeStyle(c: c, maximumWidth: 310, scrollbarWidth: 0, cornerRadius: 11))
         }
     }
 }

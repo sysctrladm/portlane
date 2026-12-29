@@ -28,7 +28,7 @@ LICENSE = ROOT / "Resources/InterfaceIcons-LICENSE.txt"
 def mapping():
     pairs = re.findall(r'case \.(\w+): return "([a-z0-9-]+)"', MAPPING_FILE.read_text())
     names = [name for _, name in pairs]
-    if len(pairs) != 43 or len(set(names)) != len(pairs) or len({key for key, _ in pairs}) != len(pairs):
+    if len(pairs) != 44 or len(set(names)) != len(pairs) or len({key for key, _ in pairs}) != len(pairs):
         raise ValueError("Incomplete or duplicate interface glyph mapping")
     return pairs
 

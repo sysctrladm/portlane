@@ -477,3 +477,7 @@ Validate single-line field binding writes, constrain field layout, and reject mu
 ## 0.3.62 (build 150)
 
 - Use the original Lucide key-square artwork for SSH Keys in Settings; preserve the Vault lock icon and shared icon metrics.
+
+## 0.3.64 (build 152)
+
+- Enlarge the floating update notice to 310 points wide and at least 134 points high; retain the existing overlay anchor and palette. Add Lucide download and dismiss icons, release notes and direct download actions. Keep manual update dialogs unchanged.

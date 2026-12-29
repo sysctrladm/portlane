@@ -12,8 +12,9 @@ struct PortlaneButtonStyle: ButtonStyle {
     var height: CGFloat = 28
     var minWidth: CGFloat? = nil
     var accent: SwiftUI.Color? = nil
-    init(height: CGFloat = 28, minWidth: CGFloat? = nil, accent: SwiftUI.Color? = nil) {
-        self.height = height; self.minWidth = minWidth; self.accent = accent
+    var cornerRadius: CGFloat = 5
+    init(height: CGFloat = 28, minWidth: CGFloat? = nil, accent: SwiftUI.Color? = nil, cornerRadius: CGFloat = 5) {
+        self.height = height; self.minWidth = minWidth; self.accent = accent; self.cornerRadius = cornerRadius
     }
     func makeBody(configuration: Configuration) -> some View {
         let palette = InterfacePalette(light: light)
@@ -21,8 +22,8 @@ struct PortlaneButtonStyle: ButtonStyle {
         return configuration.label.font(.system(size: 12, weight: .medium)).lineLimit(1)
             .padding(.horizontal, 10).frame(minWidth: minWidth).frame(height: height)
             .modifier(PortlaneActionForeground(accent: accent, disabledDark: !enabled && !light))
-            .background(!enabled && !light ? (accent.map { $0.opacity(InterfacePalette.disabledDarkAccentOpacity) } ?? palette.gray(InterfacePalette.disabledDarkButtonFill)) : (accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? ink.opacity(configuration.isPressed ? 0.18 : InterfacePalette.buttonFillOpacity)), in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(ink.opacity(InterfacePalette.buttonBorderOpacity), lineWidth: 1))
+            .background(!enabled && !light ? (accent.map { $0.opacity(InterfacePalette.disabledDarkAccentOpacity) } ?? palette.gray(InterfacePalette.disabledDarkButtonFill)) : (accent?.opacity(configuration.isPressed ? 0.78 : 1) ?? ink.opacity(configuration.isPressed ? 0.18 : InterfacePalette.buttonFillOpacity)), in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(ink.opacity(InterfacePalette.buttonBorderOpacity), lineWidth: 1))
             .opacity(enabled || !light ? 1 : 0.42)
     }
 }
@@ -30,15 +31,17 @@ private struct PortlanePrimaryAction: ViewModifier {
     @AppStorage("accentColor") private var accent = "54DFBB"
     let minWidth: CGFloat?
     let destructive: Bool
+    let height: CGFloat
+    let cornerRadius: CGFloat
     func body(content: Content) -> some View {
         let hex = AppAppearance.accents.contains { $0.1 == accent } ? accent : "54DFBB"
-        content.buttonStyle(PortlaneButtonStyle(height: FormMetrics.height, minWidth: minWidth,
-            accent: uiColor(destructive ? PortlaneDialogMetrics.destructiveHex : hex)))
+        content.buttonStyle(PortlaneButtonStyle(height: height, minWidth: minWidth,
+            accent: uiColor(destructive ? PortlaneDialogMetrics.destructiveHex : hex), cornerRadius: cornerRadius))
     }
 }
 extension View {
-    func portlanePrimaryAction(minWidth: CGFloat? = nil, destructive: Bool = false) -> some View {
-        modifier(PortlanePrimaryAction(minWidth: minWidth, destructive: destructive))
+    func portlanePrimaryAction(minWidth: CGFloat? = nil, destructive: Bool = false, height: CGFloat = FormMetrics.height, cornerRadius: CGFloat = 5) -> some View {
+        modifier(PortlanePrimaryAction(minWidth: minWidth, destructive: destructive, height: height, cornerRadius: cornerRadius))
     }
 }
 private struct PortlaneActionForeground: ViewModifier {
