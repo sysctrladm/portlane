@@ -473,3 +473,7 @@ Validate single-line field binding writes, constrain field layout, and reject mu
 ## 0.3.60 (build 148)
 
 - Replace automatic vault locking controls with one exclusive policy dropdown. Default to On App Restart; migrate active legacy timed or screen-lock choices.
+
+## 0.3.62 (build 150)
+
+- Use the original Lucide key-square artwork for SSH Keys in Settings; preserve the Vault lock icon and shared icon metrics.

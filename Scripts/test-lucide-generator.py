@@ -44,12 +44,12 @@ class ConversionTests(unittest.TestCase):
 
     def test_mapping_and_deterministic_generation(self):
         pairs = g.mapping()
-        self.assertEqual(len(pairs), 42)
+        self.assertEqual(len(pairs), 43)
         self.assertEqual(dict(pairs)['folderOpen'], 'folder-open')
         sample = [(key, name, svg('<path d="M3 3h6"/>')) for key, name in pairs]
         result = g.emit(sample)
         self.assertEqual(result, g.emit(sample))
-        self.assertEqual(result.count('case .'), 42)
+        self.assertEqual(result.count('case .'), 43)
         self.assertIn('CGPoint(x: 3, y: 3)', result)
 
 

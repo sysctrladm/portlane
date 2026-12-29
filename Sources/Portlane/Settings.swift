@@ -352,7 +352,7 @@ struct SettingsView: View {
     @State private var replace = false
     @State private var notice:String?
     @State private var selectedFolder = "All hosts"
-    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("SSH Keys",.lock),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
+    private let sections: [(String, InterfaceGlyph)] = [("General",.settings),("Appearance",.paintbrush),("Terminal",.terminal),("SFTP",.folder),("Serial",.serial),("Security",.shield),("SSH Keys",.sshKey),("Vault",.lock),("Import & Export",.swap),("Keyboard Shortcuts",.keyboard),("Diagnostics",.bug),("About",.info)]
     var body:some View {
         VStack(spacing: 0) {
             Text("Settings")

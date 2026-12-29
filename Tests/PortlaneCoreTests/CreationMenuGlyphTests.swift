@@ -3,8 +3,8 @@ import XCTest
 
 final class CreationMenuGlyphTests: XCTestCase {
     func testEveryIconMapsToAUniqueUpstreamName() {
-        XCTAssertEqual(InterfaceGlyph.allCases.count, 42)
-        XCTAssertEqual(Set(InterfaceGlyph.allCases.map(\.lucideName)).count, 42)
+        XCTAssertEqual(InterfaceGlyph.allCases.count, 43)
+        XCTAssertEqual(Set(InterfaceGlyph.allCases.map(\.lucideName)).count, 43)
         for glyph in InterfaceGlyph.allCases {
             XCTAssertNotNil(glyph.lucideName.range(of: "^[a-z0-9]+(-[a-z0-9]+)*$", options: .regularExpression))
         }
@@ -19,6 +19,8 @@ final class CreationMenuGlyphTests: XCTestCase {
         XCTAssertEqual(InterfaceGlyph.folderOpen.lucideName, "folder-open")
     }
     func testSemanticMappingAndBothSplitDirections() {
+        XCTAssertEqual(InterfaceGlyph.sshKey.lucideName, "key-square")
+        XCTAssertEqual(InterfaceGlyph.lock.lucideName, "lock")
         XCTAssertEqual(InterfaceGlyph.terminal.lucideName, "square-terminal")
         XCTAssertEqual(InterfaceGlyph.server.lucideName, "server")
         XCTAssertEqual(InterfaceGlyph.refresh.lucideName, "refresh-cw")

@@ -31,7 +31,7 @@ def validate_content(artwork, license):
         raise ValueError('Incorrect Lucide generated source version')
     expected = re.findall(r'case \.(\w+): return "([a-z0-9-]+)"', (ROOT / INPUTS[0]).read_text())
     actual = re.findall(r'case \.(\w+): return \[ // ([a-z0-9-]+); SHA256 [a-f0-9]{64}', source)
-    if len(expected) != 42 or actual != expected:
+    if len(expected) != 43 or actual != expected:
         raise ValueError('Lucide mapping mismatch: regenerate the complete artwork')
     if not attribution.startswith(f'Portlane interface artwork — lucide-static@{VERSION}\n') or 'ISC' not in attribution or 'MIT' not in attribution:
         raise ValueError('Missing upstream Lucide attribution')

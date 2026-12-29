@@ -4,7 +4,7 @@ import Foundation
 /// All ordinary symbols use the original 24-unit design grid in a 16-point slot.
 /// See Resources/InterfaceIcons-LICENSE.txt for source and attribution.
 public enum InterfaceGlyph: String, CaseIterable {
-    case terminal, server, folder, folderOpen, folderPlus, plus, sort, sidebar, split, splitDown, settings, serial, file, fileText, fileUp, refresh, reset, arrowUp, external, swap, close, closeCircle, checkCircle, info, eye, eyeOff, pencil, trash, shield, warningShield, lock, unlock, paintbrush, network, keyboard, bug, chevronUp, chevronDown, chevronLeft, chevronRight, check, closePane
+    case terminal, server, folder, folderOpen, folderPlus, plus, sort, sidebar, split, splitDown, settings, serial, file, fileText, fileUp, refresh, reset, arrowUp, external, swap, close, closeCircle, checkCircle, info, eye, eyeOff, pencil, trash, shield, warningShield, lock, sshKey, unlock, paintbrush, network, keyboard, bug, chevronUp, chevronDown, chevronLeft, chevronRight, check, closePane
 
     public enum Command: Equatable {
         case move(CGPoint), line(CGPoint), quad(CGPoint, CGPoint)
@@ -58,6 +58,7 @@ public enum InterfaceGlyph: String, CaseIterable {
         case .shield: return "shield"
         case .warningShield: return "shield-alert"
         case .lock: return "lock"
+        case .sshKey: return "key-square"
         case .unlock: return "lock-open"
         case .paintbrush: return "paintbrush"
         case .network: return "network"
