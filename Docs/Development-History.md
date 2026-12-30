@@ -481,3 +481,7 @@ Validate single-line field binding writes, constrain field layout, and reject mu
 ## 0.3.64 (build 152)
 
 - Enlarge the floating update notice to 310 points wide and at least 134 points high; retain the existing overlay anchor and palette. Add Lucide download and dismiss icons, release notes and direct download actions. Keep manual update dialogs unchanged.
+
+## 0.3.66 (build 154)
+
+- Redesign the manual update details sheet to 440 × 180 points with a 10-point corner radius, 16-point padding, version labels, release notes, Close and Download. Retain existing theme colors and floating update notice. Native macOS acceptance remains required.

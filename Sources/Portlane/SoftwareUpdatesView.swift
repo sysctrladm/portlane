@@ -90,32 +90,45 @@ import PortlaneCore
     var close: () -> Void = {}
     @ObservedObject private var updates = SoftwareUpdates.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PortlanePopupHeader(updates.release == nil ? "Software Update" : "Update Available")
+        VStack(alignment: .leading, spacing: 0) {
+            Text(updates.release == nil ? "Software Update" : "Update Available")
+                .font(.system(size: 18, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
             if let release = updates.release {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Portlane \(release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name) is now available.").font(.headline)
-                    Text("You're currently using version \(updates.installed).").foregroundStyle(.secondary)
-                }
-                PortlaneSurfaceDivider()
-                Text("What's New").font(.headline)
-                if let url = release.releaseNotesURL {
-                    Link(destination: url) { Text("View Release Notes").underline().foregroundStyle(.primary) }
-                        .buttonStyle(.plain)
-                }
-                Spacer(minLength: 0)
+                Text("Portlane \(release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name) is now available.")
+                    .font(.system(size: 13))
+                    .padding(.top, 12)
+                Text("Current version: \(updates.installed)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
+                Spacer(minLength: 12)
                 HStack(spacing: 8) {
-                    Spacer()
-                    Button("Later") { updates.later(); close() }.keyboardShortcut(.cancelAction)
-                    Button("Skip Version") { updates.skip(); close() }
-                    Button("Download") { updates.download(); updates.later(); close() }.portlanePrimaryAction()
+                    if let url = release.releaseNotesURL {
+                        Link(destination: url) { Text("Release Notes").underline().foregroundStyle(.primary) }
+                            .font(.system(size: 13))
+                            .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Close") { updates.later(); close() }.keyboardShortcut(.cancelAction)
+                    Button("Download") { updates.download(); updates.later(); close() }
+                        .portlanePrimaryAction(height: 30, cornerRadius: 6)
                 }
             } else {
-                Text(updates.status)
-                HStack { Spacer(); Button("Done") { updates.later(); close() }.portlanePrimaryAction() }
+                Text(updates.status).font(.system(size: 13)).padding(.top, 12)
+                HStack {
+                    Spacer()
+                    Button("Done") { updates.later(); close() }
+                        .portlanePrimaryAction(height: 30, cornerRadius: 6)
+                        .keyboardShortcut(.cancelAction)
+                }.padding(.top, 16)
             }
-        }.padding(20).frame(width: 424, height: updates.release == nil ? nil : 271)
-            .buttonStyle(PortlaneButtonStyle(height: 35)).portlaneWindowSurface()
+        }
+        .padding(16)
+        .frame(width: 440, height: updates.release == nil ? nil : 180)
+        .buttonStyle(PortlaneButtonStyle(height: 30, cornerRadius: 6))
+        .portlaneSheetSurface()
+        .presentationCornerRadius(10)
     }
 }
 
